@@ -330,6 +330,11 @@ export const TableListItemHeader: React.FC<TableListItemHeaderProps> = ({
         ]
     );
 
+    const tableComment = useMemo(
+        () => table.comments?.replace(/\s+/g, ' ').trim() ?? '',
+        [table.comments]
+    );
+
     const schemaToDisplay = useMemo(() => {
         if (schemasDisplayed.length > 1) {
             return table.schema ?? defaultSchemas[databaseType];
@@ -352,7 +357,7 @@ export const TableListItemHeader: React.FC<TableListItemHeaderProps> = ({
                     <GripVertical className="size-4 text-muted-foreground" />
                 </div>
             ) : null}
-            <div className="flex min-w-0 flex-1 px-1">
+            <div className="flex min-w-0 flex-1 flex-col justify-center px-1">
                 {editMode ? (
                     <Input
                         ref={inputRef}
@@ -391,6 +396,14 @@ export const TableListItemHeader: React.FC<TableListItemHeaderProps> = ({
                         </span>
                     </div>
                 )}
+                {!editMode && tableComment ? (
+                    <div
+                        className="truncate px-2 text-xs font-normal leading-4 text-muted-foreground"
+                        title={table.comments ?? undefined}
+                    >
+                        {tableComment}
+                    </div>
+                ) : null}
             </div>
             <div className="flex flex-row-reverse items-center">
                 {!editMode ? (

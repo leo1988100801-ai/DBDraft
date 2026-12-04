@@ -8,6 +8,7 @@ import {
 } from '@/components/dialog/dialog';
 import { Button } from '@/components/button/button';
 import { Input } from '@/components/input/input';
+import { Textarea } from '@/components/textarea/textarea';
 import { useGroupText, usePromptState } from './use-table-groups';
 
 export const GroupNamePrompt: React.FC = () => {
@@ -19,9 +20,12 @@ export const GroupNamePrompt: React.FC = () => {
         setValue(prompt?.initial ?? '');
     }, [prompt]);
 
+    const allowEmpty = !!prompt?.allowEmpty;
+    const placeholder = prompt?.placeholder ?? text.groupName;
+
     const submit = () => {
         const name = value.trim();
-        if (name) close(name);
+        if (name || allowEmpty) close(name);
     };
 
     return (
@@ -35,15 +39,29 @@ export const GroupNamePrompt: React.FC = () => {
                 <DialogHeader>
                     <DialogTitle>{prompt?.title}</DialogTitle>
                 </DialogHeader>
-                <Input
-                    autoFocus
-                    placeholder={text.groupName}
-                    value={value}
-                    onChange={(e) => setValue(e.target.value)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter') submit();
-                    }}
-                />
+                {prompt?.multiline ? (
+                    <Textarea
+                        autoFocus
+                        rows={4}
+                        placeholder={placeholder}
+                        value={value}
+                        onChange={(e) => setValue(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey))
+                                submit();
+                        }}
+                    />
+                ) : (
+                    <Input
+                        autoFocus
+                        placeholder={placeholder}
+                        value={value}
+                        onChange={(e) => setValue(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') submit();
+                        }}
+                    />
+                )}
                 <DialogFooter>
                     <Button
                         type="button"
@@ -54,7 +72,7 @@ export const GroupNamePrompt: React.FC = () => {
                     </Button>
                     <Button
                         type="button"
-                        disabled={!value.trim()}
+                        disabled={!allowEmpty && !value.trim()}
                         onClick={submit}
                     >
                         {text.ok}

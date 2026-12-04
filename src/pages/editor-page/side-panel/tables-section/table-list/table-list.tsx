@@ -20,6 +20,7 @@ import { useChartDB } from '@/hooks/use-chartdb.ts';
 import { GroupHeader } from '../table-groups/group-header';
 import {
     groupDroppableId,
+    useGroupView,
     useTableGroups,
 } from '../table-groups/use-table-groups';
 
@@ -56,6 +57,8 @@ const compareTables = (table1: DBTable, table2: DBTable) => {
 export const TableList: React.FC<TableListProps> = ({ tables, filtering }) => {
     const { updateTablesState } = useChartDB();
     const { groups, isCollapsed, toggleCollapsed } = useTableGroups();
+    const groupView = useGroupView();
+    const hideEmpty = filtering || groupView !== null;
 
     const { openTableFromSidebar, openedTableInSidebar } = useLayout();
     const lastOpenedTable = React.useRef<string | null>(null);
@@ -98,8 +101,8 @@ export const TableList: React.FC<TableListProps> = ({ tables, filtering }) => {
             group: null,
             tables: sortedTables.filter((t) => !t.group || !known.has(t.group)),
         });
-        return filtering ? list.filter((s) => s.tables.length > 0) : list;
-    }, [groups, sortedTables, filtering]);
+        return hideEmpty ? list.filter((s) => s.tables.length > 0) : list;
+    }, [groups, sortedTables, hideEmpty]);
 
     const displayOrder = useMemo(
         () => (sections ? sections.flatMap((s) => s.tables) : sortedTables),

@@ -8,9 +8,17 @@ import { useChartDB } from '@/hooks/use-chartdb';
 interface GroupUiState {
     extraGroups: string[];
     collapsed: string[];
+    /** Group name -> remark */
+    comments: Record<string, string>;
 }
 
-interface PromptState {
+interface PromptOptions {
+    placeholder?: string;
+    allowEmpty?: boolean;
+    multiline?: boolean;
+}
+
+interface PromptState extends PromptOptions {
     title: string;
     initial: string;
     resolve: (value: string | null) => void;
@@ -20,6 +28,8 @@ const storageKey = (diagramId: string) => `chartdb-table-groups-${diagramId}`;
 const listeners = new Set<() => void>();
 const uiCache = new Map<string, GroupUiState>();
 let prompt: PromptState | null = null;
+/** Group whose tables alone are shown on the canvas; not saved. */
+let groupView: string | null = null;
 
 const emit = () => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void) => {
@@ -27,7 +37,29 @@ const subscribe = (listener: () => void) => {
     return () => listeners.delete(listener);
 };
 
-const emptyState: GroupUiState = { extraGroups: [], collapsed: [] };
+const emptyState: GroupUiState = {
+    extraGroups: [],
+    collapsed: [],
+    comments: {},
+};
+
+const sanitizeComments = (value: unknown): Record<string, string> => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).filter(
+            (entry): entry is [string, string] =>
+                typeof entry[1] === 'string' && entry[1].trim() !== ''
+        )
+    );
+};
+
+const sanitizeUi = (
+    state: Partial<GroupUiState> | undefined
+): GroupUiState => ({
+    extraGroups: Array.isArray(state?.extraGroups) ? state.extraGroups : [],
+    collapsed: Array.isArray(state?.collapsed) ? state.collapsed : [],
+    comments: sanitizeComments(state?.comments),
+});
 
 const readUi = (diagramId: string): GroupUiState => {
     const cached = uiCache.get(diagramId);
@@ -35,7 +67,7 @@ const readUi = (diagramId: string): GroupUiState => {
     let state = emptyState;
     try {
         const raw = localStorage.getItem(storageKey(diagramId));
-        if (raw) state = { ...emptyState, ...JSON.parse(raw) };
+        if (raw) state = sanitizeUi(JSON.parse(raw));
     } catch {
         state = emptyState;
     }
@@ -57,18 +89,26 @@ export const getGroupUiState = (diagramId: string): GroupUiState =>
 export const setGroupUiState = (
     diagramId: string,
     state: Partial<GroupUiState> | undefined
-) =>
-    writeUi(diagramId, {
-        extraGroups: Array.isArray(state?.extraGroups) ? state.extraGroups : [],
-        collapsed: Array.isArray(state?.collapsed) ? state.collapsed : [],
-    });
+) => writeUi(diagramId, sanitizeUi(state));
 
-export const requestGroupName = (title: string, initial = '') =>
+export const requestGroupName = (
+    title: string,
+    initial = '',
+    options: PromptOptions = {}
+) =>
     new Promise<string | null>((resolve) => {
         prompt?.resolve(null);
-        prompt = { title, initial, resolve };
+        prompt = { ...options, title, initial, resolve };
         emit();
     });
+
+export const useGroupView = () =>
+    useSyncExternalStore(subscribe, () => groupView);
+
+export const setGroupView = (group: string | null) => {
+    groupView = group;
+    emit();
+};
 
 export const usePromptState = () => {
     const state = useSyncExternalStore(subscribe, () => prompt);
@@ -125,6 +165,13 @@ export const useGroupText = () => {
                       ? `将把 ${tables} 张未分组的表分到 ${groups.length} 个分组：${groups.join('、')}。已经分组的表不变。`
                       : '没有找到可以按前缀分组的表（同一前缀至少 2 张表，已分组的表不参与）。',
               apply: '分组',
+              editComment: '编辑备注...',
+              commentTitle: (group: string) => `分组「${group}」的备注`,
+              commentPlaceholder: '分组备注，可留空',
+              viewGroupEr: '查看分组 ER 图',
+              viewingGroup: (group: string) =>
+                  `正在查看分组「${group}」的 ER 图`,
+              showAll: '显示全部',
           }
         : {
               groups: 'Groups',
@@ -147,6 +194,13 @@ export const useGroupText = () => {
                       ? `${tables} ungrouped tables will be put into ${groups.length} groups: ${groups.join(', ')}. Grouped tables are not changed.`
                       : 'No tables to group (a prefix needs at least 2 tables; grouped tables are skipped).',
               apply: 'Group',
+              editComment: 'Edit remark...',
+              commentTitle: (group: string) => `Remark of group "${group}"`,
+              commentPlaceholder: 'Group remark (optional)',
+              viewGroupEr: 'Show group ER diagram',
+              viewingGroup: (group: string) =>
+                  `Showing ER diagram of group "${group}"`,
+              showAll: 'Show all',
           };
 };
 
@@ -205,12 +259,23 @@ export const useTableGroups = () => {
     const renameGroup = useCallback(
         async (from: string, to: string) => {
             if (!to || from === to) return;
-            updateUi((state) => ({
-                extraGroups: state.extraGroups.map((g) =>
-                    g === from ? to : g
-                ),
-                collapsed: state.collapsed.map((g) => (g === from ? to : g)),
-            }));
+            updateUi((state) => {
+                const comments = { ...state.comments };
+                if (comments[from] !== undefined) {
+                    comments[to] = comments[from];
+                    delete comments[from];
+                }
+                return {
+                    extraGroups: state.extraGroups.map((g) =>
+                        g === from ? to : g
+                    ),
+                    collapsed: state.collapsed.map((g) =>
+                        g === from ? to : g
+                    ),
+                    comments,
+                };
+            });
+            if (groupView === from) setGroupView(to);
             await setTableGroups((table) =>
                 table.group === from ? to : undefined
             );
@@ -220,10 +285,15 @@ export const useTableGroups = () => {
 
     const dissolveGroup = useCallback(
         async (name: string) => {
-            updateUi((state) => ({
-                extraGroups: state.extraGroups.filter((g) => g !== name),
-                collapsed: state.collapsed.filter((g) => g !== name),
-            }));
+            updateUi((state) => {
+                const comments = { ...state.comments };
+                delete comments[name];
+                return {
+                    extraGroups: state.extraGroups.filter((g) => g !== name),
+                    collapsed: state.collapsed.filter((g) => g !== name),
+                    comments,
+                };
+            });
             await setTableGroups((table) =>
                 table.group === name ? null : undefined
             );
@@ -266,6 +336,22 @@ export const useTableGroups = () => {
         [setTableGroups]
     );
 
+    const groupComment = useCallback(
+        (name: string) => ui.comments[name] ?? '',
+        [ui.comments]
+    );
+
+    const setGroupComment = useCallback(
+        (name: string, comment: string) =>
+            updateUi((state) => {
+                const comments = { ...state.comments };
+                if (comment.trim()) comments[name] = comment.trim();
+                else delete comments[name];
+                return { ...state, comments };
+            }),
+        [updateUi]
+    );
+
     const isCollapsed = useCallback(
         (name: string) => ui.collapsed.includes(name),
         [ui.collapsed]
@@ -292,6 +378,8 @@ export const useTableGroups = () => {
         dissolveAll,
         previewAutoGroup,
         applyAutoGroup,
+        groupComment,
+        setGroupComment,
         isCollapsed,
         toggleCollapsed,
     };

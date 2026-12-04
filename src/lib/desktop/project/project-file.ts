@@ -12,7 +12,11 @@ export const PROJECT_VERSION = 1;
 export type ProjectConnection = Omit<ConnectionProfile, 'encryptedPassword'>;
 
 export interface ProjectUiState {
-    tableGroups?: { extraGroups: string[]; collapsed: string[] };
+    tableGroups?: {
+        extraGroups: string[];
+        collapsed: string[];
+        comments?: Record<string, string>;
+    };
 }
 
 export interface ProjectMeta {

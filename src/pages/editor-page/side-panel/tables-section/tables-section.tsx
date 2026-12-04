@@ -1,7 +1,7 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { TableList } from './table-list/table-list';
 import { Button } from '@/components/button/button';
-import { Table, View, X, EyeOff } from 'lucide-react';
+import { Table, View, X, EyeOff, FolderTree } from 'lucide-react';
 import { Input } from '@/components/input/input';
 import type { DBTable } from '@/lib/domain/db-table';
 import { useChartDB } from '@/hooks/use-chartdb';
@@ -19,6 +19,11 @@ import { ButtonWithAlternatives } from '@/components/button/button-with-alternat
 import { useLocalConfig } from '@/hooks/use-local-config';
 import { TableGroupsMenu } from './table-groups/table-groups-menu';
 import { GroupNamePrompt } from './table-groups/group-name-prompt';
+import {
+    setGroupView,
+    useGroupText,
+    useGroupView,
+} from './table-groups/use-table-groups';
 
 export interface TablesSectionProps {}
 
@@ -32,6 +37,8 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
     const { openTableFromSidebar } = useLayout();
     const [filterText, setFilterText] = React.useState('');
     const { showDBViews } = useLocalConfig();
+    const groupView = useGroupView();
+    const groupText = useGroupText();
     const filterInputRef = React.useRef<HTMLInputElement>(null);
 
     // First, filter tables by the diagram filter (schemas/tables visibility)
@@ -58,9 +65,11 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
 
     // Apply additional filters (text search and views) on top of diagram-filtered tables
     const filteredTables = useMemo(() => {
+        const keyword = filterText.trim().toLowerCase();
         const filterTableName: (table: DBTable) => boolean = (table) =>
-            !filterText?.trim?.() ||
-            table.name.toLowerCase().includes(filterText.toLowerCase());
+            !keyword ||
+            table.name.toLowerCase().includes(keyword) ||
+            !!table.comments?.toLowerCase().includes(keyword);
 
         const filterViews: (table: DBTable) => boolean = (table) =>
             showDBViews ? true : !table.isView;
@@ -142,6 +151,10 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
         setFilterText('');
     }, []);
 
+    useEffect(() => {
+        if (groupView !== null && !hasActiveFilter) setGroupView(null);
+    }, [groupView, hasActiveFilter]);
+
     return (
         <section
             className="flex flex-1 flex-col overflow-hidden px-2"
@@ -188,6 +201,22 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
                 {!readonly && tables.length > 0 ? <TableGroupsMenu /> : null}
             </div>
             <GroupNamePrompt />
+            {groupView !== null && hasActiveFilter ? (
+                <div className="mb-2 flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2">
+                    <FolderTree className="size-4 shrink-0 text-primary" />
+                    <span className="min-w-0 flex-1 truncate text-xs">
+                        {groupText.viewingGroup(groupView)}
+                    </span>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-6 px-2 text-xs"
+                        onClick={() => resetFilter()}
+                    >
+                        {groupText.showAll}
+                    </Button>
+                </div>
+            ) : null}
             {/* Indicator when all tables are hidden by diagram filter */}
             {allTablesHiddenByDiagramFilter && (
                 <div className="mb-2 flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2">
