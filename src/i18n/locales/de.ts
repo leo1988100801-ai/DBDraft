@@ -471,7 +471,7 @@ export const de: LanguageTranslation = {
         star_us_dialog: {
             title: 'Hilf uns, uns zu verbessern!',
             description:
-                'Gefällt Ihnen BiaoMo? Lassen Sie es uns wissen und helfen Sie uns, BiaoMo zu verbessern!',
+                'Gefällt Ihnen DBDraft? Lassen Sie es uns wissen und helfen Sie uns, DBDraft zu verbessern!',
             close: 'Nicht jetzt',
             confirm: 'Natürlich!',
         },

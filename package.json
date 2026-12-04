@@ -1,10 +1,10 @@
 {
-    "name": "biaomo",
-    "productName": "BiaoMo",
+    "name": "dbdraft",
+    "productName": "DBDraft",
     "private": true,
     "version": "1.0.0",
-    "description": "表模 BiaoMo：数据库表结构设计、导入、对比与同步桌面工具（基于 ChartDB 修改）",
-    "author": "BiaoMo contributors",
+    "description": "DBDraft 库稿：数据库表结构设计、导入、对比与同步桌面工具（基于 ChartDB 修改）",
+    "author": "DBDraft contributors",
     "license": "AGPL-3.0-only",
     "main": "dist-electron/main.cjs",
     "type": "module",
@@ -131,8 +131,8 @@
         "vitest": "^5.0.5"
     },
     "build": {
-        "appId": "com.biaomo.desktop",
-        "productName": "BiaoMo",
+        "appId": "com.dbdraft.desktop",
+        "productName": "DBDraft",
         "directories": {
             "output": "release",
             "buildResources": "build"
@@ -145,9 +145,9 @@
         ],
         "fileAssociations": [
             {
-                "ext": "biaomo",
-                "name": "BiaoMo Project",
-                "description": "表模项目",
+                "ext": "dbm",
+                "name": "DBDraft Project",
+                "description": "DBDraft 项目",
                 "role": "Editor"
             }
         ],
@@ -156,7 +156,7 @@
                 "nsis",
                 "portable"
             ],
-            "executableName": "BiaoMo"
+            "executableName": "DBDraft"
         },
         "nsis": {
             "oneClick": false,
@@ -164,9 +164,9 @@
             "allowToChangeInstallationDirectory": true,
             "license": "LICENSE",
             "artifactName": "${productName}-Setup-${version}.${ext}",
-            "shortcutName": "表模"
+            "shortcutName": "DBDraft"
         },
-        "copyright": "Copyright (C) 2026 BiaoMo contributors; portions Copyright (C) ChartDB contributors",
+        "copyright": "Copyright (C) 2026 DBDraft contributors; portions Copyright (C) ChartDB contributors",
         "extraResources": [
             "LICENSE",
             "NOTICE.md"

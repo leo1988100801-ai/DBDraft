@@ -29,6 +29,7 @@ stats/
 dist-electron
 release
 release-*
+*.dbm
 *.biaomo
 *.chartdb
 .env.desktop

@@ -29,7 +29,7 @@ async function queryPostgres(conn, query) {
         ssl: conn.ssl ? { rejectUnauthorized: false } : undefined,
         connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
         statement_timeout: QUERY_TIMEOUT_MS,
-        application_name: 'biaomo',
+        application_name: 'dbdraft',
     });
     await client.connect();
     try {
@@ -82,7 +82,7 @@ async function queryClickHouse(conn, query) {
         password: conn.password || '',
         database: conn.database || 'default',
         request_timeout: QUERY_TIMEOUT_MS,
-        application: 'biaomo',
+        application: 'dbdraft',
         log: { level: ClickHouseLogLevel.OFF },
     });
     try {
@@ -192,7 +192,7 @@ async function executePostgres(conn, statements, { transactional }) {
         ssl: conn.ssl ? { rejectUnauthorized: false } : undefined,
         connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
         statement_timeout: QUERY_TIMEOUT_MS,
-        application_name: 'biaomo',
+        application_name: 'dbdraft',
     });
     await client.connect();
     try {
@@ -242,7 +242,7 @@ async function executeClickHouse(conn, statements) {
         password: conn.password || '',
         database: conn.database || 'default',
         request_timeout: QUERY_TIMEOUT_MS,
-        application: 'biaomo',
+        application: 'dbdraft',
         log: { level: ClickHouseLogLevel.OFF },
     });
     try {

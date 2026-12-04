@@ -1,4 +1,4 @@
-// Renders the BiaoMo logo, app icon and favicon from SVG.
+// Renders the DBDraft logo, app icon and favicon from SVG.
 // Usage: npx electron scripts/generate-brand-assets.cjs
 const { app, BrowserWindow, nativeImage } = require('electron');
 const fs = require('node:fs');
@@ -22,6 +22,12 @@ const ICON_SVG = `
   <line x1="196" y1="214" x2="196" y2="372" stroke="#c7d2fe" stroke-width="10"/>
   <line x1="128" y1="258" x2="384" y2="258" stroke="#c7d2fe" stroke-width="10" stroke-linecap="round"/>
   <line x1="128" y1="318" x2="384" y2="318" stroke="#c7d2fe" stroke-width="10" stroke-linecap="round"/>
+  <g transform="rotate(45 372 352)">
+    <rect x="344" y="236" width="56" height="150" rx="10" fill="#f59e0b" stroke="#ffffff" stroke-width="12"/>
+    <rect x="344" y="236" width="56" height="30" rx="10" fill="#f472b6" stroke="#ffffff" stroke-width="12"/>
+    <path d="M344 386 h56 l-28 52 z" fill="#fde68a" stroke="#ffffff" stroke-width="12" stroke-linejoin="round"/>
+    <path d="M362 420 h20 l-10 18 z" fill="#1e293b"/>
+  </g>
 </svg>`;
 
 const icon = (size) => ICON_SVG.replace(/SIZE/g, String(size));
@@ -36,8 +42,8 @@ const page = (body) => `<!doctype html><html><head><meta charset="utf-8">
 
 const wordmark = (textColor, subColor) =>
     page(`${icon(200)}
-      <span class="name" style="font-size:150px;line-height:224px;margin-left:28px;color:${textColor}">表模</span>
-      <span class="en" style="font-size:96px;line-height:224px;margin-left:30px;margin-right:12px;color:${subColor}">BiaoMo</span>`);
+      <span class="en" style="font-size:140px;font-weight:700;line-height:224px;margin-left:28px;color:${textColor}">DBDraft</span>
+      <span class="name" style="font-size:84px;font-weight:400;line-height:224px;margin-left:26px;margin-right:12px;color:${subColor}">库稿</span>`);
 
 async function render(html, file) {
     const win = new BrowserWindow({

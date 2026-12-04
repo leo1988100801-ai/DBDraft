@@ -538,7 +538,7 @@ export const Menu: React.FC<MenuProps> = () => {
                 <MenubarTrigger>{t('menu.help.help')}</MenubarTrigger>
                 <MenubarContent>
                     <MenubarItem onClick={() => setAboutOpen(true)}>
-                        关于{APP_NAME}
+                        关于 {APP_NAME}
                     </MenubarItem>
                     {SOURCE_URL ? (
                         <MenubarItem

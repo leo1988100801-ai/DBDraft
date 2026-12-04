@@ -2,17 +2,17 @@ const { app, dialog, shell, BrowserWindow } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const PROJECT_EXT = 'biaomo';
+const PROJECT_EXT = 'dbm';
 /** Project files created before the rename still open. */
-const LEGACY_PROJECT_EXT = 'chartdb';
-const PROJECT_EXTS = [PROJECT_EXT, LEGACY_PROJECT_EXT];
+const LEGACY_PROJECT_EXTS = ['biaomo', 'chartdb'];
+const PROJECT_EXTS = [PROJECT_EXT, ...LEGACY_PROJECT_EXTS];
 const MAX_RECENT = 20;
 const saveFilters = [
-    { name: '表模项目', extensions: [PROJECT_EXT] },
+    { name: 'DBDraft 项目', extensions: [PROJECT_EXT] },
     { name: '所有文件', extensions: ['*'] },
 ];
 const openFilters = [
-    { name: '表模项目', extensions: PROJECT_EXTS },
+    { name: 'DBDraft 项目', extensions: PROJECT_EXTS },
     { name: '所有文件', extensions: ['*'] },
 ];
 const isProjectFile = (filePath) =>

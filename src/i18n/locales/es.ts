@@ -470,7 +470,7 @@ export const es: LanguageTranslation = {
         star_us_dialog: {
             title: '¡Ayúdanos a mejorar!',
             description:
-                '¿Te gusta BiaoMo? Por favor, danos una estrella en GitHub.',
+                '¿Te gusta DBDraft? Por favor, danos una estrella en GitHub.',
             close: 'Ahora no',
             confirm: '¡Claro!',
         },

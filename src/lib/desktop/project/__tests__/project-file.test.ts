@@ -80,7 +80,7 @@ describe('project file', () => {
         expect(() =>
             parseProject(
                 JSON.stringify({
-                    format: 'biaomo-project',
+                    format: 'dbdraft-project',
                     version: 99,
                     diagram: {},
                 })
@@ -97,18 +97,19 @@ describe('project file', () => {
                 })
             )
         );
-        legacy.format = 'chartdb-project';
-        const parsed = parseProject(JSON.stringify(legacy));
-        expect(parsed.name).toBe('旧项目');
-        expect(JSON.parse(serializeProject(parsed)).format).toBe(
-            'biaomo-project'
-        );
+        for (const format of ['chartdb-project', 'biaomo-project']) {
+            legacy.format = format;
+            const parsed = parseProject(JSON.stringify(legacy));
+            expect(parsed.name).toBe('旧项目');
+            expect(JSON.parse(serializeProject(parsed)).format).toBe(
+                'dbdraft-project'
+            );
+        }
     });
 
     it('derives a name from the path', () => {
-        expect(projectNameFromPath('D:\\work\\订单中心.biaomo')).toBe(
-            '订单中心'
-        );
+        expect(projectNameFromPath('D:\\work\\订单中心.dbm')).toBe('订单中心');
         expect(projectNameFromPath('D:\\work\\旧项目.chartdb')).toBe('旧项目');
+        expect(projectNameFromPath('D:\\work\\测试.biaomo')).toBe('测试');
     });
 });

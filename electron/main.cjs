@@ -19,7 +19,7 @@ const {
 } = require('./projects.cjs');
 
 const SCHEME = 'app';
-const ORIGIN = `${SCHEME}://biaomo`;
+const ORIGIN = `${SCHEME}://dbdraft`;
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 const INDEX_HTML = path.join(DIST_DIR, 'index.html');
 
@@ -58,7 +58,7 @@ function createWindow() {
         height: 900,
         minWidth: 960,
         minHeight: 600,
-        title: '表模',
+        title: 'DBDraft',
         autoHideMenuBar: true,
         webPreferences: {
             preload: path.join(__dirname, 'preload.cjs'),

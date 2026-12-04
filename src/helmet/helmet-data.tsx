@@ -10,7 +10,7 @@ export const HelmetData: React.FC = () => (
         <meta property="og:type" content="website" />
         <meta
             property="og:title"
-            content="BiaoMo - Database schema diagrams visualizer"
+            content="DBDraft - Database schema diagrams visualizer"
         />
         <meta
             property="og:description"
@@ -20,13 +20,13 @@ export const HelmetData: React.FC = () => (
         <meta name="twitter:card" content="summary_large_image" />
         <meta
             name="twitter:title"
-            content="BiaoMo - Database schema diagrams visualizer"
+            content="DBDraft - Database schema diagrams visualizer"
         />
         <meta
             name="twitter:description"
             content="Free and Open-source database diagrams editor, visualize and design your database with a single query. Tool to help you draw your DB relationship diagrams and export DDL scripts."
         />
         <meta name="twitter:image" content="/favicon.ico" />
-        <title>BiaoMo - Database schema diagrams visualizer</title>
+        <title>DBDraft - Database schema diagrams visualizer</title>
     </Helmet>
 );

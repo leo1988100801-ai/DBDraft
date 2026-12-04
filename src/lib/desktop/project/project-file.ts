@@ -4,8 +4,8 @@ import { generateDiagramId, generateId } from '@/lib/utils';
 import type { ConnectionProfile } from '../connection-profiles';
 import { APP_NAME, PROJECT_EXT } from '@/lib/brand';
 
-export const PROJECT_FORMAT = 'biaomo-project';
-const LEGACY_PROJECT_FORMAT = 'chartdb-project';
+export const PROJECT_FORMAT = 'dbdraft-project';
+const LEGACY_PROJECT_FORMATS = ['biaomo-project', 'chartdb-project'];
 export const PROJECT_VERSION = 1;
 
 /** A connection as stored in the project file: never contains a password. */
@@ -105,15 +105,15 @@ export const parseProject = (content: string): ProjectFile => {
     if (
         !data ||
         (data.format !== PROJECT_FORMAT &&
-            data.format !== LEGACY_PROJECT_FORMAT)
+            !LEGACY_PROJECT_FORMATS.includes(String(data.format)))
     ) {
         throw new ProjectFileError(
-            `不是${APP_NAME}项目文件（.${PROJECT_EXT}）`
+            `不是 ${APP_NAME} 项目文件（.${PROJECT_EXT}）`
         );
     }
     if (typeof data.version !== 'number' || data.version > PROJECT_VERSION) {
         throw new ProjectFileError(
-            `项目文件由更新版本的${APP_NAME}创建，请先升级程序`
+            `项目文件由更新版本的 ${APP_NAME} 创建，请先升级程序`
         );
     }
     const raw = (data.diagram ?? {}) as Record<string, unknown>;
@@ -151,4 +151,4 @@ export const projectNameFromPath = (path: string) =>
     path
         .split(/[\\/]/)
         .pop()
-        ?.replace(/\.(biaomo|chartdb)$/i, '') ?? path;
+        ?.replace(/\.(dbm|biaomo|chartdb)$/i, '') ?? path;

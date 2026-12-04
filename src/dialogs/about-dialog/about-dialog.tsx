@@ -51,7 +51,7 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             >
                 <DialogHeader>
                     <DialogTitle className="sr-only">
-                        关于{APP_NAME}
+                        关于 {APP_NAME}
                     </DialogTitle>
                     <img
                         src={effectiveTheme === 'light' ? LogoLight : LogoDark}
@@ -65,9 +65,9 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
 
                 <div className="flex flex-col gap-2 text-sm leading-6">
                     <p>
-                        {APP_NAME}基于开源项目 {UPSTREAM.name}（
+                        {APP_NAME} 基于开源项目 {UPSTREAM.name}（
                         {UPSTREAM.version}）修改而来，原作品版权归 ChartDB
-                        贡献者所有，修改部分版权归{APP_NAME}贡献者所有。
+                        贡献者所有，修改部分版权归 {APP_NAME} 贡献者所有。
                     </p>
                     <p>
                         本程序是自由软件：你可以按照自由软件基金会发布的 GNU

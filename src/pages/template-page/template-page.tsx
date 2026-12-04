@@ -73,7 +73,7 @@ const TemplatePageComponent: React.FC = () => {
                             />
                         ) : null}
                         <title>
-                            {`Database schema diagram for - ${template.name} | BiaoMo`}
+                            {`Database schema diagram for - ${template.name} | DBDraft`}
                         </title>
                         <meta
                             name="description"
@@ -81,7 +81,7 @@ const TemplatePageComponent: React.FC = () => {
                         />
                         <meta
                             property="og:title"
-                            content={`Database schema diagram for - ${template.name} | BiaoMo`}
+                            content={`Database schema diagram for - ${template.name} | DBDraft`}
                         />
                         <meta
                             property="og:url"
@@ -96,10 +96,10 @@ const TemplatePageComponent: React.FC = () => {
                             content={`${HOST_URL}${template.image}`}
                         />
                         <meta property="og:type" content="website" />
-                        <meta property="og:site_name" content="BiaoMo" />
+                        <meta property="og:site_name" content="DBDraft" />
                         <meta
                             name="twitter:title"
-                            content={`Database schema for - ${template.name} | BiaoMo`}
+                            content={`Database schema for - ${template.name} | DBDraft`}
                         />
                         <meta
                             name="twitter:description"
@@ -115,7 +115,7 @@ const TemplatePageComponent: React.FC = () => {
                         />
                     </>
                 ) : (
-                    <title>Database Schema Diagram | BiaoMo</title>
+                    <title>Database Schema Diagram | DBDraft</title>
                 )}
             </Helmet>
 

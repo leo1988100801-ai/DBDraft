@@ -41,13 +41,13 @@ export const TemplatesPageHelmet: React.FC<TemplatesPageHelmetProps> = ({
             ) : null}
 
             {tag ? (
-                <title>{`${tag} database schema diagram templates | BiaoMo`}</title>
+                <title>{`${tag} database schema diagram templates | DBDraft`}</title>
             ) : isFeatured ? (
                 <title>
-                    Featured database schema diagram templates | BiaoMo
+                    Featured database schema diagram templates | DBDraft
                 </title>
             ) : (
-                <title>Database schema diagram templates | BiaoMo</title>
+                <title>Database schema diagram templates | DBDraft</title>
             )}
 
             {tag ? (
@@ -65,17 +65,17 @@ export const TemplatesPageHelmet: React.FC<TemplatesPageHelmetProps> = ({
             {tag ? (
                 <meta
                     property="og:title"
-                    content={`${tag} database schema diagram templates | BiaoMo`}
+                    content={`${tag} database schema diagram templates | DBDraft`}
                 />
             ) : isFeatured ? (
                 <meta
                     property="og:title"
-                    content="Featured database schema diagram templates | BiaoMo"
+                    content="Featured database schema diagram templates | DBDraft"
                 />
             ) : (
                 <meta
                     property="og:title"
-                    content="Database schema diagram templates | BiaoMo"
+                    content="Database schema diagram templates | DBDraft"
                 />
             )}
 
@@ -106,17 +106,17 @@ export const TemplatesPageHelmet: React.FC<TemplatesPageHelmetProps> = ({
             )}
             <meta property="og:image" content={`${HOST_URL}/favicon.ico`} />
             <meta property="og:type" content="website" />
-            <meta property="og:site_name" content="BiaoMo" />
+            <meta property="og:site_name" content="DBDraft" />
 
             {tag ? (
                 <meta
                     name="twitter:title"
-                    content={`${tag} database schema diagram templates | BiaoMo`}
+                    content={`${tag} database schema diagram templates | DBDraft`}
                 />
             ) : (
                 <meta
                     name="twitter:title"
-                    content="Database schema diagram templates | BiaoMo"
+                    content="Database schema diagram templates | DBDraft"
                 />
             )}
 

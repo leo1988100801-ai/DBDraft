@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./src/assets/logo-light.png" alt="表模 BiaoMo" width="360" />
+  <img src="./src/assets/logo-light.png" alt="DBDraft 库稿" width="360" />
 </p>
 
 <p align="center">
@@ -16,15 +16,15 @@
 
 ## 简介
 
-**表模（BiaoMo）** 是一个运行在本机的数据库建模工具：把数据库表结构画成关系图，在图上设计、修改，再与真实数据库对比、双向同步。
+**DBDraft（库稿）** 是一个运行在本机的数据库建模工具：把数据库表结构画成关系图，在图上设计、修改，再与真实数据库对比、双向同步。
 
 所有数据只保存在本机的项目文件里，数据库连接直接从本机发起，不经过任何第三方服务器。
 
-> 表模基于开源项目 [ChartDB](https://github.com/chartdb/chartdb) 1.21.0 修改而来，按 [GNU AGPL-3.0](./LICENSE) 发布。详见下文「来源与许可证」。
+> DBDraft 基于开源项目 [ChartDB](https://github.com/chartdb/chartdb) 1.21.0 修改而来，按 [GNU AGPL-3.0](./LICENSE) 发布。详见下文「来源与许可证」。
 
 ## 主要功能
 
-- **项目文件**：每个模型保存为一个 `.biaomo` 文件，支持自动保存、`Ctrl+S` 保存、最近项目列表；兼容打开旧的 `.chartdb` 项目文件。
+- **项目文件**：每个模型保存为一个 `.dbm` 文件，支持自动保存、`Ctrl+S` 保存、最近项目列表；兼容打开旧的 `.chartdb` 项目文件。
 - **新建项目的三种方式**：空白项目、从 SQL 文件导入、直接从数据库连接读取表结构。
 - **连接管理**：在侧边栏维护多个数据库连接，密码使用系统加密存储（Windows DPAPI）。
 - **支持的数据库**：PostgreSQL、CockroachDB、MySQL、MariaDB、ClickHouse（直连读取与执行）；其余类型可通过 SQL 导入。
@@ -42,8 +42,8 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `BiaoMo-Setup-1.0.0.exe` | 安装版，可选择安装目录，并关联 `.biaomo` 文件 |
-| `BiaoMo-1.0.0-portable.exe` | 便携版，双击直接运行 |
+| `DBDraft-Setup-1.0.0.exe` | 安装版，可选择安装目录，并关联 `.dbm` 文件 |
+| `DBDraft-1.0.0-portable.exe` | 便携版，双击直接运行 |
 
 ## 从源码构建
 
@@ -80,7 +80,7 @@ npm test          # 单元测试
 
 ## 数据与隐私
 
-- 项目文件保存在你选择的位置；最近项目列表和连接信息保存在 `%APPDATA%\BiaoMo`。
+- 项目文件保存在你选择的位置；最近项目列表和连接信息保存在 `%APPDATA%\DBDraft`。
 - 数据库密码使用操作系统提供的加密接口保存，不以明文写入磁盘。
 - 本程序不收集任何使用数据，也不会连接除你所配置数据库之外的服务器。
 
@@ -91,16 +91,16 @@ npm test          # 单元测试
 - 原项目：[chartdb/chartdb](https://github.com/chartdb/chartdb)，版本 1.21.0，Copyright (C) ChartDB contributors
 - 原项目许可证：GNU Affero General Public License v3.0
 
-按照 AGPL-3.0 的要求，表模：
+按照 AGPL-3.0 的要求，DBDraft：
 
 1. **继续以 AGPL-3.0 发布**，许可证全文见 [LICENSE](./LICENSE)，未做任何修改；
 2. **保留原作者的版权声明**，并在 [NOTICE.md](./NOTICE.md) 中注明修改人、修改日期和修改内容；
-3. **在程序内提供法律声明**：菜单「帮助 → 关于表模」中可查看版本、来源、许可证全文与源代码地址；
+3. **在程序内提供法律声明**：菜单「帮助 → 关于 DBDraft」中可查看版本、来源、许可证全文与源代码地址；
 4. **公开完整源代码**：任何人获得本程序的安装包，都可以从本仓库获得对应版本的完整源代码。
 
-如果你基于表模再次修改并分发（包括通过网络向他人提供服务），也需要以 AGPL-3.0 公开你修改后的源代码。
+如果你基于 DBDraft 再次修改并分发（包括通过网络向他人提供服务），也需要以 AGPL-3.0 公开你修改后的源代码。
 
-“ChartDB”名称与标志归其权利人所有。表模与 ChartDB 官方没有任何关联，也未获得其认可。
+“ChartDB”名称与标志归其权利人所有。DBDraft 与 ChartDB 官方没有任何关联，也未获得其认可。
 
 ## 免责声明
 

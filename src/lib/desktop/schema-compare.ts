@@ -1447,7 +1447,7 @@ export const generateMigrationSQL = (
     const header = [
         `-- ${APP_NAME} 结构对比：把数据库${databaseName ? ` ${databaseName}` : ''} 改成与模型「${comparison.design.name}」一致`,
         `-- 生成时间：${new Date().toLocaleString()}`,
-        `-- 所有 DROP 只保留为注释，${APP_NAME}不会执行。`,
+        `-- 所有 DROP 只保留为注释，${APP_NAME} 不会执行。`,
     ];
     if (dialect === 'mysql') {
         header.push(
