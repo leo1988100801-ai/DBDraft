@@ -6,6 +6,11 @@
     "description": "DBDraft 库稿：数据库表结构设计、导入、对比与同步桌面工具（基于 ChartDB 修改）",
     "author": "DBDraft contributors",
     "license": "AGPL-3.0-only",
+    "homepage": "https://github.com/leo1988100801-ai/DBDraft",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/leo1988100801-ai/DBDraft.git"
+    },
     "main": "dist-electron/main.cjs",
     "type": "module",
     "scripts": {

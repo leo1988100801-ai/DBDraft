@@ -8,8 +8,7 @@ export const PROJECT_EXT = 'dbm';
 /** Project files created by ChartDB-based builds before the rename */
 export const LEGACY_PROJECT_EXT = 'chartdb';
 
-/** Fill in after the repository is published; empty hides the source link. */
-export const SOURCE_URL = '';
+export const SOURCE_URL = 'https://github.com/leo1988100801-ai/DBDraft';
 
 export const UPSTREAM = {
     name: 'ChartDB',

@@ -38,7 +38,7 @@
 
 ## 下载与安装
 
-在仓库的 Releases 页面下载：
+在 [Releases 页面](https://github.com/leo1988100801-ai/DBDraft/releases) 下载：
 
 | 文件 | 说明 |
 | --- | --- |
@@ -50,6 +50,10 @@
 环境要求：Node.js 22 或更高版本（推荐 24）、Windows 10/11。
 
 ```bash
+# 获取源码
+git clone https://github.com/leo1988100801-ai/DBDraft.git
+cd DBDraft
+
 # 安装依赖
 npm ci
 
@@ -96,7 +100,7 @@ npm test          # 单元测试
 1. **继续以 AGPL-3.0 发布**，许可证全文见 [LICENSE](./LICENSE)，未做任何修改；
 2. **保留原作者的版权声明**，并在 [NOTICE.md](./NOTICE.md) 中注明修改人、修改日期和修改内容；
 3. **在程序内提供法律声明**：菜单「帮助 → 关于 DBDraft」中可查看版本、来源、许可证全文与源代码地址；
-4. **公开完整源代码**：任何人获得本程序的安装包，都可以从本仓库获得对应版本的完整源代码。
+4. **公开完整源代码**：任何人获得本程序的安装包，都可以从本仓库（<https://github.com/leo1988100801-ai/DBDraft>）获得对应版本的完整源代码。
 
 如果你基于 DBDraft 再次修改并分发（包括通过网络向他人提供服务），也需要以 AGPL-3.0 公开你修改后的源代码。
 

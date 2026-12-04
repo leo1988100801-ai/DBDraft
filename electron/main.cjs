@@ -22,6 +22,9 @@ const SCHEME = 'app';
 const ORIGIN = `${SCHEME}://dbdraft`;
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 const INDEX_HTML = path.join(DIST_DIR, 'index.html');
+const WINDOW_ICON = path.join(DIST_DIR, 'favicon.ico');
+// Taskbar grouping and icon cache are keyed by this ID; keep it equal to build.appId.
+app.setAppUserModelId('com.dbdraft.desktop');
 
 // IndexedDB, workers and fetch only work on a standard, secure scheme.
 protocol.registerSchemesAsPrivileged([
@@ -59,6 +62,7 @@ function createWindow() {
         minWidth: 960,
         minHeight: 600,
         title: 'DBDraft',
+        icon: WINDOW_ICON,
         autoHideMenuBar: true,
         webPreferences: {
             preload: path.join(__dirname, 'preload.cjs'),
