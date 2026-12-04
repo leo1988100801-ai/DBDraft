@@ -40,6 +40,7 @@ import { TableCheckConstraint } from '@/pages/editor-page/side-panel/tables-sect
 import type { BaseDialogProps } from '../common/base-dialog-props';
 import { CommitInput } from './commit-input';
 import { EditorFieldRow, fieldGridColumns } from './editor-field-row';
+import { TableGroupSelect } from './table-group-select';
 
 const undoKey = getOperatingSystem() === 'mac' ? '⌘Z' : 'Ctrl+Z';
 
@@ -50,6 +51,7 @@ const labels = {
         maximize: '最大化',
         restore: '还原',
         tableName: '表名',
+        tableGroup: '分组',
         tableComment: '表注释',
         noComment: '没有注释',
         fields: '字段',
@@ -91,6 +93,7 @@ const labels = {
         maximize: 'Maximize',
         restore: 'Restore',
         tableName: 'Table name',
+        tableGroup: 'Group',
         tableComment: 'Table comment',
         noComment: 'No comment',
         fields: 'Fields',
@@ -223,13 +226,22 @@ export const TableEditorDialog: React.FC<TableEditorDialogProps> = ({
         >
             <DialogContent
                 className={cn(
-                    'flex max-w-none flex-col gap-3 overflow-hidden',
+                    'flex max-w-none flex-col gap-3 overflow-hidden outline-none focus:outline-none focus-visible:ring-0',
                     maximized
                         ? 'h-screen w-screen sm:rounded-none'
                         : 'h-[86vh] w-[min(1320px,95vw)]'
                 )}
                 showClose
                 onInteractOutside={(e) => e.preventDefault()}
+                onEscapeKeyDown={(e) => {
+                    // Inputs that use Escape to cancel their own edit.
+                    if (
+                        document.activeElement instanceof HTMLElement &&
+                        document.activeElement.hasAttribute('data-local-escape')
+                    ) {
+                        e.preventDefault();
+                    }
+                }}
             >
                 <Button
                     variant="ghost"
@@ -261,7 +273,7 @@ export const TableEditorDialog: React.FC<TableEditorDialogProps> = ({
 
                 {table ? (
                     <>
-                        <div className="grid grid-cols-[minmax(200px,1fr)_2fr_auto] items-start gap-3">
+                        <div className="grid grid-cols-[minmax(200px,1fr)_minmax(160px,0.7fr)_2fr_auto] items-start gap-3">
                             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                                 {text.tableName}
                                 <CommitInput
@@ -276,6 +288,13 @@ export const TableEditorDialog: React.FC<TableEditorDialogProps> = ({
                                     }
                                 />
                             </label>
+                            <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                                {text.tableGroup}
+                                <TableGroupSelect
+                                    table={table}
+                                    readonly={!!readonly}
+                                />
+                            </div>
                             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                                 {text.tableComment}
                                 <CommitInput

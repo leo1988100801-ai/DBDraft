@@ -172,6 +172,8 @@ export const useGroupText = () => {
               viewingGroup: (group: string) =>
                   `正在查看分组「${group}」的 ER 图`,
               showAll: '显示全部',
+              newTable: '新增表',
+              newGroupInline: '新建分组…',
           }
         : {
               groups: 'Groups',
@@ -201,6 +203,8 @@ export const useGroupText = () => {
               viewingGroup: (group: string) =>
                   `Showing ER diagram of group "${group}"`,
               showAll: 'Show all',
+              newTable: 'New table',
+              newGroupInline: 'New group…',
           };
 };
 

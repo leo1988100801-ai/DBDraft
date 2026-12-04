@@ -6,6 +6,7 @@ import {
     EllipsisVertical,
     Folder,
     FolderOpen,
+    Plus,
 } from 'lucide-react';
 import {
     DropdownMenu,
@@ -24,6 +25,7 @@ import {
     useGroupText,
     useTableGroups,
 } from './use-table-groups';
+import { useCreateTable } from '../use-create-table';
 
 export interface GroupHeaderProps {
     /** null for the "ungrouped" section */
@@ -42,6 +44,7 @@ export const GroupHeader: React.FC<GroupHeaderProps> = ({
     const text = useGroupText();
     const { tables } = useChartDB();
     const { showGroupEr: showGroupErView } = useErViewActions();
+    const createTable = useCreateTable();
     const {
         renameGroup,
         dissolveGroup,
@@ -64,6 +67,12 @@ export const GroupHeader: React.FC<GroupHeaderProps> = ({
 
     const showGroupEr = () => {
         if (group !== null) showGroupErView(group);
+    };
+
+    const addTableToGroup = () => {
+        if (group === null) return;
+        if (collapsed) onToggle();
+        createTable({ group });
     };
 
     const editComment = async () => {
@@ -126,6 +135,16 @@ export const GroupHeader: React.FC<GroupHeaderProps> = ({
                             </ListItemHeaderButton>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent className="min-w-40">
+                            {!readonly ? (
+                                <DropdownMenuItem
+                                    className="flex justify-between gap-4"
+                                    onClick={addTableToGroup}
+                                    data-action="group-new-table"
+                                >
+                                    {text.newTable}
+                                    <Plus className="size-3.5" />
+                                </DropdownMenuItem>
+                            ) : null}
                             <DropdownMenuItem
                                 disabled={groupTableIds.length === 0}
                                 onClick={showGroupEr}

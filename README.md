@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-1.1.1-blue" alt="版本 1.1.1" />
+  <img src="https://img.shields.io/badge/版本-1.1.2-blue" alt="版本 1.1.2" />
   <img src="https://img.shields.io/badge/许可证-AGPL--3.0-green" alt="AGPL-3.0" />
   <img src="https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="Windows | macOS | Linux" />
 </p>
@@ -15,6 +15,7 @@
 <p align="center">
   <a href="https://github.com/leo1988100801-ai/DBDraft/releases">下载</a> ·
   <a href="./CHANGELOG.md">更新日志</a> ·
+  <a href="./docs/ROADMAP.md">版本计划</a> ·
   <a href="#从源码构建">从源码构建</a> ·
   <a href="#来源与许可证">来源与许可证</a>
 </p>
@@ -59,6 +60,10 @@
 
 - **外观主题**：浅色、深色或跟随系统；五套配色（赤陶、靛蓝、极夜、宣纸、猫爪）。编辑器右上角可一键切换明暗。
 - **全中文界面**。
+
+### 后续计划
+
+2.0.0 计划加入 AI 能力：用自然语言建表、补全备注、规范检查、DDL 风险审查等。默认关闭，只发送表结构、不发送数据，可使用本地模型。详见 [版本计划](./docs/ROADMAP.md)。
 
 ## 下载与安装
 

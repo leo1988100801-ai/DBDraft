@@ -5,13 +5,9 @@ import { Table, View, X, EyeOff, FolderTree } from 'lucide-react';
 import { Input } from '@/components/input/input';
 import type { DBTable } from '@/lib/domain/db-table';
 import { useChartDB } from '@/hooks/use-chartdb';
-import { useLayout } from '@/hooks/use-layout';
 import { EmptyState } from '@/components/empty-state/empty-state';
 import { ScrollArea } from '@/components/scroll-area/scroll-area';
 import { useTranslation } from 'react-i18next';
-import { useViewport } from '@xyflow/react';
-import { useDialog } from '@/hooks/use-dialog';
-import type { DBSchema } from '@/lib/domain';
 import { useDiagramFilter } from '@/context/diagram-filter-context/use-diagram-filter';
 import { filterTable } from '@/lib/domain/diagram-filter/filter';
 import { defaultSchemas } from '@/lib/data/default-schemas';
@@ -24,17 +20,14 @@ import {
     useGroupText,
     useGroupView,
 } from './table-groups/use-table-groups';
+import { useCreateTable } from './use-create-table';
 
 export interface TablesSectionProps {}
 
 export const TablesSection: React.FC<TablesSectionProps> = () => {
-    const { createTable, tables, databaseType, readonly } = useChartDB();
-    const { filter, schemasDisplayed, hasActiveFilter, resetFilter } =
-        useDiagramFilter();
-    const { openTableSchemaDialog } = useDialog();
-    const viewport = useViewport();
+    const { tables, databaseType, readonly } = useChartDB();
+    const { filter, hasActiveFilter, resetFilter } = useDiagramFilter();
     const { t } = useTranslation();
-    const { openTableFromSidebar } = useLayout();
     const [filterText, setFilterText] = React.useState('');
     const { showDBViews } = useLocalConfig();
     const groupView = useGroupView();
@@ -79,72 +72,13 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
             .filter(filterViews);
     }, [tablesFilteredByDiagram, filterText, showDBViews]);
 
-    const getCenterLocation = useCallback(() => {
-        const padding = 80;
-        const centerX = -viewport.x / viewport.zoom + padding / viewport.zoom;
-        const centerY = -viewport.y / viewport.zoom + padding / viewport.zoom;
-
-        return { centerX, centerY };
-    }, [viewport.x, viewport.y, viewport.zoom]);
-
-    const createTableWithLocation = useCallback(
-        async ({ schema }: { schema?: DBSchema }) => {
-            const { centerX, centerY } = getCenterLocation();
-            const table = await createTable({
-                x: centerX,
-                y: centerY,
-                schema: schema?.name,
-            });
-            openTableFromSidebar(table.id);
-        },
-        [createTable, openTableFromSidebar, getCenterLocation]
-    );
-
-    const createViewWithLocation = useCallback(
-        async ({ schema }: { schema?: DBSchema }) => {
-            const { centerX, centerY } = getCenterLocation();
-            const table = await createTable({
-                x: centerX,
-                y: centerY,
-                schema: schema?.name,
-                isView: true,
-            });
-            openTableFromSidebar(table.id);
-        },
-        [createTable, openTableFromSidebar, getCenterLocation]
-    );
-
+    const createNewTable = useCreateTable();
     const handleCreateTable = useCallback(
-        async ({ view }: { view?: boolean }) => {
+        ({ view }: { view?: boolean }) => {
             setFilterText('');
-
-            if (schemasDisplayed.length > 1) {
-                openTableSchemaDialog({
-                    onConfirm: view
-                        ? createViewWithLocation
-                        : createTableWithLocation,
-                    schemas: schemasDisplayed,
-                });
-            } else {
-                const schema =
-                    schemasDisplayed.length === 1
-                        ? schemasDisplayed[0]
-                        : undefined;
-
-                if (view) {
-                    createViewWithLocation({ schema });
-                } else {
-                    createTableWithLocation({ schema });
-                }
-            }
+            createNewTable({ view, group: groupView });
         },
-        [
-            createViewWithLocation,
-            createTableWithLocation,
-            schemasDisplayed,
-            openTableSchemaDialog,
-            setFilterText,
-        ]
+        [createNewTable, groupView]
     );
 
     const handleClearFilter = useCallback(() => {
