@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { DatabaseType } from '@/lib/domain/database-type';
+import {
+    createProjectFile,
+    parseProject,
+    ProjectFileError,
+    projectNameFromPath,
+    serializeProject,
+} from '../project-file';
+
+describe('project file', () => {
+    it('round-trips the diagram and keeps ids stable', () => {
+        const project = createProjectFile({
+            name: '订单中心',
+            databaseType: DatabaseType.POSTGRESQL,
+        });
+        project.diagram.tables = [
+            {
+                id: 't1',
+                name: 'ord_order',
+                schema: 'public',
+                x: 0,
+                y: 0,
+                fields: [],
+                indexes: [],
+                color: '#fff',
+                isView: false,
+                createdAt: 1,
+                group: 'ord',
+            },
+        ];
+        const parsed = parseProject(serializeProject(project));
+        expect(parsed.id).toBe(project.id);
+        expect(parsed.name).toBe('订单中心');
+        expect(parsed.diagram.id).toBe(project.diagram.id);
+        expect(parsed.diagram.databaseType).toBe(DatabaseType.POSTGRESQL);
+        expect(parsed.diagram.createdAt).toBeInstanceOf(Date);
+        expect(parsed.diagram.tables?.[0]).toMatchObject({
+            id: 't1',
+            group: 'ord',
+        });
+    });
+
+    it('never writes passwords into the file', () => {
+        const project = createProjectFile({
+            name: 'p',
+            databaseType: DatabaseType.MYSQL,
+        });
+        project.connections = [
+            {
+                id: 'c1',
+                name: 'dev',
+                host: '10.0.0.1',
+                port: 3306,
+                user: 'root',
+                database: 'app',
+                password: 'secret',
+                encryptedPassword: 'cipher',
+            } as never,
+        ];
+        const content = serializeProject(project);
+        expect(content).not.toContain('secret');
+        expect(content).not.toContain('cipher');
+        expect(parseProject(content).connections).toEqual([
+            {
+                id: 'c1',
+                name: 'dev',
+                host: '10.0.0.1',
+                port: 3306,
+                user: 'root',
+                database: 'app',
+                ssl: undefined,
+            },
+        ]);
+    });
+
+    it('rejects files that are not projects', () => {
+        expect(() => parseProject('not json')).toThrow(ProjectFileError);
+        expect(() => parseProject('{"tables": []}')).toThrow(ProjectFileError);
+        expect(() =>
+            parseProject(
+                JSON.stringify({
+                    format: 'biaomo-project',
+                    version: 99,
+                    diagram: {},
+                })
+            )
+        ).toThrow(/更新版本/);
+    });
+
+    it('opens project files saved before the rename', () => {
+        const legacy = JSON.parse(
+            serializeProject(
+                createProjectFile({
+                    name: '旧项目',
+                    databaseType: DatabaseType.MYSQL,
+                })
+            )
+        );
+        legacy.format = 'chartdb-project';
+        const parsed = parseProject(JSON.stringify(legacy));
+        expect(parsed.name).toBe('旧项目');
+        expect(JSON.parse(serializeProject(parsed)).format).toBe(
+            'biaomo-project'
+        );
+    });
+
+    it('derives a name from the path', () => {
+        expect(projectNameFromPath('D:\\work\\订单中心.biaomo')).toBe(
+            '订单中心'
+        );
+        expect(projectNameFromPath('D:\\work\\旧项目.chartdb')).toBe('旧项目');
+    });
+});
