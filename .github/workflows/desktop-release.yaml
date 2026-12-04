@@ -56,6 +56,9 @@ jobs:
           # for the desktop build (no cloud links, no analytics).
           VITE_HIDE_CHARTDB_CLOUD: 'true'
           VITE_DISABLE_ANALYTICS: 'true'
+          # The macOS runner has 7 GB of RAM; Node's default heap limit there
+          # is too small for the Vite build.
+          NODE_OPTIONS: --max-old-space-size=4096
 
       - name: Package
         run: npx electron-builder ${{ matrix.builder }} --publish never
