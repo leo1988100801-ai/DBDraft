@@ -170,7 +170,9 @@ export const CompareDetail: React.FC<CompareDetailProps> = ({
                     {statusText[row.status]}
                 </span>
                 {row.isView ? (
-                    <span className="text-xs text-muted-foreground">视图</span>
+                    <span className="text-xs text-muted-foreground">
+                        {row.isMaterializedView ? '物化视图' : '视图'}
+                    </span>
                 ) : null}
                 <div className="flex-1" />
                 <Button

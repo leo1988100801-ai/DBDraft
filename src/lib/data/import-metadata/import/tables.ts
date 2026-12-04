@@ -218,8 +218,14 @@ export const createTablesFromMetadata = ({
             schemaName: tableSchema,
             tableName: tableInfo.table,
         });
-        const isView = viewNamesSet.has(viewKey);
-        const isMaterializedView = materializedViewNamesSet.has(viewKey);
+        const tableType = tableInfo.type?.toUpperCase();
+        const isMaterializedView =
+            materializedViewNamesSet.has(viewKey) ||
+            tableType === 'MATERIALIZED VIEW';
+        const isView =
+            viewNamesSet.has(viewKey) ||
+            isMaterializedView ||
+            tableType === 'VIEW';
 
         // Convert check constraints for this table
         const tableCheckConstraints = checkConstraintsByTable.get(tableKey);

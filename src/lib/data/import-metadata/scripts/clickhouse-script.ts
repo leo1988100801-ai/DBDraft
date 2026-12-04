@@ -1,24 +1,14 @@
 export const clickhouseQuery = `WITH
 cols AS (
-    SELECT arrayStringConcat(arrayMap(col_tuple ->
-        concat('{"schema":"', col_tuple.1, '"',
-               ',"table":"', col_tuple.2, '"',
-               ',"name":"', col_tuple.3, '"',
-               ',"ordinal_position":', toString(col_tuple.4),
-               ',"type":"', col_tuple.5, '"',
-               ',"nullable":"', if(col_tuple.6 = 'NULLABLE', 'true', 'false'), '"',
-               ',"default":"', col_tuple.7, '"',
-               ',"comment":', if(col_tuple.8 = '', '""', toString(toJSONString(col_tuple.8))), '}'),
-        groupArray((
-            col.database,
-            col.table,
-            col.name,
-            col.position,
-            col.type,
-            null as default_kind,
-            col.default_expression,
-            col.comment
-        ))
+    SELECT arrayStringConcat(groupArray(
+        concat('{"schema":', toJSONString(col.database),
+               ',"table":', toJSONString(col.table),
+               ',"name":', toJSONString(col.name),
+               ',"ordinal_position":', toString(col.position),
+               ',"type":', toJSONString(col.type),
+               ',"nullable":', if(startsWith(col.type, 'Nullable('), 'true', 'false'),
+               ',"default":', if(col.default_expression = '', 'null', toJSONString(col.default_expression)),
+               ',"comment":', toJSONString(col.comment), '}')
     ), ',') AS cols_metadata
     FROM system.columns AS col
     JOIN system.tables AS tbl
@@ -30,27 +20,19 @@ cols AS (
 tbl_sizes AS (
     SELECT database, table, sum(bytes_on_disk) AS size
     FROM system.parts
+    WHERE active
     GROUP BY database, table
 ),
 tbls AS (
-    SELECT arrayStringConcat(arrayMap(tbl_tuple ->
-        concat('{"schema":"', tbl_tuple.1, '"',
-               ',"table":"', tbl_tuple.2, '"',
-               ',"rows":', toString(tbl_tuple.3),
-               ',"type":"', tbl_tuple.4, '"',
-               ',"engine":"', tbl_tuple.5, '"',
-               ',"collation":"",',
-               '"size":', toString(tbl_tuple.6), ',',
-               '"comment":', if(tbl_tuple.7 = '', '""', toString(toJSONString(tbl_tuple.7))), '}'),
-        groupArray((
-            tbl.database,          -- tbl_tuple.1
-            tbl.name,              -- tbl_tuple.2
-            tbl.total_rows, -- tbl_tuple.3
-            tbl.type,              -- tbl_tuple.4
-            tbl.engine,            -- tbl_tuple.5
-            coalesce(ts.size, 0),  -- tbl_tuple.6
-            tbl.comment            -- tbl_tuple.7
-        ))
+    SELECT arrayStringConcat(groupArray(
+        concat('{"schema":', toJSONString(tbl.database),
+               ',"table":', toJSONString(tbl.name),
+               ',"rows":', toString(tbl.total_rows),
+               ',"type":', toJSONString(tbl.type),
+               ',"engine":', toJSONString(tbl.engine),
+               ',"collation":""',
+               ',"size":', toString(coalesce(ts.size, 0)),
+               ',"comment":', toJSONString(tbl.comment), '}')
     ), ',') AS tbls_metadata
     FROM (
         SELECT
@@ -72,19 +54,24 @@ tbls AS (
     -- GROUP BY tbl.database, tbl.name, tbl.total_rows, tbl.type, tbl.engine, tbl.comment, ts.size
 ),
 indexes AS (
-    SELECT arrayStringConcat(arrayMap((db, tbl, name) ->
-        concat('{"schema":"', db, '"',
-               ',"table":"', tbl, '"',
-               ',"name":"', name, '"',
-               ',"index_type":"",',
-               '"cardinality":"",',
-               '"size":"",',
-               '"unique":"false"}'),
-        groupArray((idx.database, idx.table, idx.name))
+    SELECT arrayStringConcat(groupArray(
+        concat('{"schema":', toJSONString(idx.database),
+               ',"table":', toJSONString(idx.table),
+               ',"name":', toJSONString(idx.name),
+               ',"column":', toJSONString(idx.expr),
+               ',"index_type":""',
+               ',"cardinality":null',
+               ',"size":null',
+               ',"unique":false',
+               ',"direction":"asc"',
+               ',"column_position":1}')
     ), ',') AS indexes_metadata
     FROM system.data_skipping_indices AS idx
     WHERE lower(idx.database) NOT IN ('system', 'information_schema')
             AND lower(idx.table) NOT LIKE '.inner_id.%'
+            AND (idx.database, idx.table, idx.expr) IN (
+                SELECT database, table, name FROM system.columns
+            )
 ),
 views AS (
     SELECT arrayStringConcat(arrayMap((db, name, definition) ->
@@ -111,19 +98,14 @@ pks AS (
     GROUP BY col.database, col.table
 ),
 pks_metadata AS (
-    SELECT arrayStringConcat(arrayMap(pk_tuple ->
-        concat('{"schema":"', pk_tuple.1, '"',
-                ',"table":"', pk_tuple.2, '"',
-                ',"column":"', pk_tuple.3, '"',
-                ',"pk_def":"', pk_tuple.4, '"}'),
-        groupArray((
-            pks.schema_name,
-            pks.table_name,
-            arrayJoin(pks.pk_columns),
-            pks.pk_def
-        ))
+    SELECT arrayStringConcat(groupArray(
+        concat('{"schema":', toJSONString(schema_name),
+                ',"table":', toJSONString(table_name),
+                ',"column":', toJSONString(pk_column),
+                ',"pk_def":', toJSONString(pk_def), '}')
     ), ',') AS pk_metadata
     FROM pks
+    ARRAY JOIN pk_columns AS pk_column
 )
 SELECT
     concat('{
@@ -133,5 +115,5 @@ SELECT
         '], "indexes": [', COALESCE((SELECT indexes_metadata FROM indexes), ''),
         '], "tables":[', COALESCE((SELECT tbls_metadata FROM tbls), ''),
         '], "views":[', COALESCE((SELECT views_metadata FROM views), ''),
-        '], "database_name": "', currentDatabase(), '", "version": "', version(), '"}'
+        '], "database_name": ', toJSONString(currentDatabase()), ', "version": ', toJSONString(version()), '}'
 ) AS metadata_json_to_import;`;

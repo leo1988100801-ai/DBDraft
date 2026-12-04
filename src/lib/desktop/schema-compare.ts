@@ -1509,6 +1509,7 @@ export interface TableDiffRow {
     label: string;
     comment: string;
     isView: boolean;
+    isMaterializedView: boolean;
     design?: DBTable;
     db?: DBTable;
     pair?: TablePair;
@@ -1544,6 +1545,9 @@ export const listTableDiffRows = (
             label: tableLabel(pair.design),
             comment: pair.design.comments || pair.db.comments || '',
             isView: !!pair.design.isView || !!pair.db.isView,
+            isMaterializedView:
+                !!pair.design.isMaterializedView ||
+                !!pair.db.isMaterializedView,
             design: pair.design,
             db: pair.db,
             pair,
@@ -1563,6 +1567,7 @@ export const listTableDiffRows = (
         label: tableLabel(table),
         comment: table.comments ?? '',
         isView: !!table.isView,
+        isMaterializedView: !!table.isMaterializedView,
         design: status === 'designOnly' ? table : undefined,
         db: status === 'dbOnly' ? table : undefined,
         fieldsDesignOnly: status === 'designOnly' ? table.fields.length : 0,

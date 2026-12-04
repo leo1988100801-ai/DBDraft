@@ -429,9 +429,13 @@ export const TableListItemHeader: React.FC<TableListItemHeaderProps> = ({
                                 </TooltipContent>
                             </Tooltip>
                         ) : null}
-                        {table.isView ? (
-                            <span className="rounded bg-muted px-1.5 py-0 text-[10px] font-medium text-muted-foreground">
-                                View
+                        {table.isMaterializedView ? (
+                            <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0 text-[10px] font-medium text-primary">
+                                物化视图
+                            </span>
+                        ) : table.isView ? (
+                            <span className="shrink-0 rounded bg-muted px-1.5 py-0 text-[10px] font-medium text-muted-foreground">
+                                视图
                             </span>
                         ) : null}
                         <div className="flex flex-row-reverse md:hidden md:group-hover:flex">

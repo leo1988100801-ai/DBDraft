@@ -21,6 +21,11 @@ import {
     useGroupView,
 } from './table-groups/use-table-groups';
 import { useCreateTable } from './use-create-table';
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipTrigger,
+} from '@/components/tooltip/tooltip';
 
 export interface TablesSectionProps {}
 
@@ -29,7 +34,7 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
     const { filter, hasActiveFilter, resetFilter } = useDiagramFilter();
     const { t } = useTranslation();
     const [filterText, setFilterText] = React.useState('');
-    const { showDBViews } = useLocalConfig();
+    const { showDBViews, setShowDBViews } = useLocalConfig();
     const groupView = useGroupView();
     const groupText = useGroupText();
     const filterInputRef = React.useRef<HTMLInputElement>(null);
@@ -72,6 +77,18 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
             .filter(filterViews);
     }, [tablesFilteredByDiagram, filterText, showDBViews]);
 
+    const viewCounts = useMemo(() => {
+        const views = tables.filter((table) => table.isView);
+        const materialized = views.filter(
+            (table) => table.isMaterializedView
+        ).length;
+        return {
+            total: views.length,
+            views: views.length - materialized,
+            materialized,
+        };
+    }, [tables]);
+
     const createNewTable = useCreateTable();
     const handleCreateTable = useCallback(
         ({ view }: { view?: boolean }) => {
@@ -105,6 +122,31 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
                         onChange={(e) => setFilterText(e.target.value)}
                     />
                 </div>
+                {viewCounts.total > 0 ? (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant={showDBViews ? 'secondary' : 'ghost'}
+                                className="h-8 gap-1 px-2 text-xs"
+                                data-testid="toggle-db-views"
+                                aria-pressed={showDBViews}
+                                onClick={() => setShowDBViews(!showDBViews)}
+                            >
+                                {showDBViews ? (
+                                    <View className="size-4" />
+                                ) : (
+                                    <EyeOff className="size-4" />
+                                )}
+                                {viewCounts.total}
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            {showDBViews ? '隐藏' : '显示'}视图（视图{' '}
+                            {viewCounts.views} 个，物化视图{' '}
+                            {viewCounts.materialized} 个）
+                        </TooltipContent>
+                    </Tooltip>
+                ) : null}
                 {!readonly ? (
                     <ButtonWithAlternatives
                         variant="secondary"

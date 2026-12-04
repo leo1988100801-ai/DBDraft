@@ -1,0 +1,47 @@
+import { describe, it, expect } from 'vitest';
+import { isStringMetadataJson } from '../utils';
+import { clickhouseQuery } from '../scripts/clickhouse-script';
+import { createTablesFromMetadata } from '../import/tables';
+import type { DatabaseMetadata } from '../metadata-types/database-metadata';
+import { DatabaseType } from '@/lib/domain/database-type';
+
+// Shaped like the output of clickhouseQuery for a small database.
+const sampleOutput = `{
+        "fk_info": [],"pk_info": [{"schema":"default","table":"kline_test","column":"symbol","pk_def":"PRIMARY KEY(symbol)"}],"columns": [{"schema":"default","table":"kline_test","name":"symbol","ordinal_position":1,"type":"String","nullable":false,"default":null,"comment":"交易对"},{"schema":"default","table":"kline_test","name":"note","ordinal_position":2,"type":"Nullable(String)","nullable":true,"default":"'a\\"b'","comment":"含 \\"引号\\""}], "indexes": [{"schema":"default","table":"kline_test","name":"idx_symbol","column":"symbol","index_type":"","cardinality":null,"size":null,"unique":false,"direction":"asc","column_position":1}], "tables":[{"schema":"default","table":"kline_test","rows":50679,"type":"TABLE","engine":"ReplacingMergeTree","collation":"","size":1592957,"comment":""}], "views":[], "database_name": "default", "version": "24.8.1.1"}`;
+
+describe('ClickHouse metadata script', () => {
+    it('produces output that passes metadata validation', () => {
+        expect(isStringMetadataJson(sampleOutput)).toBe(true);
+    });
+
+    it('tells views and materialized views apart by table type', () => {
+        const metadata = JSON.parse(sampleOutput) as DatabaseMetadata;
+        metadata.tables.push(
+            { ...metadata.tables[0], table: 'v_kline', type: 'VIEW' },
+            {
+                ...metadata.tables[0],
+                table: 'mv_kline',
+                type: 'MATERIALIZED VIEW',
+            }
+        );
+        const tables = createTablesFromMetadata({
+            databaseMetadata: metadata,
+            databaseType: DatabaseType.CLICKHOUSE,
+        });
+        const kind = (name: string) => {
+            const table = tables.find((t) => t.name === name);
+            return [table?.isView, table?.isMaterializedView];
+        };
+        expect(kind('kline_test')).toEqual([false, false]);
+        expect(kind('v_kline')).toEqual([true, false]);
+        expect(kind('mv_kline')).toEqual([true, true]);
+    });
+
+    it('emits nullable and index fields in the validated shape', () => {
+        expect(clickhouseQuery).not.toContain(`"nullable":"`);
+        expect(clickhouseQuery).toContain(`"column_position":1`);
+        expect(clickhouseQuery).toContain(
+            'toJSONString(col.default_expression)'
+        );
+    });
+});

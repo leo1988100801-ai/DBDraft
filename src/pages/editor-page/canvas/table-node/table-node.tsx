@@ -25,6 +25,7 @@ import {
     SquarePlus,
     SquareMinus,
     View,
+    Layers,
 } from 'lucide-react';
 import { Label } from '@/components/label/label';
 import {
@@ -548,8 +549,26 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                                         Table Changed
                                     </TooltipContent>
                                 </Tooltip>
+                            ) : table.isMaterializedView ? (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Layers
+                                            className="size-3.5 shrink-0 text-primary"
+                                            data-kind="materialized-view"
+                                        />
+                                    </TooltipTrigger>
+                                    <TooltipContent>物化视图</TooltipContent>
+                                </Tooltip>
                             ) : table.isView ? (
-                                <View className="size-3.5 shrink-0 text-muted-foreground" />
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <View
+                                            className="size-3.5 shrink-0 text-muted-foreground"
+                                            data-kind="view"
+                                        />
+                                    </TooltipTrigger>
+                                    <TooltipContent>视图</TooltipContent>
+                                </Tooltip>
                             ) : (
                                 <Table2 className="size-3.5 shrink-0 text-muted-foreground" />
                             )}

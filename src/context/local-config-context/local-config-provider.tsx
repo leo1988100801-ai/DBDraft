@@ -31,7 +31,7 @@ export const LocalConfigProvider: React.FC<React.PropsWithChildren> = ({
     );
 
     const [showDBViews, setShowDBViews] = React.useState<boolean>(
-        (localStorage.getItem(showDBViewsKey) || 'false') === 'true'
+        (localStorage.getItem(showDBViewsKey) || 'true') === 'true'
     );
 
     const [showCardinality, setShowCardinality] = React.useState<boolean>(
