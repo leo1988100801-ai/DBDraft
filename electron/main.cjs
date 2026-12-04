@@ -3,6 +3,7 @@ const {
     BrowserWindow,
     Menu,
     ipcMain,
+    nativeTheme,
     net,
     protocol,
     safeStorage,
@@ -23,6 +24,11 @@ const SCHEME = 'app';
 const ORIGIN = `${SCHEME}://dbdraft`;
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 const INDEX_HTML = path.join(DIST_DIR, 'index.html');
+const SPLASH_HTML = path.join(DIST_DIR, 'splash.html');
+// Keep the splash up long enough not to flash, and never block the main
+// window if the renderer fails to paint.
+const SPLASH_MIN_MS = 800;
+const SPLASH_MAX_MS = 15000;
 const IS_MAC = process.platform === 'darwin';
 // macOS takes the icon from the app bundle; Linux window managers need a PNG.
 const WINDOW_ICON = IS_MAC
@@ -106,13 +112,59 @@ function isInternal(url) {
     return url === ORIGIN || url.startsWith(`${ORIGIN}/`);
 }
 
-function createWindow() {
+const windowBackground = () =>
+    nativeTheme.shouldUseDarkColors ? '#0d0d0d' : '#ffffff';
+
+let mainWindow = null;
+
+function createSplash() {
+    if (!fs.existsSync(SPLASH_HTML)) return null;
+    const splash = new BrowserWindow({
+        width: 440,
+        height: 280,
+        frame: false,
+        resizable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        center: true,
+        show: false,
+        title: 'DBDraft',
+        backgroundColor: windowBackground(),
+        ...(WINDOW_ICON ? { icon: WINDOW_ICON } : {}),
+        webPreferences: { contextIsolation: true, sandbox: true },
+    });
+    splash.once('ready-to-show', () => splash.show());
+    splash.loadFile(SPLASH_HTML, { query: { v: app.getVersion() } });
+    return splash;
+}
+
+function revealAfterSplash(win, splash) {
+    const startedAt = Date.now();
+    let revealed = false;
+    const reveal = () => {
+        if (revealed) return;
+        revealed = true;
+        clearTimeout(fallback);
+        const wait = Math.max(0, SPLASH_MIN_MS - (Date.now() - startedAt));
+        setTimeout(() => {
+            if (!win.isDestroyed()) win.show();
+            if (!splash.isDestroyed()) splash.close();
+        }, wait);
+    };
+    const fallback = setTimeout(reveal, SPLASH_MAX_MS);
+    win.once('ready-to-show', reveal);
+}
+
+function createWindow({ splash = null } = {}) {
     const win = new BrowserWindow({
         width: 1440,
         height: 900,
         minWidth: 960,
         minHeight: 600,
         title: 'DBDraft',
+        show: !splash,
+        backgroundColor: windowBackground(),
         ...(WINDOW_ICON ? { icon: WINDOW_ICON } : {}),
         autoHideMenuBar: true,
         webPreferences: {
@@ -134,6 +186,12 @@ function createWindow() {
         shell.openExternal(url);
     });
 
+    mainWindow = win;
+    win.on('closed', () => {
+        if (mainWindow === win) mainWindow = null;
+    });
+    if (splash) revealAfterSplash(win, splash);
+
     installCloseFlush(win, ipcMain);
     win.loadURL(process.env.CHARTDB_DEV_URL || `${ORIGIN}/`);
     return win;
@@ -147,7 +205,7 @@ if (!app.requestSingleInstanceLock()) {
     app.quit();
 } else {
     app.on('second-instance', (_event, argv) => {
-        const [win] = BrowserWindow.getAllWindows();
+        const win = mainWindow;
         if (!win) return;
         if (win.isMinimized()) win.restore();
         win.focus();
@@ -158,13 +216,14 @@ if (!app.requestSingleInstanceLock()) {
     // before the app is ready, so register it at startup.
     app.on('open-file', (event, filePath) => {
         event.preventDefault();
-        const [win] = BrowserWindow.getAllWindows();
+        const win = mainWindow;
         handleOpenFile(filePath, win);
         if (!win && app.isReady()) createWindow();
     });
 
     app.whenReady().then(() => {
         Menu.setApplicationMenu(IS_MAC ? buildMacMenu() : null);
+        const splash = createSplash();
 
         protocol.handle(SCHEME, (request) => {
             const filePath = resolveAsset(new URL(request.url).pathname);
@@ -213,10 +272,10 @@ if (!app.requestSingleInstanceLock()) {
 
         registerProjectIpc(ipcMain, guardInternal);
 
-        createWindow();
+        createWindow({ splash });
 
         app.on('activate', () => {
-            if (BrowserWindow.getAllWindows().length === 0) createWindow();
+            if (!mainWindow) createWindow();
         });
     });
 

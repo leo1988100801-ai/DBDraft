@@ -10,6 +10,8 @@ export interface CommitInputProps {
     readOnly?: boolean;
     multiline?: boolean;
     title?: string;
+    inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+    'data-cell'?: string;
 }
 
 /**
@@ -24,6 +26,8 @@ export const CommitInput: React.FC<CommitInputProps> = ({
     readOnly,
     multiline,
     title,
+    inputMode,
+    'data-cell': dataCell,
 }) => {
     const [local, setLocal] = useState(value);
     const latest = useRef(value);
@@ -59,6 +63,8 @@ export const CommitInput: React.FC<CommitInputProps> = ({
         placeholder,
         className,
         readOnly,
+        inputMode,
+        'data-cell': dataCell,
         title: title ?? (local || undefined),
         onFocus: () => {
             focused.current = true;

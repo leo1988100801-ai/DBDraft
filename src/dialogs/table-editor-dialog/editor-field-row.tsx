@@ -19,14 +19,14 @@ import { TableFieldPopover } from '@/pages/editor-page/side-panel/tables-section
 import { CommitInput } from './commit-input';
 
 export const fieldGridColumns =
-    'grid grid-cols-[20px_minmax(150px,1.3fr)_minmax(170px,1.3fr)_84px_44px_44px_44px_44px_minmax(110px,1fr)_minmax(170px,2fr)_64px] items-center gap-x-2';
+    'grid grid-cols-[20px_minmax(150px,1.3fr)_minmax(170px,1.3fr)_72px_60px_44px_44px_44px_44px_minmax(110px,1fr)_minmax(170px,2fr)_64px] items-center gap-x-2';
 
 export interface EditorFieldRowLabels {
     fieldName: string;
     fieldType: string;
     noTypes: string;
     lengthPlaceholder: string;
-    precisionPlaceholder: string;
+    scalePlaceholder: string;
     defaultPlaceholder: string;
     commentPlaceholder: string;
     deleteField: string;
@@ -42,13 +42,17 @@ export interface EditorFieldRowProps {
     removeField: () => void;
 }
 
-const parsePrecision = (value: string) => {
-    const [p, s] = value.split(/[,\s]+/).map((v) => parseInt(v, 10));
-    return {
-        precision: Number.isFinite(p) ? p : undefined,
-        scale: Number.isFinite(s) ? s : undefined,
-    };
+const parseNumber = (value: string): number | null => {
+    const n = parseInt(value.trim(), 10);
+    return Number.isFinite(n) && n >= 0 ? n : null;
 };
+
+const numberText = (value: number | null | undefined) =>
+    value !== undefined && value !== null ? String(value) : '';
+
+const EmptyCell: React.FC = () => (
+    <span className="text-center text-xs text-muted-foreground">—</span>
+);
 
 export const EditorFieldRow: React.FC<EditorFieldRowProps> = ({
     table,
@@ -95,25 +99,34 @@ export const EditorFieldRow: React.FC<EditorFieldRowProps> = ({
             onCommit={(v) =>
                 updateField({ characterMaximumLength: v.trim() || null })
             }
+            data-cell="length"
         />
-    ) : attrs?.precision || attrs?.scale ? (
+    ) : attrs?.precision ? (
         <CommitInput
             className="h-8 px-2 text-xs"
-            placeholder={labels.precisionPlaceholder}
-            value={
-                field.precision !== undefined && field.precision !== null
-                    ? `${field.precision}${
-                          field.scale !== undefined && field.scale !== null
-                              ? `,${field.scale}`
-                              : ''
-                      }`
-                    : ''
-            }
+            placeholder={labels.lengthPlaceholder}
+            inputMode="numeric"
+            value={numberText(field.precision)}
             readOnly={readonly}
-            onCommit={(v) => updateField(parsePrecision(v))}
+            onCommit={(v) => updateField({ precision: parseNumber(v) })}
+            data-cell="length"
         />
     ) : (
-        <span className="text-center text-xs text-muted-foreground">—</span>
+        <EmptyCell />
+    );
+
+    const scaleCell = attrs?.scale ? (
+        <CommitInput
+            className="h-8 px-2 text-xs"
+            placeholder={labels.scalePlaceholder}
+            inputMode="numeric"
+            value={numberText(field.scale)}
+            readOnly={readonly}
+            onCommit={(v) => updateField({ scale: parseNumber(v) })}
+            data-cell="scale"
+        />
+    ) : (
+        <EmptyCell />
     );
 
     return (
@@ -158,6 +171,7 @@ export const EditorFieldRow: React.FC<EditorFieldRowProps> = ({
                 modal
             />
             {lengthCell}
+            {scaleCell}
             <div className="flex justify-center">
                 <Checkbox
                     checked={!nullable}
