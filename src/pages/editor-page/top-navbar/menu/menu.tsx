@@ -36,6 +36,8 @@ import {
 } from '@/lib/desktop/project/project-store';
 import { APP_NAME, SOURCE_URL } from '@/lib/brand';
 import { AboutDialog } from '@/dialogs/about-dialog/about-dialog';
+import { AppearanceDialog } from '@/dialogs/appearance-dialog/appearance-dialog';
+import { PALETTES } from '@/lib/palette';
 
 export interface MenuProps {}
 
@@ -57,7 +59,8 @@ export const Menu: React.FC<MenuProps> = () => {
         openCompareDatabaseDialog,
     } = useDialog();
     const { showAlert } = useAlert();
-    const { setTheme, theme } = useTheme();
+    const { setTheme, theme, palette, setPalette } = useTheme();
+    const [appearanceOpen, setAppearanceOpen] = useState(false);
     const { hideSidePanel, isSidePanelShowed, showSidePanel } = useLayout();
     const {
         scrollAction,
@@ -519,6 +522,27 @@ export const Menu: React.FC<MenuProps> = () => {
                             </MenubarCheckboxItem>
                         </MenubarSubContent>
                     </MenubarSub>
+                    <MenubarSub>
+                        <MenubarSubTrigger>配色</MenubarSubTrigger>
+                        <MenubarSubContent>
+                            {PALETTES.map((p) => (
+                                <MenubarCheckboxItem
+                                    key={p.id}
+                                    checked={palette === p.id}
+                                    onClick={() => setPalette(p.id)}
+                                >
+                                    <span
+                                        className="mr-2 size-2.5 rounded-full"
+                                        style={{ background: p.swatch }}
+                                    />
+                                    {p.name}
+                                </MenubarCheckboxItem>
+                            ))}
+                        </MenubarSubContent>
+                    </MenubarSub>
+                    <MenubarItem onClick={() => setAppearanceOpen(true)}>
+                        外观设置...
+                    </MenubarItem>
                 </MenubarContent>
             </MenubarMenu>
 
@@ -550,6 +574,10 @@ export const Menu: React.FC<MenuProps> = () => {
                 </MenubarContent>
             </MenubarMenu>
             <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
+            <AppearanceDialog
+                open={appearanceOpen}
+                onOpenChange={setAppearanceOpen}
+            />
         </Menubar>
     );
 };

@@ -1722,7 +1722,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                                                         'size-8 p-1 shadow-none',
                                                         snapToGridEnabled ||
                                                             shiftPressed
-                                                            ? 'bg-pink-600 text-white hover:bg-pink-500 dark:hover:bg-pink-700 hover:text-white'
+                                                            ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground'
                                                             : ''
                                                     )}
                                                     onClick={() =>
@@ -1814,7 +1814,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                         >
                             <Badge
                                 variant="default"
-                                className="bg-pink-600 text-white"
+                                className="bg-primary text-primary-foreground"
                             >
                                 {t('loading_diagram')}
                             </Badge>
@@ -1831,7 +1831,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                             className="!shadow-none"
                         >
                             <Button
-                                className="size-11 bg-pink-600 p-2 hover:bg-pink-500"
+                                className="size-11 bg-primary p-2 text-primary-foreground hover:bg-primary/90"
                                 onClick={showSidePanel}
                             >
                                 <Pencil />
@@ -1880,6 +1880,8 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                         variant={BackgroundVariant.Dots}
                         gap={16}
                         size={1}
+                        color="hsl(var(--input))"
+                        bgColor="hsl(var(--background))"
                     />
                     {/* Empty state when all tables are hidden by filter */}
                     {allTablesHiddenByFilter && (

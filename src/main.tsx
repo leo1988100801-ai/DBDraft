@@ -3,10 +3,12 @@ import './polyfills';
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import '@fontsource-variable/raleway/wght.css';
-import '@fontsource-variable/raleway/wght-italic.css';
 import './index.css';
+import './palettes.css';
 import './globals.css';
+import { applyStoredPalette } from './lib/palette';
+
+applyStoredPalette();
 import { App } from './app';
 import './i18n/i18n';
 

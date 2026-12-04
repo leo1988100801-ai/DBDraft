@@ -10,7 +10,7 @@ import {
     saveProjectNow,
     useProject,
 } from '@/lib/desktop/project/project-store';
-import { cn } from '@/lib/utils';
+import { cn, getOperatingSystem } from '@/lib/utils';
 
 const statusText = {
     saved: '已保存',
@@ -68,8 +68,9 @@ export const ProjectStatus: React.FC = () => {
                 ) : project.lastSavedAt ? (
                     <div className="text-muted-foreground">
                         上次保存：
-                        {new Date(project.lastSavedAt).toLocaleString()}
-                        （Ctrl+S 立即保存）
+                        {new Date(project.lastSavedAt).toLocaleString()}（
+                        {getOperatingSystem() === 'mac' ? '⌘S' : 'Ctrl+S'}{' '}
+                        立即保存）
                     </div>
                 ) : null}
             </TooltipContent>

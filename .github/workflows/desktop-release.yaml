@@ -4,13 +4,38 @@ on:
   push:
     tags:
       - 'v*'
+  # Manual runs build all platforms and keep the packages as workflow
+  # artifacts without touching Releases.
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  package:
+    name: Package (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            builder: --win
+            files: |
+              release/*.exe
+          - name: macOS
+            os: macos-latest
+            builder: --mac
+            files: |
+              release/*.dmg
+              release/*.zip
+          - name: Linux
+            os: ubuntu-latest
+            builder: --linux
+            files: |
+              release/*.AppImage
+              release/*.deb
 
     steps:
       - name: Checkout repository
@@ -26,14 +51,43 @@ jobs:
 
       - name: Build
         run: npm run build:desktop
+        env:
+          # .env.desktop is not committed; these switches must still be on
+          # for the desktop build (no cloud links, no analytics).
+          VITE_HIDE_CHARTDB_CLOUD: 'true'
+          VITE_DISABLE_ANALYTICS: 'true'
 
       - name: Package
-        run: npx electron-builder --win --publish never
+        run: npx electron-builder ${{ matrix.builder }} --publish never
+        env:
+          # No Apple Developer ID yet, so macOS builds are unsigned.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DBDraft-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+      - name: Upload to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.files }}
+
+  release-docs:
+    name: Attach license files
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            release/*.exe
             LICENSE
             NOTICE.md

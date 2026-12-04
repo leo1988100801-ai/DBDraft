@@ -11,6 +11,7 @@ import {
     PROJECT_EXT,
 } from '@/lib/brand';
 import { AboutButton } from '@/dialogs/about-dialog/about-dialog';
+import { AppearanceButton } from '@/dialogs/appearance-dialog/appearance-dialog';
 import { Button } from '@/components/button/button';
 import { Spinner } from '@/components/spinner/spinner';
 import { LocalConfigProvider } from '@/context/local-config-context/local-config-provider';
@@ -127,7 +128,7 @@ const ProjectsPageComponent: React.FC = () => {
     }
 
     return (
-        <section className="flex h-screen w-screen select-none flex-col bg-background">
+        <section className="flex h-screen w-screen select-none flex-col bg-canvas">
             <Helmet>
                 <title>{`${APP_NAME} - 项目`}</title>
             </Helmet>
@@ -139,6 +140,7 @@ const ProjectsPageComponent: React.FC = () => {
                 />
                 <span className="text-sm text-muted-foreground">项目管理</span>
                 <div className="flex-1" />
+                <AppearanceButton />
                 <AboutButton />
             </header>
 
@@ -148,7 +150,7 @@ const ProjectsPageComponent: React.FC = () => {
                         type="button"
                         data-action="new-project"
                         onClick={() => setNewOpen(true)}
-                        className="flex items-center gap-4 rounded-lg border p-5 text-left transition-colors hover:border-primary hover:bg-accent"
+                        className="flex items-center gap-4 rounded-lg border bg-background p-5 text-left transition-colors hover:border-primary hover:bg-brand-soft"
                     >
                         <FilePlus2 className="size-8 text-primary" />
                         <div>
@@ -163,7 +165,7 @@ const ProjectsPageComponent: React.FC = () => {
                         type="button"
                         data-action="open-project"
                         onClick={browse}
-                        className="flex items-center gap-4 rounded-lg border p-5 text-left transition-colors hover:border-primary hover:bg-accent"
+                        className="flex items-center gap-4 rounded-lg border bg-background p-5 text-left transition-colors hover:border-primary hover:bg-brand-soft"
                     >
                         <FolderOpen className="size-8 text-primary" />
                         <div>
@@ -191,7 +193,7 @@ const ProjectsPageComponent: React.FC = () => {
                         最近打开
                     </h2>
                     <div
-                        className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-lg border"
+                        className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-lg border bg-background"
                         data-testid="recent-projects"
                     >
                         {recent.length === 0 ? (

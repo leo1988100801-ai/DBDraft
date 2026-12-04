@@ -100,6 +100,8 @@ app.whenReady().then(async () => {
     await render(wordmark('#0f172a', '#64748b'), 'src/assets/logo-light.png');
     await render(wordmark('#f8fafc', '#94a3b8'), 'src/assets/logo-dark.png');
     await render(page(icon(512)), 'build/icon.png');
+    // Window icon on Linux (Windows uses favicon.ico, macOS the app bundle).
+    await render(page(icon(512)), 'public/icon-512.png');
     await render(
         page(
             `<div style="width:1280px;height:789px;display:flex;align-items:center;justify-content:center">${icon(520)}</div>`

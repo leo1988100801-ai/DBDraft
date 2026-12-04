@@ -15,6 +15,7 @@ const { fetchMetadata, executeStatements } = require('./db-metadata.cjs');
 const {
     registerProjectIpc,
     handleSecondInstance,
+    handleOpenFile,
     installCloseFlush,
 } = require('./projects.cjs');
 
@@ -22,9 +23,59 @@ const SCHEME = 'app';
 const ORIGIN = `${SCHEME}://dbdraft`;
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 const INDEX_HTML = path.join(DIST_DIR, 'index.html');
-const WINDOW_ICON = path.join(DIST_DIR, 'favicon.ico');
+const IS_MAC = process.platform === 'darwin';
+// macOS takes the icon from the app bundle; Linux window managers need a PNG.
+const WINDOW_ICON = IS_MAC
+    ? undefined
+    : path.join(
+          DIST_DIR,
+          process.platform === 'win32' ? 'favicon.ico' : 'icon-512.png'
+      );
 // Taskbar grouping and icon cache are keyed by this ID; keep it equal to build.appId.
 app.setAppUserModelId('com.dbdraft.desktop');
+
+/**
+ * Windows/Linux run without a menu bar. macOS needs an application menu,
+ * otherwise Cmd+C/V/A/Q stop working. Undo/redo, Cmd+M etc. are left out
+ * because the editor binds those shortcuts itself.
+ */
+function buildMacMenu() {
+    return Menu.buildFromTemplate([
+        {
+            label: 'DBDraft',
+            submenu: [
+                { role: 'hide', label: '隐藏 DBDraft' },
+                { role: 'hideOthers', label: '隐藏其他' },
+                { role: 'unhide', label: '全部显示' },
+                { type: 'separator' },
+                { role: 'quit', label: '退出 DBDraft' },
+            ],
+        },
+        {
+            label: '编辑',
+            submenu: [
+                { role: 'cut', label: '剪切' },
+                { role: 'copy', label: '拷贝' },
+                { role: 'paste', label: '粘贴' },
+                { role: 'selectAll', label: '全选' },
+            ],
+        },
+        {
+            label: '窗口',
+            submenu: [
+                {
+                    label: '最小化',
+                    click: (_item, win) => win?.minimize(),
+                },
+                { role: 'zoom', label: '缩放' },
+                { role: 'togglefullscreen', label: '进入/退出全屏' },
+                { type: 'separator' },
+                { role: 'close', label: '关闭窗口' },
+                { role: 'front', label: '前置全部窗口' },
+            ],
+        },
+    ]);
+}
 
 // IndexedDB, workers and fetch only work on a standard, secure scheme.
 protocol.registerSchemesAsPrivileged([
@@ -62,7 +113,7 @@ function createWindow() {
         minWidth: 960,
         minHeight: 600,
         title: 'DBDraft',
-        icon: WINDOW_ICON,
+        ...(WINDOW_ICON ? { icon: WINDOW_ICON } : {}),
         autoHideMenuBar: true,
         webPreferences: {
             preload: path.join(__dirname, 'preload.cjs'),
@@ -103,8 +154,17 @@ if (!app.requestSingleInstanceLock()) {
         handleSecondInstance(argv, win);
     });
 
+    // macOS passes double-clicked files here instead of argv; it can fire
+    // before the app is ready, so register it at startup.
+    app.on('open-file', (event, filePath) => {
+        event.preventDefault();
+        const [win] = BrowserWindow.getAllWindows();
+        handleOpenFile(filePath, win);
+        if (!win && app.isReady()) createWindow();
+    });
+
     app.whenReady().then(() => {
-        Menu.setApplicationMenu(null);
+        Menu.setApplicationMenu(IS_MAC ? buildMacMenu() : null);
 
         protocol.handle(SCHEME, (request) => {
             const filePath = resolveAsset(new URL(request.url).pathname);
@@ -125,7 +185,8 @@ if (!app.requestSingleInstanceLock()) {
         });
 
         // Saved connection passwords are encrypted with the OS keychain
-        // (DPAPI on Windows); the renderer only ever stores the ciphertext.
+        // (DPAPI on Windows, Keychain on macOS, libsecret/kwallet on Linux);
+        // the renderer only ever stores the ciphertext.
         ipcMain.handle('secret:available', (event) => {
             if (!isInternal(event.senderFrame?.url ?? ''))
                 throw new Error('Forbidden');

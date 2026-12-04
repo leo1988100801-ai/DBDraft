@@ -12,6 +12,10 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/button/button';
 import { APP_TITLE } from '@/lib/brand';
+import {
+    AppearanceIconButton,
+    ThemeModeToggle,
+} from '@/dialogs/appearance-dialog/appearance-dialog';
 
 export interface TopNavbarProps {}
 
@@ -62,6 +66,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = () => {
             <DiagramName />
             <div className="hidden flex-1 items-center justify-end gap-2 sm:flex">
                 {project ? <ProjectStatus /> : <LastSaved />}
+                <ThemeModeToggle />
+                <AppearanceIconButton />
                 <LanguageNav />
             </div>
         </nav>

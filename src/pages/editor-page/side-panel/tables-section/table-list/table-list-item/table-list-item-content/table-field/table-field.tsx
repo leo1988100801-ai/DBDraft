@@ -104,7 +104,7 @@ export const TableField: React.FC<TableFieldProps> = ({
                                     className="absolute right-0 top-0 h-full w-[10px] cursor-pointer"
                                     onClick={handleCommentIndicatorClick}
                                 >
-                                    <div className="pointer-events-none absolute right-0 top-0 size-0 border-l-[10px] border-t-[10px] border-l-transparent border-t-pink-500" />
+                                    <div className="pointer-events-none absolute right-0 top-0 size-0 border-l-[10px] border-t-[10px] border-l-transparent border-t-primary" />
                                 </div>
                             </TooltipTrigger>
                             <TooltipContent className="max-w-xs">

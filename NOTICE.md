@@ -2,7 +2,7 @@
 
 ## 本作品
 
-DBDraft 库稿 1.0.0
+DBDraft 库稿 1.1.0
 Copyright (C) 2026 DBDraft contributors
 
 本程序是自由软件：你可以依据自由软件基金会发布的 GNU Affero 通用公共许可证第 3 版（GNU AGPL-3.0）重新分发和/或修改它。
@@ -20,6 +20,14 @@ Copyright (C) 2026 DBDraft contributors
 - 许可证：GNU Affero General Public License v3.0
 
 源代码中来自 ChartDB 的部分，其版权仍归原作者所有。“ChartDB”名称与标志归其权利人所有；本作品与 ChartDB 官方无关联，也未获得其认可。
+
+## 设计参考
+
+界面配色与样式参考了以下项目的设计规范（未复制其源代码）：
+
+- 名称：Antumi
+- 地址：<https://github.com/flyhero/antumi>
+- 许可证：Apache License 2.0
 
 ## 修改说明
 

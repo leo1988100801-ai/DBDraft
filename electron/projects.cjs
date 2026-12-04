@@ -113,6 +113,15 @@ function handleSecondInstance(argv, win) {
     win.webContents.send('project:open-request', path.resolve(filePath));
 }
 
+/** macOS "open-file" event; `win` is missing while the app is starting. */
+function handleOpenFile(filePath, win) {
+    if (!isProjectFile(filePath) || !fs.existsSync(filePath)) return;
+    pendingOpenPath = filePath;
+    if (win && !win.webContents.isLoading()) {
+        win.webContents.send('project:open-request', path.resolve(filePath));
+    }
+}
+
 function registerProjectIpc(ipcMain, guard) {
     const handle = (channel, fn) =>
         ipcMain.handle(channel, (event, ...args) => {
@@ -216,5 +225,6 @@ function installCloseFlush(win, ipcMain) {
 module.exports = {
     registerProjectIpc,
     handleSecondInstance,
+    handleOpenFile,
     installCloseFlush,
 };

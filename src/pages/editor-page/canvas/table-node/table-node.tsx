@@ -352,13 +352,13 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
         const tableClassName = useMemo(
             () =>
                 cn(
-                    'flex w-full flex-col border-2 bg-slate-50 dark:bg-slate-950 rounded-lg shadow-sm transition-transform duration-300',
+                    'flex w-full flex-col border bg-background rounded-lg shadow-sm transition-transform duration-300',
                     table.isView ? 'border-dashed' : '',
                     selected || isTarget || isPartOfCreatingRelationship
-                        ? 'border-pink-600'
-                        : 'border-slate-500 dark:border-slate-700',
+                        ? 'border-primary ring-1 ring-primary'
+                        : 'border-input',
                     isOverlapping
-                        ? 'ring-2 ring-offset-slate-50 dark:ring-offset-slate-900 ring-blue-500 ring-offset-2'
+                        ? 'ring-2 ring-offset-background ring-blue-500 ring-offset-2'
                         : '',
                     !highlightOverlappingTables && isOverlapping
                         ? 'animate-scale'
@@ -367,10 +367,10 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                         ? 'animate-scale-2'
                         : '',
                     hasHighlightedCustomType
-                        ? 'ring-2 ring-offset-slate-50 dark:ring-offset-slate-900 ring-yellow-500 ring-offset-2 animate-scale'
+                        ? 'ring-2 ring-offset-background ring-yellow-500 ring-offset-2 animate-scale'
                         : '',
                     highlightTable
-                        ? 'ring-2 ring-offset-slate-50 dark:ring-offset-slate-900 ring-blue-500 ring-offset-2 animate-scale-2'
+                        ? 'ring-2 ring-offset-background ring-blue-500 ring-offset-2 animate-scale-2'
                         : '',
                     isDiffTableChanged &&
                         !isSummaryOnly &&
@@ -512,7 +512,7 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                         className="h-2 rounded-t-[6px]"
                         style={{ backgroundColor: tableColor }}
                     ></div>
-                    <div className="group flex h-9 items-center justify-between bg-slate-200 px-2 dark:bg-slate-900">
+                    <div className="group flex h-9 items-center justify-between bg-muted px-2">
                         <div className="flex min-w-0 flex-1 items-center gap-2">
                             {isDiffNewTable ? (
                                 <Tooltip>
@@ -549,9 +549,9 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                                     </TooltipContent>
                                 </Tooltip>
                             ) : table.isView ? (
-                                <View className="size-3.5 shrink-0 text-gray-600 dark:text-primary" />
+                                <View className="size-3.5 shrink-0 text-muted-foreground" />
                             ) : (
-                                <Table2 className="size-3.5 shrink-0 text-gray-600 dark:text-primary" />
+                                <Table2 className="size-3.5 shrink-0 text-muted-foreground" />
                             )}
 
                             {tableChangedName ? (
@@ -595,7 +595,7 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                             {readonly ? null : (
                                 <Button
                                     variant="ghost"
-                                    className="size-6 p-0 text-slate-500 hover:bg-primary-foreground hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                                    className="size-6 p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
                                     onClick={openTableInEditor}
                                 >
                                     <CircleDotDashed className="size-4" />
@@ -603,7 +603,7 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                             )}
                             <Button
                                 variant="ghost"
-                                className="size-6 p-0 text-slate-500 hover:bg-primary-foreground hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                                className="size-6 p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
                                 onClick={
                                     table.width !== MAX_TABLE_SIZE
                                         ? expandTable
@@ -643,7 +643,7 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                         ? editModeInitialFieldCount
                         : fields.length) > TABLE_MINIMIZED_FIELDS && (
                         <div
-                            className="z-10 flex h-8 cursor-pointer items-center justify-center rounded-b-md border-t text-xs text-muted-foreground transition-colors duration-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="z-10 flex h-8 cursor-pointer items-center justify-center rounded-b-md border-t text-xs text-muted-foreground transition-colors duration-200 hover:bg-accent"
                             onClick={toggleExpand}
                         >
                             {expanded ? (

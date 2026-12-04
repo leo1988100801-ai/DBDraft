@@ -30,7 +30,7 @@ export const SidePanel: React.FC<SidePanelProps> = () => {
     const { isMd: isDesktop } = useBreakpoint('md');
 
     return (
-        <aside className="flex h-full flex-col overflow-hidden">
+        <aside className="flex h-full flex-col overflow-hidden bg-canvas">
             {!isDesktop ? (
                 <div className="flex justify-center border-b pt-0.5">
                     <Select

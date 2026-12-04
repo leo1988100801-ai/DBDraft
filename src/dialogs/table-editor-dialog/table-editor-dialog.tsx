@@ -31,7 +31,7 @@ import {
 } from '@/components/tabs/tabs';
 import { useChartDB } from '@/hooks/use-chartdb';
 import { useDialog } from '@/hooks/use-dialog';
-import { cn } from '@/lib/utils';
+import { cn, getOperatingSystem } from '@/lib/utils';
 import type { DBField } from '@/lib/domain/db-field';
 import type { DBIndex } from '@/lib/domain/db-index';
 import type { DBCheckConstraint } from '@/lib/domain/db-check-constraint';
@@ -41,10 +41,12 @@ import type { BaseDialogProps } from '../common/base-dialog-props';
 import { CommitInput } from './commit-input';
 import { EditorFieldRow, fieldGridColumns } from './editor-field-row';
 
+const undoKey = getOperatingSystem() === 'mac' ? '⌘Z' : 'Ctrl+Z';
+
 const labels = {
     zh: {
         title: '编辑表结构',
-        description: '修改会立即保存到图表，可以用 Ctrl+Z 撤销。',
+        description: `修改会立即保存到图表，可以用 ${undoKey} 撤销。`,
         maximize: '最大化',
         restore: '还原',
         tableName: '表名',
@@ -84,8 +86,7 @@ const labels = {
     },
     en: {
         title: 'Edit table',
-        description:
-            'Changes are saved to the diagram immediately; use Ctrl+Z to undo.',
+        description: `Changes are saved to the diagram immediately; use ${undoKey} to undo.`,
         maximize: 'Maximize',
         restore: 'Restore',
         tableName: 'Table name',

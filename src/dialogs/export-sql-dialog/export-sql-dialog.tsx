@@ -214,7 +214,7 @@ export const ExportSQLDialog: React.FC<ExportSQLDialogProps> = ({
                                     href={UPSTREAM.url}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="text-pink-600 hover:underline"
+                                    className="text-primary hover:underline"
                                 />,
                             ]}
                         />

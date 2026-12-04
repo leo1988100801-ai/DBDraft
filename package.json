@@ -2,7 +2,7 @@
     "name": "dbdraft",
     "productName": "DBDraft",
     "private": true,
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "DBDraft 库稿：数据库表结构设计、导入、对比与同步桌面工具（基于 ChartDB 修改）",
     "author": "DBDraft contributors",
     "license": "AGPL-3.0-only",
@@ -27,7 +27,9 @@
         "build:electron": "esbuild electron/main.cjs electron/preload.cjs --bundle --platform=node --format=cjs --target=node22 --outdir=dist-electron --out-extension:.js=.cjs --external:electron --external:pg-native --external:cloudflare:sockets",
         "build:desktop": "vite build --mode desktop && npm run build:electron",
         "desktop": "npm run build:desktop && electron .",
-        "dist:desktop": "npm run build:desktop && electron-builder --win"
+        "dist:desktop": "npm run build:desktop && electron-builder --win",
+        "dist:mac": "npm run build:desktop && electron-builder --mac",
+        "dist:linux": "npm run build:desktop && electron-builder --linux"
     },
     "dependencies": {
         "@ai-sdk/openai": "^2.0.72",
@@ -153,7 +155,8 @@
                 "ext": "dbm",
                 "name": "DBDraft Project",
                 "description": "DBDraft 项目",
-                "role": "Editor"
+                "role": "Editor",
+                "mimeType": "application/x-dbdraft-project"
             }
         ],
         "win": {
@@ -162,6 +165,52 @@
                 "portable"
             ],
             "executableName": "DBDraft"
+        },
+        "mac": {
+            "target": [
+                {
+                    "target": "dmg",
+                    "arch": [
+                        "x64",
+                        "arm64"
+                    ]
+                },
+                {
+                    "target": "zip",
+                    "arch": [
+                        "x64",
+                        "arm64"
+                    ]
+                }
+            ],
+            "icon": "build/icon.png",
+            "category": "public.app-category.developer-tools",
+            "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
+        },
+        "dmg": {
+            "title": "${productName} ${version}"
+        },
+        "linux": {
+            "target": [
+                {
+                    "target": "AppImage",
+                    "arch": [
+                        "x64"
+                    ]
+                },
+                {
+                    "target": "deb",
+                    "arch": [
+                        "x64"
+                    ]
+                }
+            ],
+            "icon": "build/icon.png",
+            "category": "Development",
+            "executableName": "dbdraft",
+            "maintainer": "DBDraft contributors <leo1988100801-ai@users.noreply.github.com>",
+            "synopsis": "数据库表结构设计、导入、对比与同步工具",
+            "artifactName": "${productName}-${version}-linux-${arch}.${ext}"
         },
         "nsis": {
             "oneClick": false,

@@ -8,6 +8,7 @@ import {
     KeyboardShortcutAction,
     keyboardShortcutsForOS,
 } from '../keyboard-shortcuts-context/keyboard-shortcuts';
+import { getStoredPalette, storePalette, type PaletteId } from '@/lib/palette';
 
 export const ThemeProvider: React.FC<React.PropsWithChildren> = ({
     children,
@@ -34,6 +35,12 @@ export const ThemeProvider: React.FC<React.PropsWithChildren> = ({
         }
     }, [effectiveTheme]);
 
+    const [palette, setPaletteState] = useState<PaletteId>(getStoredPalette);
+    const setPalette = useCallback((next: PaletteId) => {
+        storePalette(next);
+        setPaletteState(next);
+    }, []);
+
     const handleThemeToggle = useCallback(() => {
         if (theme === 'system') {
             setTheme(effectiveTheme === 'dark' ? 'light' : 'dark');
@@ -54,7 +61,9 @@ export const ThemeProvider: React.FC<React.PropsWithChildren> = ({
     );
 
     return (
-        <ThemeContext.Provider value={{ theme, setTheme, effectiveTheme }}>
+        <ThemeContext.Provider
+            value={{ theme, setTheme, effectiveTheme, palette, setPalette }}
+        >
             {children}
         </ThemeContext.Provider>
     );
