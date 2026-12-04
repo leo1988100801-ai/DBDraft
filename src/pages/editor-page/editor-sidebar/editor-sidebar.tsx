@@ -17,6 +17,7 @@ import {
     FolderOpen,
     CodeXml,
     Database,
+    Network,
 } from 'lucide-react';
 import { desktopBridge } from '@/lib/desktop/desktop-bridge';
 import { Table, Workflow } from 'lucide-react';
@@ -87,6 +88,15 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = () => {
                     selectSidebarSection('tables');
                 },
                 active: selectedSidebarSection === 'tables',
+            },
+            {
+                title: 'ER 视图',
+                icon: Network,
+                onClick: () => {
+                    showSidePanel();
+                    selectSidebarSection('erViews');
+                },
+                active: selectedSidebarSection === 'erViews',
             },
             {
                 title: 'DBML',

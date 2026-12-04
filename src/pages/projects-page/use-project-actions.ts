@@ -15,7 +15,10 @@ import {
 } from '@/lib/desktop/project/project-store';
 import { setGroupUiState } from '@/pages/editor-page/side-panel/tables-section/table-groups/use-table-groups';
 
+import { setErViews } from '@/pages/editor-page/er-views/er-view-store';
+
 const GROUP_UI_PREFIX = 'chartdb-table-groups-';
+const ER_VIEWS_PREFIX = 'dbdraft-er-views-';
 
 const parseSqlFile = async (sqlContent: string, databaseType: DatabaseType) => {
     const { sqlImportToDiagram } = await import('@/lib/data/sql-import');
@@ -57,11 +60,16 @@ export const useProjectActions = () => {
                 await storage.deleteDiagramFilter(diagram.id);
             }
             Object.keys(localStorage)
-                .filter((key) => key.startsWith(GROUP_UI_PREFIX))
+                .filter(
+                    (key) =>
+                        key.startsWith(GROUP_UI_PREFIX) ||
+                        key.startsWith(ER_VIEWS_PREFIX)
+                )
                 .forEach((key) => localStorage.removeItem(key));
 
             await storage.addDiagram({ diagram: project.diagram });
             setGroupUiState(project.diagram.id, project.ui?.tableGroups);
+            setErViews(project.diagram.id, project.ui?.erViews ?? []);
             await storage.updateConfig({
                 defaultDiagramId: project.diagram.id,
             });

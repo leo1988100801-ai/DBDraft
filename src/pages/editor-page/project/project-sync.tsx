@@ -11,6 +11,12 @@ import {
     getGroupUiState,
     subscribeGroupUi,
 } from '../side-panel/tables-section/table-groups/use-table-groups';
+import { getErViews, subscribeErViews } from '../er-views/er-view-store';
+
+const uiSnapshot = (diagramId: string) => ({
+    tableGroups: getGroupUiState(diagramId),
+    erViews: getErViews(diagramId),
+});
 
 /**
  * Keeps the open project file in sync with the editor: autosaves shortly
@@ -27,7 +33,7 @@ export const ProjectSync: React.FC = () => {
         if (!diagramId) return;
         const unregister = registerProjectSnapshotSource(() => ({
             diagram: diagramRef.current,
-            ui: { tableGroups: getGroupUiState(diagramRef.current.id) },
+            ui: uiSnapshot(diagramRef.current.id),
         }));
         desktopBridge?.projects?.setFlushHandler(flushProject);
         return () => {
@@ -50,15 +56,18 @@ export const ProjectSync: React.FC = () => {
 
     useEffect(() => {
         if (!diagramId) return;
-        let last = JSON.stringify(getGroupUiState(diagramId));
-        const unsubscribe = subscribeGroupUi(() => {
-            const next = JSON.stringify(getGroupUiState(diagramId));
+        let last = JSON.stringify(uiSnapshot(diagramId));
+        const onChange = () => {
+            const next = JSON.stringify(uiSnapshot(diagramId));
             if (next === last) return;
             last = next;
             markProjectDirty();
-        });
+        };
+        const unsubscribeGroups = subscribeGroupUi(onChange);
+        const unsubscribeViews = subscribeErViews(onChange);
         return () => {
-            unsubscribe();
+            unsubscribeGroups();
+            unsubscribeViews();
         };
     }, [diagramId]);
 

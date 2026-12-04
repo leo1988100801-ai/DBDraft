@@ -16,12 +16,11 @@ import {
 } from '@/components/dropdown-menu/dropdown-menu';
 import { ListItemHeaderButton } from '@/pages/editor-page/side-panel/list-item-header-button/list-item-header-button';
 import { useChartDB } from '@/hooks/use-chartdb';
-import { useDiagramFilter } from '@/context/diagram-filter-context/use-diagram-filter';
+import { useErViewActions } from '@/pages/editor-page/er-views/use-er-view-actions';
 import { cn } from '@/lib/utils';
 import {
     groupDroppableId,
     requestGroupName,
-    setGroupView,
     useGroupText,
     useTableGroups,
 } from './use-table-groups';
@@ -42,8 +41,7 @@ export const GroupHeader: React.FC<GroupHeaderProps> = ({
 }) => {
     const text = useGroupText();
     const { tables } = useChartDB();
-    const { resetFilter, setTableIdsFilterEmpty, addTablesToFilter } =
-        useDiagramFilter();
+    const { showGroupEr: showGroupErView } = useErViewActions();
     const {
         renameGroup,
         dissolveGroup,
@@ -65,11 +63,7 @@ export const GroupHeader: React.FC<GroupHeaderProps> = ({
     );
 
     const showGroupEr = () => {
-        if (group === null || groupTableIds.length === 0) return;
-        resetFilter();
-        setTableIdsFilterEmpty();
-        addTablesToFilter({ tableIds: groupTableIds });
-        setGroupView(group);
+        if (group !== null) showGroupErView(group);
     };
 
     const editComment = async () => {

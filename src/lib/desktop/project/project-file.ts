@@ -17,6 +17,13 @@ export interface ProjectUiState {
         collapsed: string[];
         comments?: Record<string, string>;
     };
+    erViews?: {
+        id: string;
+        name: string;
+        kind: 'logical' | 'physical';
+        tableIds: string[];
+        createdAt: number;
+    }[];
 }
 
 export interface ProjectMeta {

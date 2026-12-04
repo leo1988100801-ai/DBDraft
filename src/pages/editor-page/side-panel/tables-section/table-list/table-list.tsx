@@ -18,6 +18,8 @@ import {
 } from '@dnd-kit/sortable';
 import { useChartDB } from '@/hooks/use-chartdb.ts';
 import { GroupHeader } from '../table-groups/group-header';
+import { GroupFooter } from '../table-groups/group-footer';
+import { useActiveErView } from '@/pages/editor-page/er-views/er-view-store';
 import {
     groupDroppableId,
     useGroupView,
@@ -58,7 +60,8 @@ export const TableList: React.FC<TableListProps> = ({ tables, filtering }) => {
     const { updateTablesState } = useChartDB();
     const { groups, isCollapsed, toggleCollapsed } = useTableGroups();
     const groupView = useGroupView();
-    const hideEmpty = filtering || groupView !== null;
+    const activeErView = useActiveErView();
+    const hideEmpty = filtering || groupView !== null || activeErView !== null;
 
     const { openTableFromSidebar, openedTableInSidebar } = useLayout();
     const lastOpenedTable = React.useRef<string | null>(null);
@@ -204,6 +207,11 @@ export const TableList: React.FC<TableListProps> = ({ tables, filtering }) => {
                                       {collapsed ? null : (
                                           <div className="flex flex-col gap-1 pl-3">
                                               {renderItems(section.tables)}
+                                              {section.group !== null ? (
+                                                  <GroupFooter
+                                                      group={section.group}
+                                                  />
+                                              ) : null}
                                           </div>
                                       )}
                                   </React.Fragment>

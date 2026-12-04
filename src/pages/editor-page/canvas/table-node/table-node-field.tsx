@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { generateDBFieldSuffix, type DBField } from '@/lib/domain/db-field';
 import { useChartDB } from '@/hooks/use-chartdb';
+import { useIsLogicalView } from '../../er-views/er-view-store';
 import { cn } from '@/lib/utils';
 import {
     Tooltip,
@@ -91,6 +92,10 @@ export const TableNodeField: React.FC<TableNodeFieldProps> = React.memo(
     }) => {
         const { relationships, readonly, highlightedCustomType, databaseType } =
             useChartDB();
+        const isLogicalView = useIsLogicalView();
+        const logicalName = isLogicalView
+            ? field.comments?.replace(/\s+/g, ' ').trim() || field.name
+            : null;
 
         const updateNodeInternals = useUpdateNodeInternals();
         const connection = useConnection();
@@ -439,6 +444,7 @@ export const TableNodeField: React.FC<TableNodeFieldProps> = React.memo(
                                 !isDiffNewField &&
                                 !isDiffFieldChanged,
                         })}
+                        title={logicalName ? field.name : undefined}
                     >
                         {fieldDiffChangedName ? (
                             <>
@@ -447,10 +453,10 @@ export const TableNodeField: React.FC<TableNodeFieldProps> = React.memo(
                                 {fieldDiffChangedName.new}
                             </>
                         ) : (
-                            field.name
+                            (logicalName ?? field.name)
                         )}
                     </span>
-                    {field.comments ? (
+                    {field.comments && !isLogicalView ? (
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <div className="shrink-0 cursor-pointer text-muted-foreground">
@@ -495,6 +501,7 @@ export const TableNodeField: React.FC<TableNodeFieldProps> = React.memo(
                     <div
                         className={cn(
                             'text-right text-xs text-muted-foreground overflow-hidden min-w-0',
+                            isLogicalView && 'hidden',
                             isDiffFieldRemoved
                                 ? 'text-red-800 dark:text-red-200'
                                 : '',

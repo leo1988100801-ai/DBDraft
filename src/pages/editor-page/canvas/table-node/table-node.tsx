@@ -37,6 +37,7 @@ import {
 import { TableNodeField } from './table-node-field';
 import { useLayout } from '@/hooks/use-layout';
 import { useChartDB } from '@/hooks/use-chartdb';
+import { useIsLogicalView } from '../../er-views/er-view-store';
 import type { RelationshipEdgeType } from '../relationship-edge/relationship-edge';
 import type { DBField } from '@/lib/domain/db-field';
 import { useTranslation } from 'react-i18next';
@@ -87,6 +88,10 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
         },
     }) => {
         const { updateTable, relationships, readonly } = useChartDB();
+        const isLogicalView = useIsLogicalView();
+        const logicalName = isLogicalView
+            ? table.comments?.replace(/\s+/g, ' ').trim() || table.name
+            : null;
         const edges = useStore((store) => store.edges) as EdgeType[];
         const {
             openTableFromSidebar,
@@ -572,6 +577,13 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                             ) : isDiffTableChanged && !isSummaryOnly ? (
                                 <Label className="flex h-5 flex-col justify-center truncate rounded-sm bg-sky-200 px-2 py-0.5 text-sm font-normal text-sky-900 dark:bg-sky-800 dark:text-sky-200">
                                     {table.name}
+                                </Label>
+                            ) : logicalName ? (
+                                <Label
+                                    className="truncate px-2 py-0.5 text-sm font-bold"
+                                    title={table.name}
+                                >
+                                    {logicalName}
                                 </Label>
                             ) : (
                                 <Label className="truncate px-2 py-0.5 text-sm font-bold">

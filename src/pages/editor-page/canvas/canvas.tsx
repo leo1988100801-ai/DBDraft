@@ -115,6 +115,7 @@ import {
 import { CanvasFilter } from './canvas-filter/canvas-filter';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { ShowAllButton } from './show-all-button';
+import { ErViewBanner } from '../er-views/er-view-banner';
 import { useIsLostInCanvas } from './hooks/use-is-lost-in-canvas';
 import type { DiagramFilter } from '@/lib/domain/diagram-filter/diagram-filter';
 import { useDiagramFilter } from '@/context/diagram-filter-context/use-diagram-filter';
@@ -1866,6 +1867,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                     >
                         <Toolbar readonly={readonly} />
                     </Controls>
+                    {isLoadingDOM ? null : <ErViewBanner />}
                     {showMiniMapOnCanvas && (
                         <MiniMap
                             style={{

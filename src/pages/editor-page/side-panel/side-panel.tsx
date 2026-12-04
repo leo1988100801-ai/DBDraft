@@ -19,6 +19,7 @@ import { DBMLSection } from './dbml-section/dbml-section';
 import { RefsSection } from './refs-section/refs-section';
 import { VisualsSection } from './visuals-section/visuals-section';
 import { ConnectionsSection } from './connections-section/connections-section';
+import { ErViewsSection } from './er-views-section/er-views-section';
 
 export interface SidePanelProps {}
 
@@ -49,6 +50,7 @@ export const SidePanel: React.FC<SidePanelProps> = () => {
                                 <SelectItem value="tables">
                                     {t('side_panel.tables_section.tables')}
                                 </SelectItem>
+                                <SelectItem value="erViews">ER 视图</SelectItem>
                                 <SelectItem value="refs">
                                     {t('side_panel.refs_section.refs')}
                                 </SelectItem>
@@ -80,6 +82,8 @@ export const SidePanel: React.FC<SidePanelProps> = () => {
                 <VisualsSection />
             ) : selectedSidebarSection === 'connections' ? (
                 <ConnectionsSection />
+            ) : selectedSidebarSection === 'erViews' ? (
+                <ErViewsSection />
             ) : (
                 <CustomTypesSection />
             )}
