@@ -138,6 +138,44 @@ export interface AiSkillsBridge {
     cancelImport: (token: string) => Promise<boolean>;
 }
 
+export interface AiAgentSettings {
+    cursor: { path: string; model: string };
+}
+
+export interface AiAgentStatus {
+    available: boolean;
+    path?: string;
+    version?: string;
+    reason?: string;
+}
+
+export type AiAgentRunResult =
+    | { ok: true; text: string; durationMs: number; model: string | null }
+    | {
+          ok: false;
+          error: string;
+          cancelled?: boolean;
+          durationMs: number;
+          model: string | null;
+      };
+
+export interface AiAgentsBridge {
+    settings: () => Promise<AiAgentSettings>;
+    saveSettings: (next: AiAgentSettings) => Promise<AiAgentSettings>;
+    detect: () => Promise<AiAgentStatus>;
+    pickRepo: () => Promise<string | null>;
+    run: (request: {
+        id: string;
+        task: string;
+        files: { name: string; content: string }[];
+        repoDir?: string;
+    }) => Promise<AiAgentRunResult>;
+    cancel: (id: string) => Promise<boolean>;
+    onProgress: (
+        listener: (progress: { id: string; text: string }) => void
+    ) => () => void;
+}
+
 export interface AiBridge {
     settings: () => Promise<AiSettings>;
     saveModel: (model: AiModelDraft) => Promise<AiSettings>;
@@ -157,6 +195,7 @@ export interface AiBridge {
     stop: () => Promise<boolean>;
     reset: (sessionKey: string) => Promise<boolean>;
     skills: AiSkillsBridge;
+    agents?: AiAgentsBridge;
     /** One-shot completion outside the conversation, answering in JSON. */
     completeJson: (request: {
         modelId?: string | null;

@@ -5,9 +5,12 @@ const { createMcpHost } = require('./mcp-host.cjs');
 const { locateRuntime, AiRuntimeProcess } = require('./ai-runtime.cjs');
 const { handleProjectFileTool } = require('./project-files.cjs');
 const skills = require('./skills.cjs');
+const agents = require('./external-agents.cjs');
 const { projectPathFor } = require('../projects.cjs');
 
 const TOOL_TIMEOUT_MS = 120000;
+/** Covers waiting for the user's confirmation plus the delegated run. */
+const DELEGATE_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_TEXT = 200000;
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BASE64 = 7 * 1024 * 1024;
@@ -59,10 +62,15 @@ const mcpHost = createMcpHost({
                 return;
             }
             const requestId = randomUUID();
-            const timer = setTimeout(() => {
-                pendingTools.delete(requestId);
-                resolve({ text: '编辑器没有响应', isError: true });
-            }, TOOL_TIMEOUT_MS);
+            const timer = setTimeout(
+                () => {
+                    pendingTools.delete(requestId);
+                    resolve({ text: '编辑器没有响应', isError: true });
+                },
+                name === 'delegate_to_agent'
+                    ? DELEGATE_TIMEOUT_MS
+                    : TOOL_TIMEOUT_MS
+            );
             pendingTools.set(requestId, { resolve, timer, run });
             run.webContents.send('ai:tool-request', {
                 requestId,
@@ -206,6 +214,7 @@ function stopRun() {
     if (!activeRun) return false;
     proc?.stop();
     proc = null;
+    agents.cancelAll();
     finishRun({ type: 'stopped' });
     return true;
 }
@@ -266,6 +275,20 @@ function registerAiIpc(ipcMain, guard) {
     handle('ai:skills:cancel-import', (_e, token) =>
         skills.cancelImport(String(token))
     );
+    handle('ai:agents:settings', () => agents.readSettings());
+    handle('ai:agents:save-settings', (_e, next) => agents.saveSettings(next));
+    handle('ai:agents:detect', () => agents.detectCursor());
+    handle('ai:agents:pick-repo', (event) =>
+        agents.pickRepo(BrowserWindow.fromWebContents(event.sender))
+    );
+    handle('ai:agents:run', (event, request) =>
+        agents.runCursor(request, (progress) => {
+            if (!event.sender.isDestroyed()) {
+                event.sender.send('ai:agent-progress', progress);
+            }
+        })
+    );
+    handle('ai:agents:cancel', (_e, id) => agents.cancelRun(String(id)));
     handle('ai:tool-response', (_e, requestId, result) => {
         const pending = pendingTools.get(requestId);
         if (!pending) return false;
@@ -281,6 +304,7 @@ function registerAiIpc(ipcMain, guard) {
     app.on('before-quit', () => {
         proc?.stop();
         proc = null;
+        agents.cancelAll();
         mcpHost.close();
     });
 }

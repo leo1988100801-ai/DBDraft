@@ -221,7 +221,43 @@ const TOOLS = [
             required: ['query'],
         },
     },
+    {
+        name: 'delegate_to_agent',
+        description:
+            '把任务委派给用户本机的 Cursor CLI（另一个 AI 编程助手，以只读模式运行）。适合需要第二意见或超出你能力的任务：深度审查一批表结构或 DDL、从用户的代码仓库（MyBatis、JPA、GORM 等）反推表结构、分析复杂业务。调用前系统会弹出确认，用户可能拒绝。它只返回文字结论，要改关系图仍需你整理成 propose_changes。不要为简单问题委派；每次委派是独立的，追问时需带上之前的结果。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                agent: { type: 'string', enum: ['cursor'] },
+                task: {
+                    type: 'string',
+                    description:
+                        '交给对方的完整任务说明：背景、要做什么、期望的输出格式。对方看不到我们的对话。',
+                },
+                summary: {
+                    type: 'string',
+                    description: '给用户看的一句话任务摘要',
+                },
+                tables: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description:
+                        '作为材料附上的表名（会附带完整结构）；不传则附上整个关系图',
+                },
+                need_repo: {
+                    type: 'boolean',
+                    description:
+                        '任务需要读取用户的代码仓库时为 true，用户会在确认时选择仓库目录',
+                },
+            },
+            required: ['agent', 'task', 'summary'],
+        },
+    },
 ];
+
+/** Tools that may run for minutes; answered as an event stream with keep-alives. */
+const LONG_TOOLS = new Set(['delegate_to_agent']);
+const KEEPALIVE_MS = 15000;
 
 const MAX_BODY = 4 * 1024 * 1024;
 
@@ -313,6 +349,31 @@ function createMcpHost({ callTool }) {
             return;
         }
         const batch = Array.isArray(body);
+        if (
+            !batch &&
+            body?.method === 'tools/call' &&
+            LONG_TOOLS.has(body?.params?.name) &&
+            String(req.headers.accept ?? '').includes('text/event-stream')
+        ) {
+            res.writeHead(200, {
+                'content-type': 'text/event-stream',
+                'cache-control': 'no-cache',
+            });
+            res.write(': start\n\n');
+            const keepAlive = setInterval(
+                () => res.write(': keep-alive\n\n'),
+                KEEPALIVE_MS
+            );
+            res.on('error', () => {});
+            res.on('close', () => clearInterval(keepAlive));
+            try {
+                const reply = await handleMessage(body);
+                res.end(`event: message\ndata: ${JSON.stringify(reply)}\n\n`);
+            } finally {
+                clearInterval(keepAlive);
+            }
+            return;
+        }
         const replies = (
             await Promise.all((batch ? body : [body]).map(handleMessage))
         ).filter(Boolean);
@@ -330,7 +391,7 @@ function createMcpHost({ callTool }) {
                 resolve({ url, token });
                 return;
             }
-            server = http.createServer((req, res) => {
+            server = http.createServer({ requestTimeout: 0 }, (req, res) => {
                 onRequest(req, res).catch(() => {
                     if (!res.headersSent) res.writeHead(500);
                     res.end();

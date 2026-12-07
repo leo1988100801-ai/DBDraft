@@ -143,6 +143,7 @@ function writeProfilePatch({ dir, model, skillDirs }) {
         '        headers:',
         "          Authorization: !!js '`Bearer ${process.env.DBDRAFT_MCP_TOKEN}`'",
         '        failOnStartupError: true',
+        '        toolCallTimeoutMs: 1800000',
         '    - id: skill',
         "      name: '@deepseek-ai/dsh-skill'",
         '    - id: skill-filesystem',
@@ -173,6 +174,7 @@ const SYSTEM_PROMPT = [
     '7. 用户消息里的【项目规范与记忆】是团队约定，设计时必须遵守；与用户当前要求冲突时先指出再按用户要求处理。',
     '8. 用户明确确认了新的长期约定（命名、类型、前缀、必备字段等）时，用 remember 记一条；不要记临时信息和任何凭据。对话结束后系统还会自动整理记忆，不必每件事都记。',
     '9. 用户提到以前的讨论或决定，或者要改动以前设计过的表时，先用 search_memory 查历史记忆。',
+    '10. 用户点名 @cursor 或要求让 Cursor 处理，或者任务需要读代码仓库、需要深度审查时，可以用 delegate_to_agent 委派给 Cursor CLI；task 要写完整，对方看不到对话。拿到结论后转述要点，需要改结构时再提交提案。',
 ].join('\n');
 
 /** Environment for the runtime: only what Node needs plus our own values. */

@@ -30,6 +30,7 @@ import { runConsolidation } from './memory-upkeep';
 import { QUICK_ACTIONS, setAiPanelOpen } from './ai-panel-store';
 import { AiComposer } from './ai-composer';
 import { AiProposalCard } from './ai-proposal-card';
+import { AiDelegationCard } from './ai-delegation-card';
 import {
     AiAssistantMessage,
     AiConsolidationCard,
@@ -260,6 +261,14 @@ export const AiPanel: React.FC = () => {
                             case 'consolidation':
                                 return (
                                     <AiConsolidationCard
+                                        key={item.id}
+                                        sessionKey={sessionKey}
+                                        item={item}
+                                    />
+                                );
+                            case 'delegation':
+                                return (
+                                    <AiDelegationCard
                                         key={item.id}
                                         sessionKey={sessionKey}
                                         item={item}

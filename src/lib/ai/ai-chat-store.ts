@@ -40,7 +40,37 @@ export type ChatItem =
           archiveTitle?: string;
           changes: MemoryChange[];
           undone: number[];
-      };
+      }
+    | DelegationItem;
+
+export type DelegationStatus =
+    | 'confirm'
+    | 'running'
+    | 'done'
+    | 'failed'
+    | 'rejected'
+    | 'cancelled';
+
+export interface DelegationItem {
+    kind: 'delegation';
+    id: string;
+    agent: 'cursor';
+    summary: string;
+    task: string;
+    /** Table names sent as material; empty means the whole diagram. */
+    tables: string[];
+    tableCount: number;
+    withRules: boolean;
+    needRepo: boolean;
+    status: DelegationStatus;
+    repoDir?: string;
+    progress: string[];
+    startedAt?: number;
+    durationMs?: number;
+    model?: string | null;
+    result?: string;
+    error?: string;
+}
 
 export type ProposalStatus = 'pending' | 'applied' | 'discarded';
 
@@ -183,6 +213,40 @@ export const markConsolidationUndone = (
         items: chat.items.map((item) =>
             item.kind === 'consolidation' && item.id === itemId
                 ? { ...item, undone: [...item.undone, index] }
+                : item
+        ),
+    }));
+
+export const appendDelegation = (
+    key: string,
+    item: Omit<DelegationItem, 'kind' | 'id' | 'status' | 'progress'>
+): string => {
+    const id = generateId();
+    push(key, {
+        kind: 'delegation',
+        id,
+        status: 'confirm',
+        progress: [],
+        ...item,
+    });
+    return id;
+};
+
+export const updateDelegation = (
+    key: string,
+    itemId: string,
+    patch:
+        | Partial<DelegationItem>
+        | ((item: DelegationItem) => Partial<DelegationItem>)
+) =>
+    update(key, (chat) => ({
+        ...chat,
+        items: chat.items.map((item) =>
+            item.kind === 'delegation' && item.id === itemId
+                ? {
+                      ...item,
+                      ...(typeof patch === 'function' ? patch(item) : patch),
+                  }
                 : item
         ),
     }));

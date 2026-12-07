@@ -146,6 +146,11 @@ export const buildTranscript = (
                 }
                 break;
             }
+            case 'delegation':
+                lines.push(
+                    `委派 Cursor CLI：${item.summary}（${item.status === 'done' ? `结论：${clip(item.result ?? '')}` : '未完成'}）`
+                );
+                break;
             case 'memory':
                 lines.push(
                     `助手记入长期记忆：${item.text}${item.withdrawn ? '（用户已撤回）' : ''}`

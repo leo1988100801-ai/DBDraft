@@ -22,6 +22,10 @@ const aiToolListeners = new Set();
 ipcRenderer.on('ai:tool-request', (_event, payload) => {
     aiToolListeners.forEach((listener) => listener(payload));
 });
+const agentProgressListeners = new Set();
+ipcRenderer.on('ai:agent-progress', (_event, payload) => {
+    agentProgressListeners.forEach((listener) => listener(payload));
+});
 
 contextBridge.exposeInMainWorld('chartdbDesktop', {
     fetchMetadata: (request) =>
@@ -76,6 +80,19 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
                 ipcRenderer.invoke('ai:skills:confirm-import', request),
             cancelImport: (token) =>
                 ipcRenderer.invoke('ai:skills:cancel-import', token),
+        },
+        agents: {
+            settings: () => ipcRenderer.invoke('ai:agents:settings'),
+            saveSettings: (next) =>
+                ipcRenderer.invoke('ai:agents:save-settings', next),
+            detect: () => ipcRenderer.invoke('ai:agents:detect'),
+            pickRepo: () => ipcRenderer.invoke('ai:agents:pick-repo'),
+            run: (request) => ipcRenderer.invoke('ai:agents:run', request),
+            cancel: (id) => ipcRenderer.invoke('ai:agents:cancel', id),
+            onProgress: (listener) => {
+                agentProgressListeners.add(listener);
+                return () => agentProgressListeners.delete(listener);
+            },
         },
         respondTool: (requestId, result) =>
             ipcRenderer.invoke('ai:tool-response', requestId, result),

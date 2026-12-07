@@ -71,18 +71,25 @@ const details = (diagram: Diagram, args: Record<string, unknown>) => {
     if (names.length === 0) {
         return { text: 'tables 必须是非空的表名数组', isError: true };
     }
+    return json(tableDetails(diagram, names.slice(0, MAX_DETAIL_TABLES)).value);
+};
+
+/** Full structure of the named tables (all tables when none are named). */
+export const tableDetails = (diagram: Diagram, names?: string[]) => {
     const all = diagram.tables ?? [];
     const missing: string[] = [];
-    const found = names.slice(0, MAX_DETAIL_TABLES).flatMap((name) => {
-        const table = findTable(all, name);
-        if (!table) missing.push(name);
-        return table ? [table] : [];
-    });
+    const found = names?.length
+        ? names.flatMap((name) => {
+              const table = findTable(all, name);
+              if (!table) missing.push(name);
+              return table ? [table] : [];
+          })
+        : all;
     const ids = new Set(found.map((t) => t.id));
     const byId = new Map(all.map((t) => [t.id, t]));
     const fieldName = (tableId: string, fieldId: string) =>
         byId.get(tableId)?.fields.find((f) => f.id === fieldId)?.name;
-    return json({
+    const value = {
         databaseType: diagram.databaseType,
         tables: found.map((t) => ({
             name: tableLabel(t),
@@ -121,7 +128,8 @@ const details = (diagram: Diagram, args: Record<string, unknown>) => {
                         : 'many_to_one',
             })),
         ...(missing.length ? { notFound: missing } : {}),
-    });
+    };
+    return { value, count: found.length, missing };
 };
 
 const propose = (

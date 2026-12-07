@@ -21,6 +21,7 @@ import {
     searchMemory,
 } from '@/lib/ai/project-memory';
 import { hasNewUserContent } from '@/lib/ai/memory-consolidation';
+import { abortDelegations, requestDelegation } from '@/lib/ai/delegation';
 import { getProjectAi } from '@/lib/desktop/project/project-store';
 import { CONSOLIDATE_IDLE_MS, runConsolidation } from './memory-upkeep';
 
@@ -41,6 +42,12 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
     const chat = useChat(sessionKey);
 
     useEffect(() => aiBridge?.onEvent(handleAiEvent), []);
+
+    useEffect(() => {
+        if (chat.status === 'idle') abortDelegations(sessionKey);
+    }, [chat.status, sessionKey]);
+
+    useEffect(() => () => abortDelegations(sessionKey), [sessionKey]);
 
     useEffect(() => {
         if (chat.status !== 'idle' || chat.consolidating) return;
@@ -74,6 +81,24 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
                         text: '这个项目已经关闭',
                         isError: true,
                     });
+                    return;
+                }
+                if (request.name === 'delegate_to_agent') {
+                    const input =
+                        request.args && typeof request.args === 'object'
+                            ? (request.args as Record<string, unknown>)
+                            : {};
+                    requestDelegation(sessionKey, input, {
+                        diagram: diagramRef.current,
+                        rulesText: projectMemoryText(getProjectAi()),
+                    })
+                        .catch((error) => ({
+                            text: `委派失败：${error instanceof Error ? error.message : String(error)}`,
+                            isError: true,
+                        }))
+                        .then((result) =>
+                            aiBridge?.respondTool(request.requestId, result)
+                        );
                     return;
                 }
                 let result;

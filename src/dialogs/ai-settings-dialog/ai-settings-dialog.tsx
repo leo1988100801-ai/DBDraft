@@ -40,6 +40,7 @@ import {
     TabsTrigger,
 } from '@/components/tabs/tabs';
 import { AiSkillsPanel } from './ai-skills-panel';
+import { AiAgentsPanel } from './ai-agents-panel';
 
 const emptyDraft = (vendor: AiVendor = 'deepseek'): AiModelDraft => {
     const preset = vendorPreset(vendor);
@@ -186,9 +187,13 @@ export const AiSettingsDialog: React.FC = () => {
                     <TabsList className="self-start">
                         <TabsTrigger value="models">模型</TabsTrigger>
                         <TabsTrigger value="skills">Skill 与规范</TabsTrigger>
+                        <TabsTrigger value="agents">外部 Agent</TabsTrigger>
                     </TabsList>
                     <TabsContent value="skills">
                         <AiSkillsPanel />
+                    </TabsContent>
+                    <TabsContent value="agents">
+                        <AiAgentsPanel />
                     </TabsContent>
                     <TabsContent value="models">
                         <div className="grid grid-cols-[200px_1fr] gap-4">

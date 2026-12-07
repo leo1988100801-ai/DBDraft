@@ -57,6 +57,8 @@ const toolTitle = (name: string, args: string) => {
             return `读取文件：${String(a.path ?? '')}`;
         case 'skill':
             return `加载规范：${String(a.name ?? a.skill ?? '')}`;
+        case 'delegate_to_agent':
+            return `委派 Cursor CLI：${String(a.summary ?? '')}`;
         default:
             return `调用工具 ${shortToolName(name)}`;
     }
