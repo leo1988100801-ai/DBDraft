@@ -7,6 +7,7 @@ const { handleProjectFileTool } = require('./project-files.cjs');
 const skills = require('./skills.cjs');
 const agents = require('./external-agents.cjs');
 const market = require('./skill-market.cjs');
+const chatHistory = require('./chat-history.cjs');
 const { projectPathFor } = require('../projects.cjs');
 
 const TOOL_TIMEOUT_MS = 120000;
@@ -126,6 +127,11 @@ function handleBridgeMessage(message) {
     switch (message.type) {
         case 'session':
             dshSessions.set(run.sessionKey, message.sessionId);
+            emit(run, {
+                type: 'session',
+                sessionId: message.sessionId,
+                resumeFailed: !!message.resumeFailed,
+            });
             break;
         case 'event':
             emit(run, { type: 'event', event: message.event });
@@ -183,6 +189,9 @@ function sanitizeContent(content) {
     });
 }
 
+const resumeId = (value) =>
+    typeof value === 'string' && /^[\w.-]{1,128}$/.test(value) ? value : null;
+
 async function send(webContents, request) {
     if (activeRun) throw new Error('上一条消息还在处理中');
     const sessionKey = String(request?.sessionKey ?? '');
@@ -233,7 +242,9 @@ async function send(webContents, request) {
             emit(run, { type: 'status', status: 'running' });
             current.run({
                 runId: run.runId,
-                sessionId: dshSessions.get(sessionKey) ?? null,
+                sessionId:
+                    dshSessions.get(sessionKey) ??
+                    resumeId(request?.resumeSessionId),
                 content,
             });
         })
@@ -292,6 +303,16 @@ function registerAiIpc(ipcMain, guard) {
         return true;
     });
     handle('ai:complete-json', (_e, request) => settings.completeJson(request));
+    handle('ai:chats:list', (_e, projectId) => chatHistory.list(projectId));
+    handle('ai:chats:read', (_e, projectId, chatId) =>
+        chatHistory.read(projectId, chatId)
+    );
+    handle('ai:chats:save', (_e, projectId, chat) =>
+        chatHistory.save(projectId, chat)
+    );
+    handle('ai:chats:delete', (_e, projectId, chatId) =>
+        chatHistory.remove(projectId, chatId)
+    );
     handle('ai:skills:list', () => skills.listSkills());
     handle('ai:skills:read', (_e, source, name) =>
         skills.readSkill(String(source), String(name))

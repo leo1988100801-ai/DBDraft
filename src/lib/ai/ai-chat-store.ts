@@ -113,6 +113,12 @@ export interface ChatProposal {
 export type ChatStatus = 'idle' | 'starting' | 'running';
 
 export interface ChatState {
+    /** Assigned with the first message; names the saved history entry. */
+    chatId?: string;
+    title?: string;
+    createdAt?: number;
+    /** Harness session behind this conversation, to resume after restarts. */
+    dshSessionId?: string;
     items: ChatItem[];
     proposals: Record<string, ChatProposal>;
     status: ChatStatus;
@@ -143,6 +149,19 @@ const subscribe = (listener: () => void) => {
 
 export const getChat = (key: string): ChatState => chats.get(key) ?? EMPTY;
 
+export const hasChat = (key: string) => chats.has(key);
+
+/** Listens to every change; used to save conversations to disk. */
+export const subscribeChats = (listener: () => void) => subscribe(listener);
+
+export const listChats = () => [...chats.entries()];
+
+/** Replaces the current conversation with one restored from history. */
+export const loadChat = (key: string, chat: ChatState) => {
+    chats.set(key, { ...chat, status: 'idle', runId: undefined });
+    emit();
+};
+
 const update = (key: string, fn: (chat: ChatState) => ChatState) => {
     chats.set(key, fn(getChat(key)));
     emit();
@@ -169,7 +188,21 @@ export const appendUserMessage = (
         images,
         ...(files.length ? { files } : {}),
     });
-    update(key, (chat) => ({ ...chat, status: 'starting' }));
+    update(key, (chat) => ({
+        ...chat,
+        status: 'starting',
+        ...(chat.chatId
+            ? {}
+            : {
+                  chatId: generateId(),
+                  createdAt: Date.now(),
+                  title:
+                      text.trim().replace(/\s+/g, ' ').slice(0, 40) ||
+                      images[0]?.name ||
+                      files[0]?.name ||
+                      '未命名对话',
+              }),
+    }));
 };
 
 export const appendNotice = (
@@ -370,6 +403,17 @@ export const handleAiEvent = (event: AiEvent) => {
         case 'stopped':
             update(key, (c) => ({ ...c, status: 'idle', runId: undefined }));
             appendNotice(key, 'info', '已停止');
+            return;
+        case 'session':
+            if (chat.dshSessionId === event.sessionId) return;
+            update(key, (c) => ({ ...c, dshSessionId: event.sessionId }));
+            if (event.resumeFailed) {
+                appendNotice(
+                    key,
+                    'info',
+                    'AI 运行环境里已找不到这段对话的上下文，AI 看不到上面的内容，需要的话请把要点再说一遍'
+                );
+            }
             return;
         case 'event':
             break;

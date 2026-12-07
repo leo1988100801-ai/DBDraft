@@ -25,6 +25,14 @@ import {
     useAiSettings,
 } from '@/lib/ai/ai-settings-store';
 import { getChat, resetChat, useChat } from '@/lib/ai/ai-chat-store';
+import {
+    deleteSavedChat,
+    openSavedChat,
+    saveChatNow,
+} from '@/lib/ai/chat-history';
+import { hasNewUserContent } from '@/lib/ai/memory-consolidation';
+import { errorText } from '@/lib/ai/skill-format';
+import { useToast } from '@/components/toast/use-toast';
 import { useChartDB } from '@/hooks/use-chartdb';
 import { runConsolidation } from './memory-upkeep';
 import { QUICK_ACTIONS, setAiPanelOpen } from './ai-panel-store';
@@ -41,6 +49,7 @@ import {
     AiUserMessage,
 } from './ai-message';
 import { AiMemoryDialog } from './ai-memory-dialog';
+import { AiChatHistoryMenu } from './ai-chat-history-menu';
 
 const STATUS_TEXT = {
     starting: '正在启动 AI 运行环境…',
@@ -56,6 +65,7 @@ export const AiPanel: React.FC = () => {
     const [draft, setDraft] = useState('');
     const [memoryOpen, setMemoryOpen] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
+    const { toast } = useToast();
 
     const ai = project?.project.ai;
     const models = settings?.models ?? [];
@@ -77,20 +87,57 @@ export const AiPanel: React.FC = () => {
         });
     };
 
-    const newChat = () => {
+    /** Leaves the current conversation for a new one or a saved one. */
+    const switchChat = async (chatId?: string) => {
         if (chat.status !== 'idle') return;
         const previous = getChat(sessionKey);
-        resetChat(sessionKey);
-        aiBridge?.reset(sessionKey);
+        const from = previous.consolidatedUpTo ?? 0;
+        if (previous.chatId) {
+            await saveChatNow(sessionKey, {
+                ...previous,
+                consolidatedUpTo: previous.items.length,
+            });
+        }
+        if (chatId) {
+            try {
+                await openSavedChat(sessionKey, chatId);
+            } catch (error) {
+                toast({
+                    variant: 'destructive',
+                    title: '打不开这段对话',
+                    description: errorText(error),
+                });
+                return;
+            }
+        } else {
+            resetChat(sessionKey);
+            aiBridge?.reset(sessionKey);
+        }
+        if (!hasNewUserContent(previous, from)) return;
         void runConsolidation({
             projectId: sessionKey,
             chat: previous,
-            from: previous.consolidatedUpTo ?? 0,
+            from,
             tables,
             databaseType,
             modelId: model?.id,
             previous: true,
         });
+    };
+
+    const deleteChat = async (chatId: string) => {
+        if (chatId === chat.chatId) {
+            if (chat.status !== 'idle') return;
+            resetChat(sessionKey);
+            aiBridge?.reset(sessionKey);
+        }
+        await deleteSavedChat(sessionKey, chatId).catch((error) =>
+            toast({
+                variant: 'destructive',
+                title: '删除失败',
+                description: errorText(error),
+            })
+        );
     };
 
     const disabledReason = !ai?.enabled
@@ -103,11 +150,13 @@ export const AiPanel: React.FC = () => {
 
     const header = (
         <div className="flex h-10 shrink-0 items-center gap-1.5 border-b px-2">
-            <Sparkles className="size-4 text-primary" />
-            <span className="text-sm font-medium">AI 助手</span>
+            <Sparkles className="size-4 shrink-0 text-primary" />
+            <span className="shrink-0 whitespace-nowrap text-sm font-medium">
+                AI 助手
+            </span>
             {ai?.enabled && models.length > 0 ? (
                 <Select value={model?.id} onValueChange={chooseModel}>
-                    <SelectTrigger className="ml-1 h-7 w-40 text-xs">
+                    <SelectTrigger className="ml-1 h-7 w-32 min-w-0 text-xs">
                         <SelectValue placeholder="选择模型" />
                     </SelectTrigger>
                     <SelectContent>
@@ -119,17 +168,24 @@ export const AiPanel: React.FC = () => {
                     </SelectContent>
                 </Select>
             ) : null}
-            <div className="ml-auto flex items-center">
+            <div className="ml-auto flex shrink-0 items-center">
                 <Button
                     variant="ghost"
                     size="icon"
                     className="size-7"
                     title="新对话"
                     disabled={chat.status !== 'idle'}
-                    onClick={newChat}
+                    onClick={() => void switchChat()}
                 >
                     <MessageSquarePlus className="size-4" />
                 </Button>
+                <AiChatHistoryMenu
+                    sessionKey={sessionKey}
+                    currentChatId={chat.chatId}
+                    disabled={chat.status !== 'idle'}
+                    onOpen={(chatId) => void switchChat(chatId)}
+                    onDelete={(chatId) => void deleteChat(chatId)}
+                />
                 <Button
                     variant="ghost"
                     size="icon"

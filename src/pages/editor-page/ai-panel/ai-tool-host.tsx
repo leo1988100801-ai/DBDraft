@@ -27,6 +27,7 @@ import {
     requestSkillInstall,
 } from '@/lib/ai/skill-install';
 import { getProjectAi } from '@/lib/desktop/project/project-store';
+import { restoreLatestChat, startChatPersistence } from '@/lib/ai/chat-history';
 import { CONSOLIDATE_IDLE_MS, runConsolidation } from './memory-upkeep';
 
 /**
@@ -46,6 +47,13 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
     const chat = useChat(sessionKey);
 
     useEffect(() => aiBridge?.onEvent(handleAiEvent), []);
+
+    useEffect(() => {
+        startChatPersistence();
+        restoreLatestChat(sessionKey).catch((error) =>
+            console.warn('恢复上次的对话失败', error)
+        );
+    }, [sessionKey]);
 
     useEffect(() => {
         if (chat.status !== 'idle') return;

@@ -293,6 +293,7 @@ export const AiComposer: React.FC<AiComposerProps> = ({
                 allowProjectFiles: project?.project.ai?.allowProjectFiles,
                 projectSkills: project?.project.ai?.skills,
                 disabledSkills: project?.project.ai?.disabledSkills,
+                resumeSessionId: getChat(sessionKey).dshSessionId,
             });
         } catch (e) {
             setSentMemory(sessionKey, previousMemory);

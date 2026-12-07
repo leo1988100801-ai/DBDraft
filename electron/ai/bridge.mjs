@@ -77,7 +77,9 @@ async function init(options) {
 }
 
 async function sessionFor(sessionId) {
-    if (sessionId && sessions.has(sessionId)) return sessions.get(sessionId);
+    if (sessionId && sessions.has(sessionId)) {
+        return { session: sessions.get(sessionId), resumeFailed: false };
+    }
     let session = null;
     if (sessionId) {
         try {
@@ -86,15 +88,16 @@ async function sessionFor(sessionId) {
             session = null;
         }
     }
+    const resumeFailed = !!sessionId && !session;
     session ??= harness.session();
     sessions.set(session.id, session);
-    return session;
+    return { session, resumeFailed };
 }
 
 async function run({ runId, sessionId, content }) {
     try {
-        const session = await sessionFor(sessionId);
-        send({ type: 'session', runId, sessionId: session.id });
+        const { session, resumeFailed } = await sessionFor(sessionId);
+        send({ type: 'session', runId, sessionId: session.id, resumeFailed });
         const result = await session.run(content, {
             onNotification: (notification) => {
                 if (notification.method !== 'session.event') return;

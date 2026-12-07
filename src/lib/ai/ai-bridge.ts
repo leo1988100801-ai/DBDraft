@@ -75,7 +75,24 @@ export type AiEvent = { sessionKey: string; runId: string } & (
     | { type: 'done'; finishReason: string | null }
     | { type: 'error'; error: string }
     | { type: 'stopped' }
+    | { type: 'session'; sessionId: string; resumeFailed: boolean }
 );
+
+export interface AiChatSummary {
+    id: string;
+    title: string;
+    createdAt: number;
+    updatedAt: number;
+    /** Number of user messages. */
+    messages: number;
+}
+
+export interface AiChatsBridge {
+    list: (projectId: string) => Promise<AiChatSummary[]>;
+    read: (projectId: string, chatId: string) => Promise<unknown>;
+    save: (projectId: string, chat: unknown) => Promise<AiChatSummary>;
+    remove: (projectId: string, chatId: string) => Promise<AiChatSummary[]>;
+}
 
 export interface AiToolRequest {
     requestId: string;
@@ -244,9 +261,12 @@ export interface AiBridge {
         allowProjectFiles?: boolean;
         projectSkills?: { name: string; content: string }[];
         disabledSkills?: string[];
+        /** Harness session to resume when the main process has none. */
+        resumeSessionId?: string;
     }) => Promise<{ runId: string }>;
     stop: () => Promise<boolean>;
     reset: (sessionKey: string) => Promise<boolean>;
+    chats?: AiChatsBridge;
     skills: AiSkillsBridge;
     agents?: AiAgentsBridge;
     market?: AiMarketBridge;
