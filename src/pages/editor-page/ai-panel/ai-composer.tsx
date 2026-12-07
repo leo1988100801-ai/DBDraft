@@ -290,6 +290,8 @@ export const AiComposer: React.FC<AiComposerProps> = ({
                 databaseType,
                 content,
                 allowProjectFiles: project?.project.ai?.allowProjectFiles,
+                projectSkills: project?.project.ai?.skills,
+                disabledSkills: project?.project.ai?.disabledSkills,
             });
         } catch (e) {
             setSentMemory(sessionKey, previousMemory);

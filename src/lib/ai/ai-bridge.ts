@@ -84,6 +84,60 @@ export interface AiToolRequest {
     args: unknown;
 }
 
+export interface AiSkillInfo {
+    name: string;
+    description: string;
+    /** Null when the skill applies to every database type. */
+    databases: string[] | null;
+    source: 'builtin' | 'global';
+    files: string[];
+    error?: string;
+}
+
+export interface AiSkillList {
+    builtin: AiSkillInfo[];
+    global: AiSkillInfo[];
+}
+
+export interface AiSkillImportPreview {
+    token: string;
+    source: string;
+    content: string;
+    meta: Pick<AiSkillInfo, 'name' | 'description' | 'databases'> | null;
+    error: string | null;
+    files: { path: string; size: number }[];
+    skipped: string[];
+    conflicts: ('builtin' | 'global')[];
+}
+
+export interface AiSkillsBridge {
+    list: () => Promise<AiSkillList>;
+    read: (
+        source: 'builtin' | 'global',
+        name: string
+    ) => Promise<AiSkillInfo & { content: string }>;
+    save: (request: {
+        content: string;
+        originalName?: string;
+    }) => Promise<AiSkillList>;
+    remove: (name: string) => Promise<AiSkillList>;
+    validate: (content: string) => Promise<
+        | {
+              ok: true;
+              meta: Pick<AiSkillInfo, 'name' | 'description' | 'databases'>;
+          }
+        | { ok: false; error: string }
+    >;
+    pickImport: (
+        kind: 'folder' | 'file' | 'zip'
+    ) => Promise<AiSkillImportPreview | null>;
+    confirmImport: (request: {
+        token: string;
+        content?: string;
+    }) => Promise<AiSkillList>;
+    cancelImport: (token: string) => Promise<boolean>;
+}
+
 export interface AiBridge {
     settings: () => Promise<AiSettings>;
     saveModel: (model: AiModelDraft) => Promise<AiSettings>;
@@ -97,9 +151,12 @@ export interface AiBridge {
         databaseType: string;
         content: AiContentBlock[];
         allowProjectFiles?: boolean;
+        projectSkills?: { name: string; content: string }[];
+        disabledSkills?: string[];
     }) => Promise<{ runId: string }>;
     stop: () => Promise<boolean>;
     reset: (sessionKey: string) => Promise<boolean>;
+    skills: AiSkillsBridge;
     /** One-shot completion outside the conversation, answering in JSON. */
     completeJson: (request: {
         modelId?: string | null;

@@ -14,11 +14,6 @@ const runtimeRoots = () =>
               path.join(__dirname, '..', 'ai-runtime'),
           ].filter(Boolean);
 
-const skillsRoot = () =>
-    app.isPackaged
-        ? path.join(process.resourcesPath, 'ai-skills')
-        : path.join(__dirname, '..', 'electron', 'ai', 'skills');
-
 /** Node 24 cannot read inside app.asar, so the bridge is shipped unpacked. */
 const bridgeScript = () =>
     path
@@ -102,21 +97,9 @@ function locateRuntime({ refresh = false } = {}) {
         reason,
         node,
         appDir: appDir ?? null,
-        skillsRoot: skillsRoot(),
     };
     return cached;
 }
-
-const SKILL_DIR_BY_DATABASE = {
-    clickhouse: 'clickhouse',
-    mysql: 'mysql',
-    mariadb: 'mysql',
-    postgresql: 'postgresql',
-    cockroachdb: 'postgresql',
-    sql_server: 'sql_server',
-    oracle: 'oracle',
-    sqlite: 'sqlite',
-};
 
 const yaml = (value) => JSON.stringify(value);
 
@@ -222,25 +205,25 @@ function runtimeEnv(extra) {
  * resumes the stored session.
  */
 class AiRuntimeProcess {
-    constructor({ runtime, model, mcp, databaseType, onMessage, onExit }) {
-        this.signature = AiRuntimeProcess.signature(model, databaseType);
+    constructor({ runtime, model, mcp, skills, onMessage, onExit }) {
+        this.signature = AiRuntimeProcess.signature(model, skills);
         this.runtime = runtime;
         this.model = model;
         this.mcp = mcp;
-        this.databaseType = databaseType;
+        this.skills = skills;
         this.onMessage = onMessage;
         this.onExit = onExit;
         this.child = null;
         this.ready = null;
     }
 
-    static signature(model, databaseType) {
+    static signature(model, skills) {
         return JSON.stringify([
             model.id,
             model.baseURL,
             model.model,
             model.contextWindow,
-            databaseType,
+            skills.signature,
             model.apiKey ? model.apiKey.length : 0,
         ]);
     }
@@ -252,15 +235,10 @@ class AiRuntimeProcess {
         const workspace = path.join(base, 'workspace');
         fs.mkdirSync(home, { recursive: true });
         fs.mkdirSync(workspace, { recursive: true });
-        const dbSkills = SKILL_DIR_BY_DATABASE[this.databaseType];
-        const skillDirs = [
-            path.join(this.runtime.skillsRoot, 'common'),
-            ...(dbSkills ? [path.join(this.runtime.skillsRoot, dbSkills)] : []),
-        ].filter((d) => fs.existsSync(d));
         const patch = writeProfilePatch({
             dir: path.join(base, 'profile'),
             model: this.model,
-            skillDirs,
+            skillDirs: [this.skills.dir],
         });
 
         this.ready = new Promise((resolve, reject) => {

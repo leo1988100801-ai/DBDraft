@@ -33,6 +33,13 @@ import {
     useAiSettings,
 } from '@/lib/ai/ai-settings-store';
 import { CircleAlert, CircleCheck, Plus, Star } from 'lucide-react';
+import {
+    Tabs,
+    TabsContent,
+    TabsList,
+    TabsTrigger,
+} from '@/components/tabs/tabs';
+import { AiSkillsPanel } from './ai-skills-panel';
 
 const emptyDraft = (vendor: AiVendor = 'deepseek'): AiModelDraft => {
     const preset = vendorPreset(vendor);
@@ -175,218 +182,241 @@ export const AiSettingsDialog: React.FC = () => {
                     </div>
                 ) : null}
 
-                <div className="grid grid-cols-[200px_1fr] gap-4">
-                    <div className="flex flex-col gap-1">
-                        {models.map((model) => (
-                            <button
-                                key={model.id}
-                                type="button"
-                                onClick={() => select(model)}
-                                className={cn(
-                                    'flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent',
-                                    model.id === selectedId && 'bg-accent'
-                                )}
-                            >
-                                <span className="truncate">{model.name}</span>
-                                {settings?.defaultModelId === model.id ? (
-                                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                                        默认
-                                    </span>
+                <Tabs defaultValue="models" className="flex flex-col gap-2">
+                    <TabsList className="self-start">
+                        <TabsTrigger value="models">模型</TabsTrigger>
+                        <TabsTrigger value="skills">Skill 与规范</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="skills">
+                        <AiSkillsPanel />
+                    </TabsContent>
+                    <TabsContent value="models">
+                        <div className="grid grid-cols-[200px_1fr] gap-4">
+                            <div className="flex flex-col gap-1">
+                                {models.map((model) => (
+                                    <button
+                                        key={model.id}
+                                        type="button"
+                                        onClick={() => select(model)}
+                                        className={cn(
+                                            'flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent',
+                                            model.id === selectedId &&
+                                                'bg-accent'
+                                        )}
+                                    >
+                                        <span className="truncate">
+                                            {model.name}
+                                        </span>
+                                        {settings?.defaultModelId ===
+                                        model.id ? (
+                                            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                                                默认
+                                            </span>
+                                        ) : null}
+                                    </button>
+                                ))}
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    className="justify-start gap-1.5 px-2 text-sm"
+                                    onClick={() => select(null)}
+                                >
+                                    <Plus className="size-4" />
+                                    添加模型
+                                </Button>
+                            </div>
+
+                            <div className="flex flex-col gap-3">
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="flex flex-col gap-1.5">
+                                        <Label>厂商</Label>
+                                        <Select
+                                            value={draft.vendor}
+                                            onValueChange={(v) =>
+                                                changeVendor(v as AiVendor)
+                                            }
+                                        >
+                                            <SelectTrigger>
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {AI_VENDOR_PRESETS.map((p) => (
+                                                    <SelectItem
+                                                        key={p.vendor}
+                                                        value={p.vendor}
+                                                    >
+                                                        {p.label}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        <Label htmlFor="ai-model-name">
+                                            显示名称
+                                        </Label>
+                                        <Input
+                                            id="ai-model-name"
+                                            placeholder={`${preset.label} · ${draft.model || '模型名'}`}
+                                            value={draft.name}
+                                            onChange={(e) =>
+                                                patch({ name: e.target.value })
+                                            }
+                                        />
+                                    </div>
+                                </div>
+                                <div className="flex flex-col gap-1.5">
+                                    <Label htmlFor="ai-base-url">
+                                        接口地址
+                                    </Label>
+                                    <Input
+                                        id="ai-base-url"
+                                        placeholder="https://your-gateway/v1"
+                                        value={draft.baseURL}
+                                        onChange={(e) =>
+                                            patch({ baseURL: e.target.value })
+                                        }
+                                    />
+                                </div>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="flex flex-col gap-1.5">
+                                        <Label htmlFor="ai-model">模型名</Label>
+                                        <Input
+                                            id="ai-model"
+                                            list="ai-model-suggestions"
+                                            value={draft.model}
+                                            onChange={(e) =>
+                                                patch({ model: e.target.value })
+                                            }
+                                        />
+                                        <datalist id="ai-model-suggestions">
+                                            {preset.models.map((m) => (
+                                                <option key={m} value={m} />
+                                            ))}
+                                        </datalist>
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        <Label htmlFor="ai-context">
+                                            上下文长度（token）
+                                        </Label>
+                                        <Input
+                                            id="ai-context"
+                                            type="number"
+                                            min={4096}
+                                            value={
+                                                draft.contextWindow ?? 128000
+                                            }
+                                            onChange={(e) =>
+                                                patch({
+                                                    contextWindow: Number(
+                                                        e.target.value
+                                                    ),
+                                                })
+                                            }
+                                        />
+                                    </div>
+                                </div>
+                                <div className="flex flex-col gap-1.5">
+                                    <Label htmlFor="ai-key">API Key</Label>
+                                    <Input
+                                        id="ai-key"
+                                        type="password"
+                                        autoComplete="off"
+                                        placeholder={
+                                            selected?.hasKey
+                                                ? '已保存，留空表示不修改'
+                                                : preset.keyHint
+                                        }
+                                        value={draft.apiKey ?? ''}
+                                        onChange={(e) =>
+                                            patch({ apiKey: e.target.value })
+                                        }
+                                    />
+                                </div>
+                                <label className="flex items-center gap-2 text-sm">
+                                    <Checkbox
+                                        checked={!!draft.supportsImages}
+                                        onCheckedChange={(v) =>
+                                            patch({
+                                                supportsImages: v === true,
+                                            })
+                                        }
+                                    />
+                                    支持图片输入（不确定时先测试；不支持的模型会拒绝带图片的消息）
+                                </label>
+
+                                {test ? (
+                                    <div
+                                        className={cn(
+                                            'flex items-start gap-2 rounded-md px-3 py-2 text-sm',
+                                            test.ok
+                                                ? 'bg-green-500/10 text-green-700 dark:text-green-400'
+                                                : 'bg-destructive/10 text-destructive'
+                                        )}
+                                    >
+                                        {test.ok ? (
+                                            <CircleCheck className="mt-0.5 size-4 shrink-0" />
+                                        ) : (
+                                            <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                                        )}
+                                        <span className="break-all">
+                                            {test.ok
+                                                ? `连接正常 · ${test.ms} ms`
+                                                : test.error}
+                                        </span>
+                                    </div>
                                 ) : null}
-                            </button>
-                        ))}
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            className="justify-start gap-1.5 px-2 text-sm"
-                            onClick={() => select(null)}
-                        >
-                            <Plus className="size-4" />
-                            添加模型
-                        </Button>
-                    </div>
+                                {error ? (
+                                    <div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                                        {error}
+                                    </div>
+                                ) : null}
 
-                    <div className="flex flex-col gap-3">
-                        <div className="grid grid-cols-2 gap-3">
-                            <div className="flex flex-col gap-1.5">
-                                <Label>厂商</Label>
-                                <Select
-                                    value={draft.vendor}
-                                    onValueChange={(v) =>
-                                        changeVendor(v as AiVendor)
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {AI_VENDOR_PRESETS.map((p) => (
-                                            <SelectItem
-                                                key={p.vendor}
-                                                value={p.vendor}
-                                            >
-                                                {p.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="flex flex-col gap-1.5">
-                                <Label htmlFor="ai-model-name">显示名称</Label>
-                                <Input
-                                    id="ai-model-name"
-                                    placeholder={`${preset.label} · ${draft.model || '模型名'}`}
-                                    value={draft.name}
-                                    onChange={(e) =>
-                                        patch({ name: e.target.value })
-                                    }
-                                />
-                            </div>
-                        </div>
-                        <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="ai-base-url">接口地址</Label>
-                            <Input
-                                id="ai-base-url"
-                                placeholder="https://your-gateway/v1"
-                                value={draft.baseURL}
-                                onChange={(e) =>
-                                    patch({ baseURL: e.target.value })
-                                }
-                            />
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                            <div className="flex flex-col gap-1.5">
-                                <Label htmlFor="ai-model">模型名</Label>
-                                <Input
-                                    id="ai-model"
-                                    list="ai-model-suggestions"
-                                    value={draft.model}
-                                    onChange={(e) =>
-                                        patch({ model: e.target.value })
-                                    }
-                                />
-                                <datalist id="ai-model-suggestions">
-                                    {preset.models.map((m) => (
-                                        <option key={m} value={m} />
-                                    ))}
-                                </datalist>
-                            </div>
-                            <div className="flex flex-col gap-1.5">
-                                <Label htmlFor="ai-context">
-                                    上下文长度（token）
-                                </Label>
-                                <Input
-                                    id="ai-context"
-                                    type="number"
-                                    min={4096}
-                                    value={draft.contextWindow ?? 128000}
-                                    onChange={(e) =>
-                                        patch({
-                                            contextWindow: Number(
-                                                e.target.value
-                                            ),
-                                        })
-                                    }
-                                />
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        disabled={busy}
+                                        onClick={testConnection}
+                                    >
+                                        测试连接
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        disabled={busy || !canSave}
+                                        onClick={save}
+                                    >
+                                        {selected ? '保存' : '添加'}
+                                    </Button>
+                                    {selected &&
+                                    settings?.defaultModelId !== selected.id ? (
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            disabled={busy}
+                                            onClick={makeDefault}
+                                            className="gap-1"
+                                        >
+                                            <Star className="size-4" />
+                                            设为默认
+                                        </Button>
+                                    ) : null}
+                                    {selected ? (
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            disabled={busy}
+                                            onClick={remove}
+                                            className="ml-auto text-destructive"
+                                        >
+                                            删除
+                                        </Button>
+                                    ) : null}
+                                </div>
                             </div>
                         </div>
-                        <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="ai-key">API Key</Label>
-                            <Input
-                                id="ai-key"
-                                type="password"
-                                autoComplete="off"
-                                placeholder={
-                                    selected?.hasKey
-                                        ? '已保存，留空表示不修改'
-                                        : preset.keyHint
-                                }
-                                value={draft.apiKey ?? ''}
-                                onChange={(e) =>
-                                    patch({ apiKey: e.target.value })
-                                }
-                            />
-                        </div>
-                        <label className="flex items-center gap-2 text-sm">
-                            <Checkbox
-                                checked={!!draft.supportsImages}
-                                onCheckedChange={(v) =>
-                                    patch({ supportsImages: v === true })
-                                }
-                            />
-                            支持图片输入（不确定时先测试；不支持的模型会拒绝带图片的消息）
-                        </label>
-
-                        {test ? (
-                            <div
-                                className={cn(
-                                    'flex items-start gap-2 rounded-md px-3 py-2 text-sm',
-                                    test.ok
-                                        ? 'bg-green-500/10 text-green-700 dark:text-green-400'
-                                        : 'bg-destructive/10 text-destructive'
-                                )}
-                            >
-                                {test.ok ? (
-                                    <CircleCheck className="mt-0.5 size-4 shrink-0" />
-                                ) : (
-                                    <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                                )}
-                                <span className="break-all">
-                                    {test.ok
-                                        ? `连接正常 · ${test.ms} ms`
-                                        : test.error}
-                                </span>
-                            </div>
-                        ) : null}
-                        {error ? (
-                            <div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                                {error}
-                            </div>
-                        ) : null}
-
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                disabled={busy}
-                                onClick={testConnection}
-                            >
-                                测试连接
-                            </Button>
-                            <Button
-                                type="button"
-                                disabled={busy || !canSave}
-                                onClick={save}
-                            >
-                                {selected ? '保存' : '添加'}
-                            </Button>
-                            {selected &&
-                            settings?.defaultModelId !== selected.id ? (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    disabled={busy}
-                                    onClick={makeDefault}
-                                    className="gap-1"
-                                >
-                                    <Star className="size-4" />
-                                    设为默认
-                                </Button>
-                            ) : null}
-                            {selected ? (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    disabled={busy}
-                                    onClick={remove}
-                                    className="ml-auto text-destructive"
-                                >
-                                    删除
-                                </Button>
-                            ) : null}
-                        </div>
-                    </div>
-                </div>
+                    </TabsContent>
+                </Tabs>
             </DialogContent>
         </Dialog>
     );

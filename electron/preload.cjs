@@ -62,6 +62,21 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         reset: (sessionKey) => ipcRenderer.invoke('ai:reset', sessionKey),
         completeJson: (request) =>
             ipcRenderer.invoke('ai:complete-json', request),
+        skills: {
+            list: () => ipcRenderer.invoke('ai:skills:list'),
+            read: (source, name) =>
+                ipcRenderer.invoke('ai:skills:read', source, name),
+            save: (request) => ipcRenderer.invoke('ai:skills:save', request),
+            remove: (name) => ipcRenderer.invoke('ai:skills:delete', name),
+            validate: (content) =>
+                ipcRenderer.invoke('ai:skills:validate', content),
+            pickImport: (kind) =>
+                ipcRenderer.invoke('ai:skills:pick-import', kind),
+            confirmImport: (request) =>
+                ipcRenderer.invoke('ai:skills:confirm-import', request),
+            cancelImport: (token) =>
+                ipcRenderer.invoke('ai:skills:cancel-import', token),
+        },
         respondTool: (requestId, result) =>
             ipcRenderer.invoke('ai:tool-response', requestId, result),
         onEvent: (listener) => {

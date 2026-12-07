@@ -1,9 +1,10 @@
-const { app } = require('electron');
+const { app, BrowserWindow } = require('electron');
 const { randomUUID } = require('node:crypto');
 const settings = require('./ai-settings.cjs');
 const { createMcpHost } = require('./mcp-host.cjs');
 const { locateRuntime, AiRuntimeProcess } = require('./ai-runtime.cjs');
 const { handleProjectFileTool } = require('./project-files.cjs');
+const skills = require('./skills.cjs');
 const { projectPathFor } = require('../projects.cjs');
 
 const TOOL_TIMEOUT_MS = 120000;
@@ -98,7 +99,7 @@ function handleBridgeMessage(message) {
 
 function handleBridgeExit(exited) {
     if (proc === exited) proc = null;
-    if (activeRun) {
+    if (activeRun?.proc === exited) {
         finishRun({ type: 'error', error: 'AI 运行环境意外退出，请重试' });
     }
 }
@@ -148,8 +149,13 @@ async function send(webContents, request) {
     if (!runtime.available) throw new Error(runtime.reason);
     const mcp = await mcpHost.start();
     const databaseType = String(request?.databaseType ?? 'generic');
+    const effectiveSkills = skills.prepareEffectiveSkills({
+        databaseType,
+        projectSkills: request?.projectSkills,
+        disabled: request?.disabledSkills,
+    });
 
-    const signature = AiRuntimeProcess.signature(model, databaseType);
+    const signature = AiRuntimeProcess.signature(model, effectiveSkills);
     if (proc && proc.signature !== signature) {
         proc.stop();
         proc = null;
@@ -158,19 +164,20 @@ async function send(webContents, request) {
         runtime,
         model,
         mcp,
-        databaseType,
+        skills: effectiveSkills,
         onMessage: handleBridgeMessage,
         onExit: handleBridgeExit,
     });
 
+    const current = proc;
     const run = {
         runId: randomUUID(),
         sessionKey,
         webContents,
         allowProjectFiles: request?.allowProjectFiles === true,
+        proc: current,
     };
     activeRun = run;
-    const current = proc;
     emit(run, { type: 'status', status: 'starting' });
     current
         .start()
@@ -237,6 +244,28 @@ function registerAiIpc(ipcMain, guard) {
         return true;
     });
     handle('ai:complete-json', (_e, request) => settings.completeJson(request));
+    handle('ai:skills:list', () => skills.listSkills());
+    handle('ai:skills:read', (_e, source, name) =>
+        skills.readSkill(String(source), String(name))
+    );
+    handle('ai:skills:save', (_e, request) => skills.saveGlobal(request));
+    handle('ai:skills:delete', (_e, name) => skills.deleteGlobal(String(name)));
+    handle('ai:skills:validate', (_e, content) => {
+        try {
+            return { ok: true, meta: skills.validateSkill(String(content)) };
+        } catch (error) {
+            return { ok: false, error: String(error?.message ?? error) };
+        }
+    });
+    handle('ai:skills:pick-import', (event, kind) =>
+        skills.pickImport(BrowserWindow.fromWebContents(event.sender), kind)
+    );
+    handle('ai:skills:confirm-import', (_e, request) =>
+        skills.confirmImport(request)
+    );
+    handle('ai:skills:cancel-import', (_e, token) =>
+        skills.cancelImport(String(token))
+    );
     handle('ai:tool-response', (_e, requestId, result) => {
         const pending = pendingTools.get(requestId);
         if (!pending) return false;

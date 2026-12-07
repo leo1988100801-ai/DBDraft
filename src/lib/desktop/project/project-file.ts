@@ -47,6 +47,12 @@ export interface ProjectAiArchive {
     createdAt: string;
 }
 
+/** A complete SKILL.md, including its frontmatter. */
+export interface ProjectAiSkill {
+    name: string;
+    content: string;
+}
+
 /** Travels with the project; keys and local model ids never do. */
 export interface ProjectAiSettings {
     enabled: boolean;
@@ -59,6 +65,10 @@ export interface ProjectAiSettings {
     archives?: ProjectAiArchive[];
     /** Consolidating finished conversations is on unless this is false. */
     autoMemory?: boolean;
+    /** Project skills, embedded so they travel with the file. */
+    skills?: ProjectAiSkill[];
+    /** Skill names switched off for this project, from any source. */
+    disabledSkills?: string[];
     /** Lets the assistant read text files next to the project file. */
     allowProjectFiles?: boolean;
 }
@@ -69,6 +79,8 @@ export const MAX_AI_MEMORIES = 100;
 export const MAX_AI_ARCHIVES = 60;
 export const MAX_AI_ARCHIVE_SUMMARY = 1500;
 export const MAX_AI_ARCHIVE_ITEMS = 12;
+export const MAX_PROJECT_SKILLS = 20;
+export const MAX_SKILL_CONTENT = 100 * 1024;
 
 const records = (value: unknown, key: string) =>
     Array.isArray(value)
@@ -107,6 +119,15 @@ const parseMemories = (value: unknown): ProjectAiMemory[] =>
                 : {}),
         }));
 
+const parseSkills = (value: unknown): ProjectAiSkill[] =>
+    records(value, 'content')
+        .filter((s) => typeof s.name === 'string' && s.name)
+        .slice(0, MAX_PROJECT_SKILLS)
+        .map((s) => ({
+            name: String(s.name).slice(0, 64),
+            content: String(s.content).slice(0, MAX_SKILL_CONTENT),
+        }));
+
 const parseArchives = (value: unknown): ProjectAiArchive[] =>
     records(value, 'summary')
         .slice(-MAX_AI_ARCHIVES)
@@ -141,6 +162,8 @@ const parseAiSettings = (value: unknown): ProjectAiSettings | undefined => {
     const preferred = v.preferredModel as Record<string, unknown> | undefined;
     const memories = parseMemories(v.memories);
     const archives = parseArchives(v.archives);
+    const skills = parseSkills(v.skills);
+    const disabledSkills = stringList(v.disabledSkills, 200, 64);
     return {
         enabled: v.enabled === true,
         ...(typeof v.rules === 'string' && v.rules.trim()
@@ -149,6 +172,8 @@ const parseAiSettings = (value: unknown): ProjectAiSettings | undefined => {
         ...(memories.length ? { memories } : {}),
         ...(archives.length ? { archives } : {}),
         ...(v.autoMemory === false ? { autoMemory: false } : {}),
+        ...(skills.length ? { skills } : {}),
+        ...(disabledSkills.length ? { disabledSkills } : {}),
         ...(v.allowProjectFiles === true ? { allowProjectFiles: true } : {}),
         ...(preferred &&
         typeof preferred.vendor === 'string' &&
