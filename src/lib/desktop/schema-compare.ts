@@ -1080,15 +1080,29 @@ const columnChangeRisks = (
         if (fromFamily && toFamily && fromFamily !== toFamily) {
             narrowing = `类型从 ${db.type.name} 改为 ${design.type.name}，不能转换的值会导致执行失败或被改写`;
         } else if (INT_RANK[from] && INT_RANK[to]) {
+            // Even widening (int -> bigint) rewrites the table on every dialect.
             if (INT_RANK[to] < INT_RANK[from]) {
                 narrowing = `整数范围变小（${db.type.name} → ${design.type.name}），超出范围的值会执行失败或被截断`;
-            } else widening = true;
+            }
         } else if (TEXT_RANK[from] && (TEXT_RANK[to] ?? 0) < TEXT_RANK[from]) {
             narrowing = `文本容量变小（${db.type.name} → ${design.type.name}${toLength ? `(${toLength})` : ''}），超长内容会被截断或执行失败`;
         } else if (fromFamily === 'string' && fromLength && toLength) {
             if (toLength < fromLength) {
                 narrowing = `长度从 ${fromLength} 缩短到 ${toLength}，超长数据会被截断或执行失败`;
-            } else widening = from === to;
+            } else if (from === to) {
+                // MySQL stays in place only while the length prefix keeps its
+                // size (255 bytes, utf8mb4 assumed); PostgreSQL never rewrites.
+                widening =
+                    dialect !== 'mysql' ||
+                    fromLength * 4 > 255 === toLength * 4 > 255;
+            }
+        } else if (
+            dialect === 'pg' &&
+            fromFamily === 'string' &&
+            !TEXT_RANK[from] &&
+            to === 'text'
+        ) {
+            widening = true;
         } else if (
             fromFamily === 'number' &&
             (design.precision ?? Infinity) < (db.precision ?? 0)

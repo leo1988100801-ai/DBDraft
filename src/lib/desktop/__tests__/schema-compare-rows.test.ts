@@ -206,7 +206,7 @@ describe('per-table sync', () => {
             ],
             [
                 id,
-                field('b', 'name', 'varchar', { characterMaximumLength: '64' }),
+                field('b', 'name', 'varchar', { characterMaximumLength: '60' }),
             ]
         );
         expect(widen).toEqual([]);
@@ -233,6 +233,53 @@ describe('per-table sync', () => {
             [id, field('b', 'qty', 'int')]
         );
         expect(intShrink[0]).toMatch(/^high:整数范围变小/);
+
+        const intWiden = risky(
+            DatabaseType.POSTGRESQL,
+            [id, field('b', 'qty', 'int')],
+            [id, field('b', 'qty', 'bigint')]
+        );
+        expect(intWiden).toEqual([
+            'medium:PostgreSQL 修改类型会重写整张表，期间加排他锁，读写都会被阻塞',
+        ]);
+
+        const pgWiden = risky(
+            DatabaseType.POSTGRESQL,
+            [
+                id,
+                field('b', 'name', 'varchar', {
+                    characterMaximumLength: '200',
+                }),
+                field('c', 'memo', 'varchar', {
+                    characterMaximumLength: '200',
+                }),
+            ],
+            [
+                id,
+                field('b', 'name', 'varchar', {
+                    characterMaximumLength: '500',
+                }),
+                field('c', 'memo', 'text'),
+            ]
+        );
+        expect(pgWiden).toEqual([]);
+
+        const mysqlPrefix = risky(
+            DatabaseType.MYSQL,
+            [
+                id,
+                field('b', 'name', 'varchar', { characterMaximumLength: '32' }),
+            ],
+            [
+                id,
+                field('b', 'name', 'varchar', {
+                    characterMaximumLength: '128',
+                }),
+            ]
+        );
+        expect(mysqlPrefix).toEqual([
+            'medium:MySQL 修改字段类型通常要复制整张表，大表执行期间会阻塞写入',
+        ]);
     });
 
     it('lines up fields of both sides', () => {
