@@ -6,6 +6,7 @@ const { locateRuntime, AiRuntimeProcess } = require('./ai-runtime.cjs');
 const { handleProjectFileTool } = require('./project-files.cjs');
 const skills = require('./skills.cjs');
 const agents = require('./external-agents.cjs');
+const market = require('./skill-market.cjs');
 const { projectPathFor } = require('../projects.cjs');
 
 const TOOL_TIMEOUT_MS = 120000;
@@ -45,6 +46,32 @@ const finishRun = (payload) => {
     if (run) emit(run, payload);
 };
 
+function describeMarket({ sources, skills: found }) {
+    const failed = sources.filter((s) => s.error);
+    const lines = found.slice(0, 50).map((s) =>
+        JSON.stringify({
+            name: s.name,
+            title: s.title,
+            description: s.description,
+            databases: s.databases ?? '全部',
+            version: s.version,
+            source: s.source,
+            sourceTitle: s.sourceTitle,
+            installed: s.installedVersion
+                ? `本机已安装 v${s.installedVersion}`
+                : s.globalConflict
+                  ? '本机已有同名 Skill'
+                  : undefined,
+        })
+    );
+    return {
+        text: [
+            found.length ? lines.join('\n') : '没有找到匹配的 Skill',
+            ...failed.map((s) => `来源「${s.title}」读取失败：${s.error}`),
+        ].join('\n'),
+    };
+}
+
 const mcpHost = createMcpHost({
     callTool: (name, args) =>
         new Promise((resolve) => {
@@ -61,13 +88,25 @@ const mcpHost = createMcpHost({
                 resolve(fileResult);
                 return;
             }
+            if (name === 'search_skill_market') {
+                market
+                    .search({ query: args?.query })
+                    .then((result) => resolve(describeMarket(result)))
+                    .catch((error) =>
+                        resolve({
+                            text: `搜索失败：${error?.message ?? error}`,
+                            isError: true,
+                        })
+                    );
+                return;
+            }
             const requestId = randomUUID();
             const timer = setTimeout(
                 () => {
                     pendingTools.delete(requestId);
                     resolve({ text: '编辑器没有响应', isError: true });
                 },
-                name === 'delegate_to_agent'
+                name === 'delegate_to_agent' || name === 'install_skill'
                     ? DELEGATE_TIMEOUT_MS
                     : TOOL_TIMEOUT_MS
             );
@@ -258,7 +297,28 @@ function registerAiIpc(ipcMain, guard) {
         skills.readSkill(String(source), String(name))
     );
     handle('ai:skills:save', (_e, request) => skills.saveGlobal(request));
-    handle('ai:skills:delete', (_e, name) => skills.deleteGlobal(String(name)));
+    handle('ai:skills:delete', (_e, name) => {
+        market.forget(String(name));
+        return skills.deleteGlobal(String(name));
+    });
+    handle('ai:market:sources', () => market.sources());
+    handle('ai:market:add-source', (_e, url) => market.addSource(url));
+    handle('ai:market:remove-source', (_e, url) =>
+        market.removeSource(String(url))
+    );
+    handle('ai:market:search', (_e, request) => market.search(request));
+    handle('ai:market:read', (_e, source, name) =>
+        market.readContent(String(source), String(name))
+    );
+    handle('ai:market:prepare-install', (_e, source, name) =>
+        market.prepareInstall(String(source), String(name))
+    );
+    handle('ai:market:confirm-install', (_e, request) =>
+        market.confirmInstall(request)
+    );
+    handle('ai:market:cancel-install', (_e, token) =>
+        market.cancelInstall(String(token))
+    );
     handle('ai:skills:validate', (_e, content) => {
         try {
             return { ok: true, meta: skills.validateSkill(String(content)) };

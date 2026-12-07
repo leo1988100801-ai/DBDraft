@@ -41,7 +41,25 @@ export type ChatItem =
           changes: MemoryChange[];
           undone: number[];
       }
-    | DelegationItem;
+    | DelegationItem
+    | SkillInstallItem;
+
+export interface SkillInstallItem {
+    kind: 'skill-install';
+    id: string;
+    source: string;
+    sourceTitle: string;
+    official: boolean;
+    name: string;
+    title: string;
+    description: string;
+    databases: string[] | null;
+    version: string;
+    status: 'confirm' | 'installing' | 'installed' | 'rejected' | 'failed';
+    content?: string;
+    scope?: 'global' | 'project';
+    error?: string;
+}
 
 export type DelegationStatus =
     | 'confirm'
@@ -247,6 +265,29 @@ export const updateDelegation = (
                       ...item,
                       ...(typeof patch === 'function' ? patch(item) : patch),
                   }
+                : item
+        ),
+    }));
+
+export const appendSkillInstall = (
+    key: string,
+    item: Omit<SkillInstallItem, 'kind' | 'id' | 'status'>
+): string => {
+    const id = generateId();
+    push(key, { kind: 'skill-install', id, status: 'confirm', ...item });
+    return id;
+};
+
+export const updateSkillInstall = (
+    key: string,
+    itemId: string,
+    patch: Partial<SkillInstallItem>
+) =>
+    update(key, (chat) => ({
+        ...chat,
+        items: chat.items.map((item) =>
+            item.kind === 'skill-install' && item.id === itemId
+                ? { ...item, ...patch }
                 : item
         ),
     }));

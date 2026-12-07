@@ -10,8 +10,10 @@ import {
     FolderOpen,
     Pencil,
     Plus,
+    Store,
     Trash2,
 } from 'lucide-react';
+import { AiSkillMarket } from './ai-skill-market';
 import { Button } from '@/components/button/button';
 import { Checkbox } from '@/components/checkbox/checkbox';
 import { Input } from '@/components/input/input';
@@ -27,15 +29,13 @@ import { aiBridge } from '@/lib/ai/ai-settings-store';
 import {
     composeSkillContent,
     databasesLabel,
+    errorText,
     parseSkillContent,
     SKILL_DATABASES,
     SKILL_NAME_RE,
     type SkillDraft,
 } from '@/lib/ai/skill-format';
-import {
-    MAX_PROJECT_SKILLS,
-    MAX_SKILL_CONTENT,
-} from '@/lib/desktop/project/project-file';
+import { saveProjectSkill } from '@/lib/ai/project-skills';
 import {
     updateProjectAi,
     useProject,
@@ -68,7 +68,8 @@ type View =
           draft: SkillDraft;
           readOnly?: boolean;
       }
-    | { mode: 'import'; preview: AiSkillImportPreview; content: string };
+    | { mode: 'import'; preview: AiSkillImportPreview; content: string }
+    | { mode: 'market' };
 
 const emptyDraft = (): SkillDraft => ({
     name: '',
@@ -76,8 +77,6 @@ const emptyDraft = (): SkillDraft => ({
     databases: [],
     body: '# 规范标题\n\n- 写下团队的约定，助手设计表时会遵守。\n',
 });
-
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Built-in skills take their databases from their folder, not frontmatter. */
 const draftOf = (skill: { content: string; databases: string[] | null }) => {
@@ -89,6 +88,7 @@ const draftOf = (skill: { content: string; databases: string[] | null }) => {
 
 export const AiSkillsPanel: React.FC = () => {
     const skillsBridge: AiSkillsBridge | undefined = aiBridge?.skills;
+    const marketBridge = aiBridge?.market;
     const project = useProject();
     const ai = project?.project.ai;
     const projectSkills = useMemo(() => ai?.skills ?? [], [ai?.skills]);
@@ -159,26 +159,6 @@ export const AiSkillsPanel: React.FC = () => {
         updateProjectAi({
             disabledSkills: next.size ? [...next] : undefined,
         });
-    };
-
-    const saveProjectSkill = (
-        content: string,
-        name: string,
-        originalName?: string
-    ) => {
-        const others = projectSkills.filter(
-            (s) => s.name !== (originalName ?? name)
-        );
-        if (originalName !== name && others.some((s) => s.name === name)) {
-            throw new Error(`本项目已有同名 Skill：${name}`);
-        }
-        if (others.length >= MAX_PROJECT_SKILLS) {
-            throw new Error(`一个项目最多 ${MAX_PROJECT_SKILLS} 个 Skill`);
-        }
-        if (content.length > MAX_SKILL_CONTENT) {
-            throw new Error('Skill 内容太长（最多 100 KB）');
-        }
-        updateProjectAi({ skills: [...others, { name, content }] });
     };
 
     const open = (row: Row) =>
@@ -321,6 +301,35 @@ export const AiSkillsPanel: React.FC = () => {
         );
     }
 
+    if (view.mode === 'market' && marketBridge) {
+        return (
+            <AiSkillMarket
+                market={marketBridge}
+                projectSkillNames={projectSkills.map((s) => s.name)}
+                notice={notice}
+                onBack={() => {
+                    setMessage(undefined);
+                    setError(undefined);
+                    void refresh();
+                    setView({ mode: 'list' });
+                }}
+                onInstall={(source, name) =>
+                    run(async () => {
+                        const preview = await marketBridge.prepareInstall(
+                            source,
+                            name
+                        );
+                        setView({
+                            mode: 'import',
+                            preview,
+                            content: preview.content,
+                        });
+                    })
+                }
+            />
+        );
+    }
+
     if (view.mode === 'import') {
         return (
             <SkillImport
@@ -329,27 +338,41 @@ export const AiSkillsPanel: React.FC = () => {
                 notice={notice}
                 onChange={(content) => setView({ ...view, content })}
                 onCancel={() => {
-                    skillsBridge.cancelImport(view.preview.token);
-                    setView({ mode: 'list' });
+                    if (view.preview.market && marketBridge) {
+                        void marketBridge.cancelInstall(view.preview.token);
+                        setView({ mode: 'market' });
+                    } else {
+                        void skillsBridge.cancelImport(view.preview.token);
+                        setView({ mode: 'list' });
+                    }
                 }}
                 onConfirm={(scope) =>
                     run(async () => {
                         const check = await skillsBridge.validate(view.content);
                         if (!check.ok) throw new Error(check.error);
+                        const fromMarket =
+                            !!view.preview.market && !!marketBridge;
                         if (scope === 'project') {
                             saveProjectSkill(view.content, check.meta.name);
-                            await skillsBridge.cancelImport(view.preview.token);
+                            await (fromMarket
+                                ? marketBridge.cancelInstall(view.preview.token)
+                                : skillsBridge.cancelImport(
+                                      view.preview.token
+                                  ));
                         } else {
+                            const request = {
+                                token: view.preview.token,
+                                content: view.content,
+                            };
                             setList(
-                                await skillsBridge.confirmImport({
-                                    token: view.preview.token,
-                                    content: view.content,
-                                })
+                                await (fromMarket
+                                    ? marketBridge.confirmInstall(request)
+                                    : skillsBridge.confirmImport(request))
                             );
                         }
-                        setView({ mode: 'list' });
+                        setView({ mode: fromMarket ? 'market' : 'list' });
                         setMessage(
-                            `已导入 ${check.meta.name}，下一条消息起生效`
+                            `已${fromMarket ? '安装' : '导入'} ${check.meta.name}，下一条消息起生效`
                         );
                     })
                 }
@@ -407,6 +430,20 @@ export const AiSkillsPanel: React.FC = () => {
                     <FileArchive className="size-4" />
                     导入压缩包
                 </Button>
+                {marketBridge ? (
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="gap-1"
+                        onClick={() => {
+                            setMessage(undefined);
+                            setView({ mode: 'market' });
+                        }}
+                    >
+                        <Store className="size-4" />
+                        Skill 市场
+                    </Button>
+                ) : null}
             </div>
             {notice}
             <div className="flex max-h-[26rem] flex-col gap-1 overflow-y-auto">
@@ -676,8 +713,15 @@ const SkillImport: React.FC<{
     return (
         <div className="flex flex-col gap-3">
             <div className="text-sm">
-                <span className="text-muted-foreground">导入预览：</span>
+                <span className="text-muted-foreground">
+                    {preview.market ? '安装预览：' : '导入预览：'}
+                </span>
                 {preview.source}
+                {preview.market ? (
+                    <span className="ml-2 text-xs text-muted-foreground">
+                        v{preview.market.version}
+                    </span>
+                ) : null}
                 {meta ? (
                     <>
                         <span className="ml-2 font-mono">{meta.name}</span>
@@ -687,6 +731,11 @@ const SkillImport: React.FC<{
                     </>
                 ) : null}
             </div>
+            {preview.market && !preview.market.official ? (
+                <div className="rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-700">
+                    来自第三方来源，内容未经 DBDraft 审核，请看完全文再安装。
+                </div>
+            ) : null}
             {preview.error ? (
                 <div className="rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-700">
                     {preview.error}。可以在下面直接修改后再导入。
@@ -731,7 +780,7 @@ const SkillImport: React.FC<{
             {notice}
             <div className="flex items-center gap-2">
                 <Button size="sm" onClick={() => onConfirm(scope)}>
-                    确认导入
+                    {preview.market ? '确认安装' : '确认导入'}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={onCancel}>
                     取消

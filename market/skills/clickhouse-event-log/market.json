@@ -1,0 +1,6 @@
+{
+    "title": "ClickHouse 日志与埋点表",
+    "version": "1.0.0",
+    "author": "DBDraft",
+    "tags": ["ClickHouse", "埋点", "日志", "TTL"]
+}

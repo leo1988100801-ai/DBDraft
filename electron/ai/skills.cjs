@@ -399,6 +399,11 @@ async function pickImport(window, kind) {
             skipped: [],
         };
     }
+    return previewPackage(pkg, path.basename(picked));
+}
+
+/** Holds a package until the user confirms it and describes it for preview. */
+function previewPackage(pkg, source, extra = {}) {
     let meta = null;
     let error = null;
     try {
@@ -409,8 +414,9 @@ async function pickImport(window, kind) {
     const token = randomUUID();
     pendingImports.set(token, pkg);
     return {
+        ...extra,
         token,
-        source: path.basename(picked),
+        source,
         content: pkg.content,
         meta,
         error,
@@ -515,6 +521,7 @@ module.exports = {
     saveGlobal,
     deleteGlobal,
     pickImport,
+    previewPackage,
     confirmImport,
     cancelImport,
     prepareEffectiveSkills,
@@ -522,4 +529,8 @@ module.exports = {
     parseSkill,
     readZip,
     packageFromEntries,
+    safeRelative,
+    NAME_RE,
+    MAX_FILES,
+    MAX_TOTAL_BYTES,
 };

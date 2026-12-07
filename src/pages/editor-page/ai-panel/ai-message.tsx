@@ -57,6 +57,10 @@ const toolTitle = (name: string, args: string) => {
             return `读取文件：${String(a.path ?? '')}`;
         case 'skill':
             return `加载规范：${String(a.name ?? a.skill ?? '')}`;
+        case 'search_skill_market':
+            return `搜索 Skill 市场${typeof a.query === 'string' && a.query ? `：${a.query}` : ''}`;
+        case 'install_skill':
+            return `安装 Skill：${String(a.name ?? '')}`;
         case 'delegate_to_agent':
             return `委派 Cursor CLI：${String(a.summary ?? '')}`;
         default:

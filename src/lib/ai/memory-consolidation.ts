@@ -146,6 +146,11 @@ export const buildTranscript = (
                 }
                 break;
             }
+            case 'skill-install':
+                lines.push(
+                    `从 Skill 市场安装 ${item.name}：${item.status === 'installed' ? '已安装' : '未安装'}`
+                );
+                break;
             case 'delegation':
                 lines.push(
                     `委派 Cursor CLI：${item.summary}（${item.status === 'done' ? `结论：${clip(item.result ?? '')}` : '未完成'}）`

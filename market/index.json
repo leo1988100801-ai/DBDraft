@@ -1,0 +1,118 @@
+{
+  "format": 1,
+  "title": "DBDraft 官方源",
+  "description": "DBDraft 整理的数据库设计规范，只包含文本，安装前可以预览。",
+  "skills": [
+    {
+      "name": "audit-fields",
+      "title": "审计与软删除字段",
+      "description": "审计与软删除字段约定：创建/修改时间和人、软删除、乐观锁版本号的命名、类型和默认值。新建表或补全标准字段时加载。",
+      "databases": null,
+      "version": "1.0.0",
+      "author": "DBDraft",
+      "tags": [
+        "标准字段",
+        "软删除",
+        "乐观锁"
+      ],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 2415,
+          "sha256": "e93169848ddc6161aa9742df5bf4d612cad787fb8aa235850986a19b213a0034"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse-event-log",
+      "title": "ClickHouse 日志与埋点表",
+      "description": "ClickHouse 日志、埋点、行为明细表的设计约定：引擎、分区、排序键、TTL、低基数字段和物化视图汇总。设计 ClickHouse 明细或统计表时加载。",
+      "databases": [
+        "clickhouse"
+      ],
+      "version": "1.0.0",
+      "author": "DBDraft",
+      "tags": [
+        "ClickHouse",
+        "埋点",
+        "日志",
+        "TTL"
+      ],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 2076,
+          "sha256": "b79a1e3b53fc94d0427e67a1c351fda0dc5c53bb3455f101bac346d96e988e85"
+        },
+        {
+          "path": "examples.sql",
+          "size": 1621,
+          "sha256": "09e07b921830b904b021223997db4bfb166416c76bbc8f96394e52a3e7e09bdf"
+        }
+      ]
+    },
+    {
+      "name": "money-fields",
+      "title": "金额与数量字段",
+      "description": "金额、汇率、数量、比例字段的类型与精度约定，以及订单类金额字段的拆分方式。设计涉及钱或数量的表时加载。",
+      "databases": null,
+      "version": "1.0.0",
+      "author": "DBDraft",
+      "tags": [
+        "金额",
+        "精度",
+        "订单"
+      ],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 2040,
+          "sha256": "b6f2befdac033ff2f6424dd5a9bf2ceb841aa8a34f67552bc14acc15b4397f96"
+        }
+      ]
+    },
+    {
+      "name": "multi-tenant",
+      "title": "多租户表设计",
+      "description": "SaaS 多租户表设计约定：tenant_id 字段、索引、唯一约束与平台级表的区分。设计或审查业务表时加载。",
+      "databases": null,
+      "version": "1.0.0",
+      "author": "DBDraft",
+      "tags": [
+        "SaaS",
+        "多租户",
+        "索引"
+      ],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 1948,
+          "sha256": "8d7a732f004c0bc83c96fb9a0bab4c7e79a1f749fe3afbb0656ff684b41f265d"
+        }
+      ]
+    },
+    {
+      "name": "mysql-sharding",
+      "title": "MySQL 分库分表",
+      "description": "MySQL 分库分表设计约定：拆分键选择、全局唯一 ID、分片表的索引与查询限制、广播表和绑定表。表预计超过千万行或用户提到分库分表时加载。",
+      "databases": [
+        "mysql",
+        "mariadb"
+      ],
+      "version": "1.0.0",
+      "author": "DBDraft",
+      "tags": [
+        "分库分表",
+        "全局 ID",
+        "大表"
+      ],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 2265,
+          "sha256": "b3bf223f881ea435acb011105e03065b79e8d70638c9d0e310a30c241c4c529e"
+        }
+      ]
+    }
+  ]
+}

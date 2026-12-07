@@ -1,0 +1,6 @@
+{
+    "title": "MySQL 分库分表",
+    "version": "1.0.0",
+    "author": "DBDraft",
+    "tags": ["分库分表", "全局 ID", "大表"]
+}

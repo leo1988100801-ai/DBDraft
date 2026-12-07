@@ -108,6 +108,59 @@ export interface AiSkillImportPreview {
     files: { path: string; size: number }[];
     skipped: string[];
     conflicts: ('builtin' | 'global')[];
+    /** Set when the package comes from a skill market source. */
+    market?: {
+        source: string;
+        sourceTitle: string;
+        version: string;
+        official: boolean;
+    };
+}
+
+export interface AiMarketSource {
+    url: string;
+    title: string;
+    official: boolean;
+    error?: string;
+}
+
+export interface AiMarketSkill {
+    source: string;
+    sourceTitle: string;
+    official: boolean;
+    name: string;
+    title: string;
+    description: string;
+    databases: string[] | null;
+    version: string;
+    author: string;
+    tags: string[];
+    files: number;
+    /** Version installed on this computer from this source. */
+    installedVersion?: string;
+    /** A global skill with this name exists but came from elsewhere. */
+    globalConflict?: boolean;
+}
+
+export interface AiMarketBridge {
+    sources: () => Promise<AiMarketSource[]>;
+    addSource: (url: string) => Promise<AiMarketSource[]>;
+    removeSource: (url: string) => Promise<AiMarketSource[]>;
+    search: (request: {
+        query?: string;
+        source?: string;
+        refresh?: boolean;
+    }) => Promise<{ sources: AiMarketSource[]; skills: AiMarketSkill[] }>;
+    read: (source: string, name: string) => Promise<string>;
+    prepareInstall: (
+        source: string,
+        name: string
+    ) => Promise<AiSkillImportPreview>;
+    confirmInstall: (request: {
+        token: string;
+        content?: string;
+    }) => Promise<AiSkillList>;
+    cancelInstall: (token: string) => Promise<boolean>;
 }
 
 export interface AiSkillsBridge {
@@ -196,6 +249,7 @@ export interface AiBridge {
     reset: (sessionKey: string) => Promise<boolean>;
     skills: AiSkillsBridge;
     agents?: AiAgentsBridge;
+    market?: AiMarketBridge;
     /** One-shot completion outside the conversation, answering in JSON. */
     completeJson: (request: {
         modelId?: string | null;

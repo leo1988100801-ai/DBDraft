@@ -1,5 +1,11 @@
 export const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+export const errorText = (e: unknown) =>
+    (e instanceof Error ? e.message : String(e)).replace(
+        /^Error invoking remote method '[^']+': (Error: )?/,
+        ''
+    );
+
 export const SKILL_DATABASES: { id: string; label: string }[] = [
     { id: 'generic', label: '通用' },
     { id: 'mysql', label: 'MySQL' },

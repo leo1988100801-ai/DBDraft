@@ -81,6 +81,22 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
             cancelImport: (token) =>
                 ipcRenderer.invoke('ai:skills:cancel-import', token),
         },
+        market: {
+            sources: () => ipcRenderer.invoke('ai:market:sources'),
+            addSource: (url) => ipcRenderer.invoke('ai:market:add-source', url),
+            removeSource: (url) =>
+                ipcRenderer.invoke('ai:market:remove-source', url),
+            search: (request) =>
+                ipcRenderer.invoke('ai:market:search', request),
+            read: (source, name) =>
+                ipcRenderer.invoke('ai:market:read', source, name),
+            prepareInstall: (source, name) =>
+                ipcRenderer.invoke('ai:market:prepare-install', source, name),
+            confirmInstall: (request) =>
+                ipcRenderer.invoke('ai:market:confirm-install', request),
+            cancelInstall: (token) =>
+                ipcRenderer.invoke('ai:market:cancel-install', token),
+        },
         agents: {
             settings: () => ipcRenderer.invoke('ai:agents:settings'),
             saveSettings: (next) =>

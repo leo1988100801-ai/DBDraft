@@ -31,6 +31,7 @@ import { QUICK_ACTIONS, setAiPanelOpen } from './ai-panel-store';
 import { AiComposer } from './ai-composer';
 import { AiProposalCard } from './ai-proposal-card';
 import { AiDelegationCard } from './ai-delegation-card';
+import { AiSkillInstallCard } from './ai-skill-install-card';
 import {
     AiAssistantMessage,
     AiConsolidationCard,
@@ -261,6 +262,14 @@ export const AiPanel: React.FC = () => {
                             case 'consolidation':
                                 return (
                                     <AiConsolidationCard
+                                        key={item.id}
+                                        sessionKey={sessionKey}
+                                        item={item}
+                                    />
+                                );
+                            case 'skill-install':
+                                return (
+                                    <AiSkillInstallCard
                                         key={item.id}
                                         sessionKey={sessionKey}
                                         item={item}
