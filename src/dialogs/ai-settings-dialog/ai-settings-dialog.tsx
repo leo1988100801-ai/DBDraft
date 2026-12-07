@@ -43,6 +43,7 @@ import {
 } from '@/components/tabs/tabs';
 import { AiSkillsPanel } from './ai-skills-panel';
 import { AiAgentsPanel } from './ai-agents-panel';
+import { AiPluginsPanel } from './ai-plugins-panel';
 
 const emptyDraft = (vendor: AiVendor = 'deepseek'): AiModelDraft => {
     const preset = vendorPreset(vendor);
@@ -195,6 +196,9 @@ export const AiSettingsDialog: React.FC = () => {
                         {aiBridge?.market ? (
                             <TabsTrigger value="market">Skill 市场</TabsTrigger>
                         ) : null}
+                        {aiBridge?.plugins ? (
+                            <TabsTrigger value="plugins">插件市场</TabsTrigger>
+                        ) : null}
                         <TabsTrigger value="agents">外部 Agent</TabsTrigger>
                     </TabsList>
                     <TabsContent value="skills">
@@ -203,6 +207,11 @@ export const AiSettingsDialog: React.FC = () => {
                     <TabsContent value="market">
                         <AiSkillsPanel market />
                     </TabsContent>
+                    {aiBridge?.plugins ? (
+                        <TabsContent value="plugins">
+                            <AiPluginsPanel plugins={aiBridge.plugins} />
+                        </TabsContent>
+                    ) : null}
                     <TabsContent value="agents">
                         <AiAgentsPanel />
                     </TabsContent>

@@ -152,6 +152,11 @@ export const buildTranscript = (
                     `从 Skill 市场安装 ${item.name}：${item.status === 'installed' ? '已安装' : '未安装'}`
                 );
                 break;
+            case 'plugin-install':
+                lines.push(
+                    `从插件市场安装 ${item.name}：${item.status === 'installed' ? '已安装' : '未安装'}`
+                );
+                break;
             case 'delegation':
                 lines.push(
                     `委派 ${agentInfo(item.agent).label}：${item.summary}（${item.status === 'done' ? `结论：${clip(item.result ?? '')}` : '未完成'}）`

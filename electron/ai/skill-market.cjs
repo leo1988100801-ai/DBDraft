@@ -11,19 +11,16 @@ const skills = require('./skills.cjs');
  */
 
 const OFFICIAL_URL =
-    'https://raw.githubusercontent.com/leo1988100801-ai/DBDraft/main/market/index.json';
+    'https://raw.githubusercontent.com/leo1988100801-ai/DBDraft-plugins/main/skills.json';
 const FETCH_TIMEOUT_MS = 15000;
 const MAX_INDEX_BYTES = 2 * 1024 * 1024;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_SOURCES = 20;
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
-/** Development reads the index in the working tree, before it is pushed. */
+/** Development can read a local checkout of the market repository. */
 const officialUrl = () =>
-    app.isPackaged
-        ? OFFICIAL_URL
-        : (process.env.DBDRAFT_SKILL_MARKET ??
-          path.join(__dirname, '..', 'market', 'index.json'));
+    (!app.isPackaged && process.env.DBDRAFT_SKILL_MARKET) || OFFICIAL_URL;
 
 const stateFile = () =>
     path.join(app.getPath('userData'), 'ai', 'skill-market.json');

@@ -106,6 +106,23 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
             cancelInstall: (token) =>
                 ipcRenderer.invoke('ai:market:cancel-install', token),
         },
+        plugins: {
+            list: () => ipcRenderer.invoke('ai:plugins:list'),
+            search: (request) =>
+                ipcRenderer.invoke('ai:plugins:search', request),
+            prepareOfficial: (name) =>
+                ipcRenderer.invoke('ai:plugins:prepare-official', name),
+            prepareGithub: (url, modelId) =>
+                ipcRenderer.invoke('ai:plugins:prepare-github', url, modelId),
+            confirmInstall: (token) =>
+                ipcRenderer.invoke('ai:plugins:confirm-install', token),
+            cancelInstall: (token) =>
+                ipcRenderer.invoke('ai:plugins:cancel-install', token),
+            setEnabled: (name, enabled) =>
+                ipcRenderer.invoke('ai:plugins:set-enabled', name, enabled),
+            uninstall: (name) =>
+                ipcRenderer.invoke('ai:plugins:uninstall', name),
+        },
         agents: {
             settings: () => ipcRenderer.invoke('ai:agents:settings'),
             saveSettings: (next) =>

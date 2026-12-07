@@ -293,11 +293,44 @@ TOOLS.push(
             },
             required: ['name'],
         },
+    },
+    {
+        name: 'search_plugin_market',
+        description:
+            '在 DBDraft 官方插件市场里搜索插件，返回名称、说明、适用数据库、提供的工具和安装状态。插件给你增加数据库设计相关的工具（如命名检查、容量估算）。用户想找某类工具或插件时使用。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                query: {
+                    type: 'string',
+                    description: '关键词，空格分隔；不传则列出全部',
+                },
+            },
+        },
+    },
+    {
+        name: 'install_plugin',
+        description:
+            '从官方插件市场安装一个插件。系统会弹出确认卡片，用户查看检查结果后决定是否安装，也可能拒绝。安装后从用户的下一条消息起生效，本轮对话里还不能调用它的工具。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                name: {
+                    type: 'string',
+                    description: 'search_plugin_market 返回的 name',
+                },
+            },
+            required: ['name'],
+        },
     }
 );
 
 /** Tools that may run for minutes; answered as an event stream with keep-alives. */
-const LONG_TOOLS = new Set(['delegate_to_agent', 'install_skill']);
+const LONG_TOOLS = new Set([
+    'delegate_to_agent',
+    'install_skill',
+    'install_plugin',
+]);
 const KEEPALIVE_MS = 15000;
 
 const MAX_BODY = 4 * 1024 * 1024;

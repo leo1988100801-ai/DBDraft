@@ -26,6 +26,10 @@ import {
     abortSkillInstalls,
     requestSkillInstall,
 } from '@/lib/ai/skill-install';
+import {
+    abortPluginInstalls,
+    requestPluginInstall,
+} from '@/lib/ai/plugin-install';
 import { getProjectAi } from '@/lib/desktop/project/project-store';
 import { restoreLatestChat, startChatPersistence } from '@/lib/ai/chat-history';
 import { CONSOLIDATE_IDLE_MS, runConsolidation } from './memory-upkeep';
@@ -59,12 +63,14 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
         if (chat.status !== 'idle') return;
         abortDelegations(sessionKey);
         abortSkillInstalls(sessionKey);
+        abortPluginInstalls(sessionKey);
     }, [chat.status, sessionKey]);
 
     useEffect(
         () => () => {
             abortDelegations(sessionKey);
             abortSkillInstalls(sessionKey);
+            abortPluginInstalls(sessionKey);
         },
         [sessionKey]
     );
@@ -105,7 +111,8 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
                 }
                 if (
                     request.name === 'delegate_to_agent' ||
-                    request.name === 'install_skill'
+                    request.name === 'install_skill' ||
+                    request.name === 'install_plugin'
                 ) {
                     const input =
                         request.args && typeof request.args === 'object'
@@ -113,10 +120,12 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
                             : {};
                     (request.name === 'install_skill'
                         ? requestSkillInstall(sessionKey, input)
-                        : requestDelegation(sessionKey, input, {
-                              diagram: diagramRef.current,
-                              rulesText: projectMemoryText(getProjectAi()),
-                          })
+                        : request.name === 'install_plugin'
+                          ? requestPluginInstall(sessionKey, input)
+                          : requestDelegation(sessionKey, input, {
+                                diagram: diagramRef.current,
+                                rulesText: projectMemoryText(getProjectAi()),
+                            })
                     )
                         .catch((error) => ({
                             text: `执行失败：${error instanceof Error ? error.message : String(error)}`,

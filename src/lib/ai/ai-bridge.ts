@@ -207,6 +207,104 @@ export interface AiMarketBridge {
     cancelInstall: (token: string) => Promise<boolean>;
 }
 
+export interface AiPluginTool {
+    name: string;
+    description: string;
+}
+
+export type AiPluginSource =
+    | { kind: 'official'; url: string }
+    | {
+          kind: 'github';
+          url: string;
+          repo: string;
+          ref: string;
+          commit: string;
+          dir: string;
+      };
+
+export interface AiPluginCheck {
+    id: 'rules' | 'review' | 'runtime';
+    label: string;
+    status: 'pass' | 'warn' | 'fail' | 'skip';
+    detail: string;
+    reasons?: string[];
+}
+
+export interface AiPluginManifest {
+    name: string;
+    title: string;
+    description: string;
+    version: string;
+    databases: string[] | null;
+    author: string;
+    homepage: string;
+    tags: string[];
+    entry: string;
+    tools: AiPluginTool[];
+}
+
+export interface AiInstalledPlugin {
+    name: string;
+    title: string;
+    description: string;
+    version: string;
+    databases: string[] | null;
+    author: string;
+    tools: AiPluginTool[];
+    source: AiPluginSource;
+    enabled: boolean;
+    installedAt: string;
+    checks: AiPluginCheck[];
+    /** Set when the files on disk no longer match; the plugin is not loaded. */
+    error?: string;
+}
+
+export interface AiMarketPlugin {
+    name: string;
+    title: string;
+    description: string;
+    databases: string[] | null;
+    version: string;
+    author: string;
+    tags: string[];
+    tools: AiPluginTool[];
+    installedVersion?: string;
+    /** A plugin with this name was installed from GitHub. */
+    conflict?: boolean;
+}
+
+export interface AiPluginPreview {
+    /** Null when a check failed and the plugin cannot be installed. */
+    token: string | null;
+    blocked: boolean;
+    manifest: AiPluginManifest | null;
+    source: AiPluginSource;
+    checks: AiPluginCheck[];
+    files: { path: string; size: number }[];
+    replaces?: { version: string; source: AiPluginSource };
+}
+
+export interface AiPluginsBridge {
+    list: () => Promise<AiInstalledPlugin[]>;
+    search: (request: { query?: string; refresh?: boolean }) => Promise<{
+        source: { url: string; title: string; error?: string };
+        plugins: AiMarketPlugin[];
+    }>;
+    prepareOfficial: (name: string) => Promise<AiPluginPreview>;
+    prepareGithub: (
+        url: string,
+        modelId?: string | null
+    ) => Promise<AiPluginPreview>;
+    confirmInstall: (token: string) => Promise<AiInstalledPlugin[]>;
+    cancelInstall: (token: string) => Promise<boolean>;
+    setEnabled: (
+        name: string,
+        enabled: boolean
+    ) => Promise<AiInstalledPlugin[]>;
+    uninstall: (name: string) => Promise<AiInstalledPlugin[]>;
+}
+
 export interface AiSkillsBridge {
     list: () => Promise<AiSkillList>;
     read: (
@@ -371,6 +469,7 @@ export interface AiBridge {
     skills: AiSkillsBridge;
     agents?: AiAgentsBridge;
     market?: AiMarketBridge;
+    plugins?: AiPluginsBridge;
     /** One-shot completion outside the conversation, answering in JSON. */
     completeJson: (request: {
         modelId?: string | null;

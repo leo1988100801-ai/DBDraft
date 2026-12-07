@@ -63,6 +63,17 @@ const settle = (item: ChatItem): ChatItem => {
     ) {
         return { ...item, status: 'failed', error: '对话已中断，没有安装' };
     }
+    if (
+        item.kind === 'plugin-install' &&
+        ['checking', 'confirm', 'installing'].includes(item.status)
+    ) {
+        return {
+            ...item,
+            status: 'failed',
+            token: undefined,
+            error: '对话已中断，没有安装',
+        };
+    }
     if (item.kind === 'tool' && item.result === undefined) {
         return { ...item, result: '对话已中断，没有结果', isError: true };
     }

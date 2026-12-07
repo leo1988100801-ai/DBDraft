@@ -1,6 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import { generateId } from '@/lib/utils';
-import type { AiAgentId, AiEvent } from './ai-bridge';
+import type {
+    AiAgentId,
+    AiEvent,
+    AiPluginCheck,
+    AiPluginTool,
+} from './ai-bridge';
 import type { AiProposalItem } from './proposal';
 import type { MemoryChange } from './memory-consolidation';
 
@@ -42,7 +47,30 @@ export type ChatItem =
           undone: number[];
       }
     | DelegationItem
-    | SkillInstallItem;
+    | SkillInstallItem
+    | PluginInstallItem;
+
+export interface PluginInstallItem {
+    kind: 'plugin-install';
+    id: string;
+    name: string;
+    title: string;
+    description: string;
+    databases: string[] | null;
+    version: string;
+    tools: AiPluginTool[];
+    status:
+        | 'checking'
+        | 'confirm'
+        | 'blocked'
+        | 'installing'
+        | 'installed'
+        | 'rejected'
+        | 'failed';
+    checks?: AiPluginCheck[];
+    token?: string;
+    error?: string;
+}
 
 export interface SkillInstallItem {
     kind: 'skill-install';
@@ -320,6 +348,29 @@ export const updateSkillInstall = (
         ...chat,
         items: chat.items.map((item) =>
             item.kind === 'skill-install' && item.id === itemId
+                ? { ...item, ...patch }
+                : item
+        ),
+    }));
+
+export const appendPluginInstall = (
+    key: string,
+    item: Omit<PluginInstallItem, 'kind' | 'id' | 'status'>
+): string => {
+    const id = generateId();
+    push(key, { kind: 'plugin-install', id, status: 'checking', ...item });
+    return id;
+};
+
+export const updatePluginInstall = (
+    key: string,
+    itemId: string,
+    patch: Partial<PluginInstallItem>
+) =>
+    update(key, (chat) => ({
+        ...chat,
+        items: chat.items.map((item) =>
+            item.kind === 'plugin-install' && item.id === itemId
                 ? { ...item, ...patch }
                 : item
         ),

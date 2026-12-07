@@ -7,6 +7,7 @@ const { handleProjectFileTool } = require('./project-files.cjs');
 const skills = require('./skills.cjs');
 const agents = require('./external-agents.cjs');
 const market = require('./skill-market.cjs');
+const pluginMarket = require('./plugin-market.cjs');
 const chatHistory = require('./chat-history.cjs');
 const { projectPathFor } = require('../projects.cjs');
 
@@ -73,6 +74,32 @@ function describeMarket({ sources, skills: found }) {
     };
 }
 
+function describePluginMarket({ source, plugins }) {
+    const lines = plugins.slice(0, 50).map((p) =>
+        JSON.stringify({
+            name: p.name,
+            title: p.title,
+            description: p.description,
+            databases: p.databases ?? '全部',
+            version: p.version,
+            tools: p.tools.map((t) => `${t.name}：${t.description}`),
+            installed: p.installedVersion
+                ? `已安装 v${p.installedVersion}`
+                : p.conflict
+                  ? '本机已有同名插件（来自 GitHub）'
+                  : undefined,
+        })
+    );
+    return {
+        text: source.error
+            ? `官方插件市场读取失败：${source.error}`
+            : plugins.length
+              ? lines.join('\n')
+              : '官方插件市场里没有匹配的插件',
+        isError: !!source.error,
+    };
+}
+
 const mcpHost = createMcpHost({
     callTool: (name, args) =>
         new Promise((resolve) => {
@@ -89,10 +116,17 @@ const mcpHost = createMcpHost({
                 resolve(fileResult);
                 return;
             }
-            if (name === 'search_skill_market') {
-                market
-                    .search({ query: args?.query })
-                    .then((result) => resolve(describeMarket(result)))
+            if (
+                name === 'search_skill_market' ||
+                name === 'search_plugin_market'
+            ) {
+                (name === 'search_skill_market'
+                    ? market.search({ query: args?.query }).then(describeMarket)
+                    : pluginMarket
+                          .search({ query: args?.query })
+                          .then(describePluginMarket)
+                )
+                    .then(resolve)
                     .catch((error) =>
                         resolve({
                             text: `搜索失败：${error?.message ?? error}`,
@@ -107,7 +141,9 @@ const mcpHost = createMcpHost({
                     pendingTools.delete(requestId);
                     resolve({ text: '编辑器没有响应', isError: true });
                 },
-                name === 'delegate_to_agent' || name === 'install_skill'
+                name === 'delegate_to_agent' ||
+                    name === 'install_skill' ||
+                    name === 'install_plugin'
                     ? DELEGATE_TIMEOUT_MS
                     : TOOL_TIMEOUT_MS
             );
@@ -211,7 +247,12 @@ async function send(webContents, request) {
         disabled: request?.disabledSkills,
     });
 
-    const signature = AiRuntimeProcess.signature(model, effectiveSkills);
+    const plugins = pluginMarket.runtimePlugins();
+    const signature = AiRuntimeProcess.signature(
+        model,
+        effectiveSkills,
+        plugins
+    );
     if (proc && proc.signature !== signature) {
         proc.stop();
         proc = null;
@@ -221,6 +262,7 @@ async function send(webContents, request) {
         model,
         mcp,
         skills: effectiveSkills,
+        plugins,
         onMessage: handleBridgeMessage,
         onExit: handleBridgeExit,
     });
@@ -339,6 +381,29 @@ function registerAiIpc(ipcMain, guard) {
     );
     handle('ai:market:cancel-install', (_e, token) =>
         market.cancelInstall(String(token))
+    );
+    handle('ai:plugins:list', () => pluginMarket.list());
+    handle('ai:plugins:search', (_e, request) => pluginMarket.search(request));
+    handle('ai:plugins:prepare-official', (_e, name) =>
+        pluginMarket.prepareOfficial(String(name))
+    );
+    handle('ai:plugins:prepare-github', (_e, url, modelId) =>
+        pluginMarket.prepareGithub(
+            String(url),
+            modelId ? String(modelId) : undefined
+        )
+    );
+    handle('ai:plugins:confirm-install', (_e, token) =>
+        pluginMarket.confirmInstall(String(token))
+    );
+    handle('ai:plugins:cancel-install', (_e, token) =>
+        pluginMarket.cancelInstall(String(token))
+    );
+    handle('ai:plugins:set-enabled', (_e, name, enabled) =>
+        pluginMarket.setEnabled(String(name), !!enabled)
+    );
+    handle('ai:plugins:uninstall', (_e, name) =>
+        pluginMarket.uninstall(String(name))
     );
     handle('ai:skills:validate', (_e, content) => {
         try {

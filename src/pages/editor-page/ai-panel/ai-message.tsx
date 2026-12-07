@@ -62,10 +62,18 @@ const toolTitle = (name: string, args: string) => {
             return `搜索 Skill 市场${typeof a.query === 'string' && a.query ? `：${a.query}` : ''}`;
         case 'install_skill':
             return `安装 Skill：${String(a.name ?? '')}`;
+        case 'search_plugin_market':
+            return `搜索插件市场${typeof a.query === 'string' && a.query ? `：${a.query}` : ''}`;
+        case 'install_plugin':
+            return `安装插件：${String(a.name ?? '')}`;
         case 'delegate_to_agent':
             return `委派 ${agentInfo(String(a.agent)).label}：${String(a.summary ?? '')}`;
-        default:
-            return `调用工具 ${shortToolName(name)}`;
+        default: {
+            const [plugin, tool] = shortToolName(name).split('__');
+            return tool
+                ? `调用插件 ${plugin.replace(/_/g, '-')} 的工具 ${tool}`
+                : `调用工具 ${shortToolName(name)}`;
+        }
     }
 };
 
