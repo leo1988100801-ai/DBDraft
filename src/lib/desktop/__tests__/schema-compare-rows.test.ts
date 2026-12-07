@@ -164,6 +164,77 @@ describe('per-table sync', () => {
         ).toEqual(['public.only_model']);
     });
 
+    it('flags risky statements', () => {
+        const risky = (
+            databaseType: DatabaseType,
+            from: DBField[],
+            to: DBField[]
+        ) => {
+            const pick = (d: Diagram) => ({ ...d, databaseType });
+            const statements = generateMigrationStatements(
+                compareSchemas({
+                    design: pick(diagram('design', [table('t', 'logs', to)])),
+                    db: pick(diagram('db', [table('t', 'logs', from)])),
+                })
+            );
+            return statements.flatMap((s) =>
+                (s.risks ?? []).map((r) => `${r.level}:${r.text}`)
+            );
+        };
+        const id = field('a', 'id', 'bigint', { primaryKey: true });
+
+        const shrink = risky(
+            DatabaseType.MYSQL,
+            [
+                id,
+                field('b', 'name', 'varchar', { characterMaximumLength: '64' }),
+            ],
+            [
+                id,
+                field('b', 'name', 'varchar', { characterMaximumLength: '32' }),
+            ]
+        );
+        expect(
+            shrink.some((r) => r.startsWith('high:长度从 64 缩短到 32'))
+        ).toBe(true);
+
+        const widen = risky(
+            DatabaseType.MYSQL,
+            [
+                id,
+                field('b', 'name', 'varchar', { characterMaximumLength: '32' }),
+            ],
+            [
+                id,
+                field('b', 'name', 'varchar', { characterMaximumLength: '64' }),
+            ]
+        );
+        expect(widen).toEqual([]);
+
+        const notNull = risky(
+            DatabaseType.POSTGRESQL,
+            [id, field('b', 'code', 'text')],
+            [id, field('b', 'code', 'text', { nullable: false })]
+        );
+        expect(notNull).toEqual([
+            'high:改为 NOT NULL：已有 NULL 值时会执行失败',
+        ]);
+
+        const dropped = risky(
+            DatabaseType.POSTGRESQL,
+            [id, field('b', 'legacy', 'text')],
+            [id]
+        );
+        expect(dropped).toEqual(['high:删除字段：这一列的数据会永久丢失']);
+
+        const intShrink = risky(
+            DatabaseType.MYSQL,
+            [id, field('b', 'qty', 'bigint')],
+            [id, field('b', 'qty', 'int')]
+        );
+        expect(intShrink[0]).toMatch(/^high:整数范围变小/);
+    });
+
     it('lines up fields of both sides', () => {
         const rows = listTableDiffRows(compareSchemas({ design, db }));
         const fields = listFieldDiffRows(

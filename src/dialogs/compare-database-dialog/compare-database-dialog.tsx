@@ -49,6 +49,7 @@ import {
     generateMigrationSQL,
     generateMigrationStatements,
     listTableDiffRows,
+    renderStatement,
     type CompareOptions,
     type MigrationStatement,
     type TableDiffRow,
@@ -59,6 +60,10 @@ import type { BaseDialogProps } from '../common/base-dialog-props';
 import { CompareDetail } from './compare-detail';
 import { SyncToDatabaseDialog } from './sync-to-database-dialog';
 import { describeRow, splitComment, statusText } from './compare-text';
+import { askAi } from '@/pages/editor-page/ai-panel/ai-panel-store';
+import { useAiEntryAvailable } from '@/pages/editor-page/ai-panel/ai-entry';
+
+const AI_REVIEW_MAX_CHARS = 100000;
 
 export interface CompareDatabaseDialogProps extends BaseDialogProps {}
 
@@ -109,6 +114,7 @@ export const CompareDatabaseDialog: React.FC<CompareDatabaseDialogProps> = ({
         useDialog();
     const { selectSidebarSection, showSidePanel } = useLayout();
     const { showAlert } = useAlert();
+    const aiAvailable = useAiEntryAvailable();
     const profiles = useConnectionProfiles(databaseType);
 
     const [scripts, setScripts] = useState<ImportMetadataScripts | null>(null);
@@ -485,6 +491,26 @@ export const CompareDatabaseDialog: React.FC<CompareDatabaseDialogProps> = ({
         URL.revokeObjectURL(url);
     }, [comparison, scan?.databaseName, selected, currentDiagram.name]);
 
+    const reviewWithAi = (list: MigrationStatement[]) => {
+        const body = list
+            .filter((s) => s.sql || s.note)
+            .map(renderStatement)
+            .join('\n\n');
+        const sql = [
+            `-- 数据库：${databaseTypeToLabelMap[databaseType]}${isProd ? '（生产环境）' : ''}`,
+            body.length > AI_REVIEW_MAX_CHARS
+                ? `${body.slice(0, AI_REVIEW_MAX_CHARS)}\n-- （内容过长，后面的语句已省略）`
+                : body,
+        ].join('\n\n');
+        setSyncDb((prev) => ({ ...prev, open: false }));
+        closeCompareDatabaseDialog();
+        askAi({
+            text: '请审查附件里的增量 DDL：逐条用通俗语言说明它对已有数据和线上服务的影响，重点指出可能丢数据、执行失败或长时间锁表的语句，并给出更安全的执行方式（例如先补数据再加约束、分批执行、使用在线 DDL 工具、安排在低峰期）。语句上方的「高风险」「注意」注释是本地规则的判断，请核对并补充遗漏。只做分析，不要提交变更提案。',
+            send: true,
+            files: [{ name: '增量DDL.sql', text: sql }],
+        });
+    };
+
     const selectableVisible = visibleRows.filter((r) => r.status !== 'same');
     const allVisibleSelected =
         selectableVisible.length > 0 &&
@@ -736,6 +762,24 @@ export const CompareDatabaseDialog: React.FC<CompareDatabaseDialogProps> = ({
                 >
                     生成增量DDL
                 </Button>
+                {aiAvailable ? (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className={toolbarButton}
+                        disabled={!comparison || !statements.length}
+                        onClick={() =>
+                            reviewWithAi(
+                                selected.size
+                                    ? statementsFor(selected)
+                                    : statements
+                            )
+                        }
+                        title="让 AI 逐条解释增量 DDL 的影响和风险；勾选了表时只审查勾选的表"
+                    >
+                        AI 风险审查
+                    </Button>
+                ) : null}
                 <Button
                     type="button"
                     variant="outline"
@@ -1176,6 +1220,7 @@ export const CompareDatabaseDialog: React.FC<CompareDatabaseDialogProps> = ({
                 isProd={isProd}
                 getConnection={resolveConnection}
                 onExecuted={() => void runScan()}
+                onAiReview={aiAvailable ? reviewWithAi : undefined}
             />
 
             <ConnectionEditDialog

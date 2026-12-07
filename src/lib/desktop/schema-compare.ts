@@ -977,7 +977,153 @@ export interface MigrationStatement {
     sql: string;
     /** DROP statements and statements that need manual work are never executed */
     executable: boolean;
+    /** Locally detected risks: data loss, failures, long locks */
+    risks?: MigrationRisk[];
 }
+
+export interface MigrationRisk {
+    level: 'high' | 'medium';
+    text: string;
+}
+
+export const riskLevelText: Record<MigrationRisk['level'], string> = {
+    high: '高风险',
+    medium: '注意',
+};
+
+const INT_RANK: Record<string, number> = {
+    tinyint: 1,
+    int8: 1,
+    smallint: 2,
+    int2: 2,
+    int16: 2,
+    mediumint: 3,
+    int: 4,
+    integer: 4,
+    int4: 4,
+    int32: 4,
+    bigint: 5,
+    int64: 5,
+};
+const TEXT_RANK: Record<string, number> = {
+    tinytext: 1,
+    text: 2,
+    mediumtext: 3,
+    longtext: 4,
+};
+
+const typeFamily = (name: string) => {
+    const lower = name.toLowerCase().replace(/^nullable\((.*)\)$/, '$1');
+    if (INT_RANK[lower] || /^u?int\d+$/.test(lower)) return 'int';
+    if (/^(decimal|numeric|float|double|real|money)/.test(lower))
+        return 'number';
+    if (/(char|text|string|clob)/.test(lower)) return 'string';
+    if (/^(date|time|year)/.test(lower)) return 'time';
+    if (/(bool|bit)/.test(lower)) return 'bool';
+    if (/(json)/.test(lower)) return 'json';
+    if (/(blob|binary|bytea)/.test(lower)) return 'binary';
+    return undefined;
+};
+
+const lengthOf = (field: DBField) => {
+    const value = Number(field.characterMaximumLength);
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+};
+
+const indexRisks = (
+    shape: { unique: boolean },
+    dialect: Dialect,
+    rebuild: boolean
+): MigrationRisk[] => [
+    ...(rebuild
+        ? [
+              {
+                  level: 'medium' as const,
+                  text: '先删后建：重建完成前，依赖这个索引的查询会变慢',
+              },
+          ]
+        : []),
+    ...(shape.unique
+        ? [
+              {
+                  level: 'medium' as const,
+                  text: '唯一索引：已有重复数据时会执行失败',
+              },
+          ]
+        : []),
+    {
+        level: 'medium',
+        text:
+            dialect === 'pg'
+                ? '大表建索引耗时较长且会阻塞写入，可改用 CREATE INDEX CONCURRENTLY（不能放在事务里）'
+                : '大表建索引耗时较长，执行期间会占用较多 IO',
+    },
+];
+
+/** Risks of changing a column from its database definition to the diagram's. */
+const columnChangeRisks = (
+    db: DBField,
+    design: DBField,
+    changes: FieldChangeKind[],
+    dialect: Dialect
+): MigrationRisk[] => {
+    const risks: MigrationRisk[] = [];
+    if (changes.includes('type')) {
+        const from = db.type.name.toLowerCase();
+        const to = design.type.name.toLowerCase();
+        const fromFamily = typeFamily(from);
+        const toFamily = typeFamily(to);
+        const fromLength = lengthOf(db);
+        const toLength = lengthOf(design);
+        let narrowing: string | undefined;
+        let widening = false;
+        if (fromFamily && toFamily && fromFamily !== toFamily) {
+            narrowing = `类型从 ${db.type.name} 改为 ${design.type.name}，不能转换的值会导致执行失败或被改写`;
+        } else if (INT_RANK[from] && INT_RANK[to]) {
+            if (INT_RANK[to] < INT_RANK[from]) {
+                narrowing = `整数范围变小（${db.type.name} → ${design.type.name}），超出范围的值会执行失败或被截断`;
+            } else widening = true;
+        } else if (TEXT_RANK[from] && (TEXT_RANK[to] ?? 0) < TEXT_RANK[from]) {
+            narrowing = `文本容量变小（${db.type.name} → ${design.type.name}${toLength ? `(${toLength})` : ''}），超长内容会被截断或执行失败`;
+        } else if (fromFamily === 'string' && fromLength && toLength) {
+            if (toLength < fromLength) {
+                narrowing = `长度从 ${fromLength} 缩短到 ${toLength}，超长数据会被截断或执行失败`;
+            } else widening = from === to;
+        } else if (
+            fromFamily === 'number' &&
+            (design.precision ?? Infinity) < (db.precision ?? 0)
+        ) {
+            narrowing = `精度从 ${db.precision} 降到 ${design.precision}，超出范围的值会执行失败`;
+        } else if (
+            fromFamily === 'number' &&
+            (design.scale ?? Infinity) < (db.scale ?? 0)
+        ) {
+            narrowing = `小数位从 ${db.scale} 减到 ${design.scale}，已有数据会被四舍五入`;
+        }
+        if (narrowing) risks.push({ level: 'high', text: narrowing });
+        if (!widening) {
+            risks.push({
+                level: 'medium',
+                text:
+                    dialect === 'mysql'
+                        ? 'MySQL 修改字段类型通常要复制整张表，大表执行期间会阻塞写入'
+                        : dialect === 'pg'
+                          ? 'PostgreSQL 修改类型会重写整张表，期间加排他锁，读写都会被阻塞'
+                          : 'ClickHouse 修改类型会在后台重写该列全部数据（mutation），耗时取决于数据量',
+            });
+        }
+    }
+    if (changes.includes('nullable') && db.nullable && !design.nullable) {
+        risks.push({
+            level: 'high',
+            text:
+                dialect === 'mysql'
+                    ? '改为 NOT NULL：已有 NULL 值时会执行失败（非严格模式下会被改成类型默认值）'
+                    : '改为 NOT NULL：已有 NULL 值时会执行失败',
+        });
+    }
+    return risks;
+};
 
 const commentOut = (sql: string) =>
     sql
@@ -992,6 +1138,7 @@ const tableLabel = (table: DBTable) =>
 class StatementCollector {
     readonly items: MigrationStatement[] = [];
     private pending: string[] = [];
+    private pendingRisks: MigrationRisk[] = [];
 
     constructor(
         private readonly section: MigrationSection,
@@ -1001,6 +1148,14 @@ class StatementCollector {
 
     note(text: string) {
         this.pending.push(text);
+    }
+
+    risk(level: MigrationRisk['level'], text: string) {
+        this.pendingRisks.push({ level, text });
+    }
+
+    risks(risks: MigrationRisk[]) {
+        this.pendingRisks.push(...risks);
     }
 
     run(sql: string) {
@@ -1024,8 +1179,10 @@ class StatementCollector {
             note: this.pending.length ? this.pending.join('\n') : undefined,
             sql,
             executable: executable && sql.length > 0,
+            ...(this.pendingRisks.length ? { risks: this.pendingRisks } : {}),
         });
         this.pending = [];
+        this.pendingRisks = [];
     }
 }
 
@@ -1121,13 +1278,18 @@ const alterTableStatements = (
                   ? ' FIRST'
                   : '';
         }
-        if (
-            dialect === 'pg' &&
-            !field.nullable &&
-            !field.default &&
-            !field.increment
-        ) {
-            out.note('注意：表里已有数据时，NOT NULL 且没有默认值会失败');
+        if (!field.nullable && !field.default && !field.increment) {
+            if (dialect === 'pg') {
+                out.risk(
+                    'high',
+                    '表里已有数据时，NOT NULL 且没有默认值会执行失败'
+                );
+            } else if (dialect === 'mysql') {
+                out.risk(
+                    'medium',
+                    'NOT NULL 且没有默认值：已有行会被填入类型的隐式默认值（0、空字符串等）'
+                );
+            }
         }
         out.run(`ALTER TABLE ${t} ADD COLUMN ${def}${position};`);
         if (dialect === 'pg' && field.comments) {
@@ -1147,7 +1309,20 @@ const alterTableStatements = (
             out.note(
                 `${bf.name}: 数据库 [${describeField(bf, dialect)}] -> 图表 [${describeField(df, dialect)}]`
             );
+            const typeRisks = columnChangeRisks(
+                bf,
+                df,
+                changes.filter((change) => change === 'type'),
+                dialect
+            );
+            const nullableRisks = columnChangeRisks(
+                bf,
+                df,
+                changes.filter((change) => change === 'nullable'),
+                dialect
+            );
             if (dialect === 'mysql') {
+                out.risks([...typeRisks, ...nullableRisks]);
                 const def = columnDefinition(df, dialect, { forAdd: false });
                 if (def) out.run(`ALTER TABLE ${t} MODIFY COLUMN ${def};`);
                 else out.note(`类型 ${df.type.name} 无法自动生成，请手动修改`);
@@ -1159,6 +1334,7 @@ const alterTableStatements = (
                     changes.includes('type') ||
                     (changes.includes('default') && df.default)
                 ) {
+                    out.risks(typeRisks);
                     const parts = [
                         `ALTER TABLE ${t} MODIFY COLUMN ${c} ${type}`,
                     ];
@@ -1183,6 +1359,7 @@ const alterTableStatements = (
             if (changes.includes('type')) {
                 const type = renderType(df, dialect);
                 if (type) {
+                    out.risks(typeRisks);
                     out.run(
                         `ALTER TABLE ${t} ALTER COLUMN ${c} TYPE ${type} USING ${c}::${type};`
                     );
@@ -1191,6 +1368,7 @@ const alterTableStatements = (
                 }
             }
             if (changes.includes('nullable')) {
+                out.risks(nullableRisks);
                 out.run(
                     `ALTER TABLE ${t} ALTER COLUMN ${c} ${df.nullable ? 'DROP' : 'SET'} NOT NULL;`
                 );
@@ -1222,6 +1400,14 @@ const alterTableStatements = (
         out.note(
             `主键不同：数据库 (${dbPk.join(', ') || '无'}) -> 图表 (${designPk.join(', ') || '无'})`
         );
+        if (dialect !== 'ch') {
+            out.risk(
+                'high',
+                dbPk.length === 0
+                    ? '添加主键：已有重复或 NULL 值时会执行失败，大表会重建并锁表'
+                    : '修改主键会重建整张表并锁表，依赖原主键的外键和程序逻辑也会受影响'
+            );
+        }
         if (dialect === 'ch') {
             out.note('ClickHouse 不能直接修改主键 / 排序键，需要重建表');
         } else if (dbPk.length === 0) {
@@ -1290,6 +1476,7 @@ const alterTableStatements = (
             } else if (byName) {
                 usedDb.add(byName);
                 out.note(`索引 ${shape.name} 定义不同，需要先删除再重建`);
+                out.risks(indexRisks(shape, dialect, true));
                 out.disabled(
                     [
                         dropIndexSQL(dbTable, byName.name, dialect),
@@ -1297,6 +1484,7 @@ const alterTableStatements = (
                     ].join('\n')
                 );
             } else {
+                out.risks(indexRisks(shape, dialect, false));
                 out.run(createIndexSQL(dbTable, shape, dialect));
             }
         });
@@ -1304,6 +1492,7 @@ const alterTableStatements = (
             .filter((s) => !usedDb.has(s))
             .forEach((s) => {
                 out.note(`索引 ${s.name} 只在数据库中存在`);
+                out.risk('medium', '删除索引后，依赖它的查询可能变慢');
                 out.disabled(dropIndexSQL(dbTable, s.name, dialect));
             });
     }
@@ -1313,6 +1502,7 @@ const alterTableStatements = (
         out.note(
             `字段 ${field.name} 只在数据库中存在（${describeField(field, dialect)}）`
         );
+        out.risk('high', '删除字段：这一列的数据会永久丢失');
         out.disabled(`ALTER TABLE ${t} DROP COLUMN ${col(field.name)};`);
     });
 
@@ -1364,6 +1554,12 @@ const foreignKeyStatements = (
                 ? `pair:${fk.fkTable.id}`
                 : `design:${fk.fkTable.id}`
         );
+        if (designToDb.has(fk.fkTable.id)) {
+            out.risk(
+                'medium',
+                '添加外键会检查已有数据，不满足引用关系时会执行失败；检查期间会锁住相关表'
+            );
+        }
         out.run(
             `ALTER TABLE ${tableRef(fkTable, dialect)} ADD CONSTRAINT ${quoteIdent(name, dialect)} FOREIGN KEY (${quoteIdent(fk.fkField.name, dialect)}) REFERENCES ${tableRef(refTable, dialect)} (${quoteIdent(fk.refField.name, dialect)});`
         );
@@ -1416,6 +1612,12 @@ export const generateMigrationStatements = (
                     table: tableLabel(t),
                     sql: `DROP TABLE ${tableRef(t, dialect)};`,
                     executable: false,
+                    risks: [
+                        {
+                            level: 'high',
+                            text: '删除整张表：表里的数据会永久丢失',
+                        },
+                    ],
                 })
             ),
     ];
@@ -1424,6 +1626,9 @@ export const generateMigrationStatements = (
 export const renderStatement = (statement: MigrationStatement): string =>
     [
         ...(statement.note ? [commentOut(statement.note)] : []),
+        ...(statement.risks ?? []).map(
+            (risk) => `-- 【${riskLevelText[risk.level]}】${risk.text}`
+        ),
         ...(statement.sql
             ? [statement.executable ? statement.sql : commentOut(statement.sql)]
             : []),

@@ -20,8 +20,11 @@ import {
 import { cleanIpcError } from '@/lib/desktop/connection-profiles';
 import {
     renderStatement,
+    riskLevelText,
+    type MigrationRisk,
     type MigrationStatement,
 } from '@/lib/desktop/schema-compare';
+import { cn } from '@/lib/utils';
 
 interface ExecItem {
     statement: MigrationStatement;
@@ -47,7 +50,38 @@ export interface SyncToDatabaseDialogProps {
     getConnection: () => Promise<DatabaseConnection | null>;
     /** Called after a run that changed the database */
     onExecuted: () => void;
+    /** Hands the statements to the AI assistant for a risk review */
+    onAiReview?: (statements: MigrationStatement[]) => void;
 }
+
+const RiskList: React.FC<{ risks?: MigrationRisk[] }> = ({ risks }) =>
+    risks?.length ? (
+        <div className="flex flex-col gap-0.5">
+            {risks.map((risk, index) => (
+                <div key={index} className="flex items-start gap-1.5 text-xs">
+                    <span
+                        className={cn(
+                            'shrink-0 rounded px-1 py-px text-[10px] font-medium',
+                            risk.level === 'high'
+                                ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                        )}
+                    >
+                        {riskLevelText[risk.level]}
+                    </span>
+                    <span
+                        className={
+                            risk.level === 'high'
+                                ? 'text-red-700 dark:text-red-300'
+                                : 'text-muted-foreground'
+                        }
+                    >
+                        {risk.text}
+                    </span>
+                </div>
+            ))}
+        </div>
+    ) : null;
 
 export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
     open,
@@ -59,6 +93,7 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
     isProd,
     getConnection,
     onExecuted,
+    onAiReview,
 }) => {
     const [items, setItems] = useState<ExecItem[]>([]);
     const [confirming, setConfirming] = useState(false);
@@ -83,6 +118,12 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
     const selected = executable.filter(
         (item) => item.checked && item.sql.trim()
     );
+    const riskCount = (level: MigrationRisk['level']) =>
+        selected.filter((item) =>
+            item.statement.risks?.some((risk) => risk.level === level)
+        ).length;
+    const highCount = riskCount('high');
+    const mediumCount = riskCount('medium');
 
     const update = (index: number, patch: Partial<ExecItem>) =>
         setItems((list) =>
@@ -157,6 +198,24 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
                     </DialogDescription>
                 </DialogHeader>
 
+                {highCount || mediumCount ? (
+                    <div
+                        className={cn(
+                            'rounded-md border px-3 py-2 text-sm',
+                            highCount
+                                ? 'border-red-300 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
+                                : 'border-amber-300 bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                        )}
+                    >
+                        选中的语句里
+                        {highCount ? ` ${highCount} 条有高风险` : ''}
+                        {highCount && mediumCount ? '，' : ''}
+                        {mediumCount ? ` ${mediumCount} 条需要注意` : ''}
+                        。风险由本地规则判断，执行前请逐条核对
+                        {onAiReview ? '，也可以让 AI 逐条解释影响' : ''}。
+                    </div>
+                ) : null}
+
                 <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
                     {executable.length === 0 ? (
                         <div className="text-sm text-muted-foreground">
@@ -209,6 +268,7 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
                                             </span>
                                         ) : null}
                                     </div>
+                                    <RiskList risks={item.statement.risks} />
                                     <Textarea
                                         className="min-h-0 font-mono text-xs"
                                         rows={Math.min(
@@ -289,6 +349,23 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
                         {message?.text}
                     </div>
                     <div className="flex gap-2">
+                        {onAiReview ? (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={executing || !items.length}
+                                onClick={() =>
+                                    onAiReview(
+                                        items.map((item) => ({
+                                            ...item.statement,
+                                            sql: item.sql,
+                                        }))
+                                    )
+                                }
+                            >
+                                AI 风险审查
+                            </Button>
+                        ) : null}
                         <Button
                             type="button"
                             variant="secondary"
