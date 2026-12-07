@@ -9,6 +9,7 @@ import { useFocusOn } from '@/hooks/use-focus-on';
 import { cn } from '@/lib/utils';
 import { applyProposalItems, findTable } from '@/lib/ai/proposal';
 import { updateProposal, type ChatProposal } from '@/lib/ai/ai-chat-store';
+import { snapshotTables } from '@/lib/ai/memory-consolidation';
 
 const STATUS_LABEL: Record<ChatProposal['status'], string> = {
     pending: '待确认',
@@ -93,6 +94,11 @@ export const AiProposalCard: React.FC<{
         updateProposal(sessionKey, proposal.id, {
             status: 'applied',
             appliedItemIds: items.map((i) => i.id),
+            appliedTables: snapshotTables(
+                result.tables,
+                result.touchedTableIds,
+                databaseType
+            ),
         });
         if (result.touchedTableIds[0]) focusOnTable(result.touchedTableIds[0]);
         toast({

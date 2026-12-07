@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         send: (request) => ipcRenderer.invoke('ai:send', request),
         stop: () => ipcRenderer.invoke('ai:stop'),
         reset: (sessionKey) => ipcRenderer.invoke('ai:reset', sessionKey),
+        completeJson: (request) =>
+            ipcRenderer.invoke('ai:complete-json', request),
         respondTool: (requestId, result) =>
             ipcRenderer.invoke('ai:tool-response', requestId, result),
         onEvent: (listener) => {

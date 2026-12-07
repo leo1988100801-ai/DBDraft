@@ -24,12 +24,15 @@ import {
     resolveProjectModel,
     useAiSettings,
 } from '@/lib/ai/ai-settings-store';
-import { resetChat, useChat } from '@/lib/ai/ai-chat-store';
+import { getChat, resetChat, useChat } from '@/lib/ai/ai-chat-store';
+import { useChartDB } from '@/hooks/use-chartdb';
+import { runConsolidation } from './memory-upkeep';
 import { QUICK_ACTIONS, setAiPanelOpen } from './ai-panel-store';
 import { AiComposer } from './ai-composer';
 import { AiProposalCard } from './ai-proposal-card';
 import {
     AiAssistantMessage,
+    AiConsolidationCard,
     AiMemoryItem,
     AiNotice,
     AiToolCard,
@@ -47,6 +50,7 @@ export const AiPanel: React.FC = () => {
     const { settings, runtime } = useAiSettings();
     const sessionKey = project?.project.id ?? '';
     const chat = useChat(sessionKey);
+    const { tables, databaseType } = useChartDB();
     const [draft, setDraft] = useState('');
     const [memoryOpen, setMemoryOpen] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -73,8 +77,18 @@ export const AiPanel: React.FC = () => {
 
     const newChat = () => {
         if (chat.status !== 'idle') return;
+        const previous = getChat(sessionKey);
         resetChat(sessionKey);
         aiBridge?.reset(sessionKey);
+        void runConsolidation({
+            projectId: sessionKey,
+            chat: previous,
+            from: previous.consolidatedUpTo ?? 0,
+            tables,
+            databaseType,
+            modelId: model?.id,
+            previous: true,
+        });
     };
 
     const disabledReason = !ai?.enabled
@@ -243,6 +257,14 @@ export const AiPanel: React.FC = () => {
                                         item={item}
                                     />
                                 );
+                            case 'consolidation':
+                                return (
+                                    <AiConsolidationCard
+                                        key={item.id}
+                                        sessionKey={sessionKey}
+                                        item={item}
+                                    />
+                                );
                             case 'proposal': {
                                 const proposal =
                                     chat.proposals[item.proposalId];
@@ -259,6 +281,11 @@ export const AiPanel: React.FC = () => {
                     {chat.status !== 'idle' ? (
                         <div className="animate-pulse text-xs text-muted-foreground">
                             {STATUS_TEXT[chat.status]}
+                        </div>
+                    ) : null}
+                    {chat.consolidating ? (
+                        <div className="animate-pulse text-xs text-muted-foreground">
+                            正在整理记忆…
                         </div>
                     ) : null}
                 </div>

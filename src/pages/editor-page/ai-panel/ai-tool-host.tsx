@@ -1,15 +1,28 @@
 import { useEffect, useRef } from 'react';
 import { useChartDB } from '@/hooks/use-chartdb';
-import { aiBridge } from '@/lib/ai/ai-settings-store';
+import {
+    aiBridge,
+    resolveProjectModel,
+    useAiSettings,
+} from '@/lib/ai/ai-settings-store';
 import {
     addProposal,
     appendMemoryItem,
+    getChat,
     handleAiEvent,
+    setConsolidatedUpTo,
     setSentMemory,
+    useChat,
 } from '@/lib/ai/ai-chat-store';
 import { runAiTool } from '@/lib/ai/ai-tools';
-import { addMemory, projectMemoryText } from '@/lib/ai/project-memory';
+import {
+    addMemory,
+    projectMemoryText,
+    searchMemory,
+} from '@/lib/ai/project-memory';
+import { hasNewUserContent } from '@/lib/ai/memory-consolidation';
 import { getProjectAi } from '@/lib/desktop/project/project-store';
+import { CONSOLIDATE_IDLE_MS, runConsolidation } from './memory-upkeep';
 
 /**
  * Answers the assistant's tool calls from the live diagram and feeds chat
@@ -22,8 +35,36 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
     const { currentDiagram } = useChartDB();
     const diagramRef = useRef(currentDiagram);
     diagramRef.current = currentDiagram;
+    const { settings } = useAiSettings();
+    const settingsRef = useRef(settings);
+    settingsRef.current = settings;
+    const chat = useChat(sessionKey);
 
     useEffect(() => aiBridge?.onEvent(handleAiEvent), []);
+
+    useEffect(() => {
+        if (chat.status !== 'idle' || chat.consolidating) return;
+        const from = chat.consolidatedUpTo ?? 0;
+        if (!hasNewUserContent(chat, from)) return;
+        const timer = setTimeout(() => {
+            const current = getChat(sessionKey);
+            if (current.status !== 'idle') return;
+            setConsolidatedUpTo(sessionKey, current.items.length);
+            const diagram = diagramRef.current;
+            void runConsolidation({
+                projectId: sessionKey,
+                chat: current,
+                from,
+                tables: diagram.tables ?? [],
+                databaseType: diagram.databaseType,
+                modelId: resolveProjectModel(
+                    settingsRef.current,
+                    getProjectAi()
+                )?.id,
+            });
+        }, CONSOLIDATE_IDLE_MS);
+        return () => clearTimeout(timer);
+    }, [chat, sessionKey]);
 
     useEffect(
         () =>
@@ -57,6 +98,8 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
                             }
                             return added;
                         },
+                        searchMemory: (query) =>
+                            searchMemory(getProjectAi(), query),
                     });
                 } catch (error) {
                     result = {

@@ -22,6 +22,8 @@ export interface AiToolContext {
     addMemory?: (
         text: string
     ) => { ok: true; masked: boolean } | { ok: false; error: string };
+    /** Searches long-term memory and conversation digests. */
+    searchMemory?: (query: string) => { kind: string; text: string }[];
 }
 
 const MAX_OVERVIEW_TABLES = 500;
@@ -184,6 +186,22 @@ export const runAiTool = (
             if (!result.ok) return { text: result.error, isError: true };
             return {
                 text: `已记入项目记忆${result.masked ? '（疑似密钥的内容已打码）' : ''}。用户可以在对话里撤回，或在“项目记忆”里修改。`,
+            };
+        }
+        case 'search_memory': {
+            const query = typeof input.query === 'string' ? input.query : '';
+            if (!query.trim()) {
+                return { text: 'query 不能为空', isError: true };
+            }
+            const hits = context.searchMemory?.(query) ?? [];
+            if (!hits.length) return { text: '没有找到相关的历史记忆' };
+            return {
+                text: hits
+                    .map(
+                        (h, i) =>
+                            `${i + 1}. ${h.kind === 'archive' ? '【历史摘要】' : '【长期记忆】'}${h.text}`
+                    )
+                    .join('\n\n'),
             };
         }
         default:

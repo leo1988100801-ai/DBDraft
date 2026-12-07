@@ -62,6 +62,8 @@ function compactEvent(event) {
             };
         case 'turn/end':
             return { type: 'turn-end', reason: data.reason?.kind ?? null };
+        case 'compaction/summary':
+            return { type: 'compaction' };
         default:
             return null;
     }

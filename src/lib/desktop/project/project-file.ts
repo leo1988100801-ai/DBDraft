@@ -29,7 +29,21 @@ export interface ProjectUiState {
 export interface ProjectAiMemory {
     id: string;
     text: string;
-    source: 'ai' | 'user';
+    /** `auto` comes from consolidating a finished conversation. */
+    source: 'ai' | 'user' | 'auto';
+    createdAt: string;
+    updatedAt?: string;
+    lastUsedAt?: string;
+    useCount?: number;
+}
+
+/** Cold memory: the digest of one finished conversation. */
+export interface ProjectAiArchive {
+    id: string;
+    title: string;
+    summary: string;
+    decisions: string[];
+    tables: string[];
     createdAt: string;
 }
 
@@ -39,7 +53,12 @@ export interface ProjectAiSettings {
     preferredModel?: { vendor: string; model: string };
     /** Team conventions written by the user, sent to the assistant. */
     rules?: string;
+    /** Long-term memory, sent with every new conversation. */
     memories?: ProjectAiMemory[];
+    /** Cold memory, searched on demand. */
+    archives?: ProjectAiArchive[];
+    /** Consolidating finished conversations is on unless this is false. */
+    autoMemory?: boolean;
     /** Lets the assistant read text files next to the project file. */
     allowProjectFiles?: boolean;
 }
@@ -47,27 +66,58 @@ export interface ProjectAiSettings {
 export const MAX_AI_RULES_LENGTH = 20000;
 export const MAX_AI_MEMORY_LENGTH = 500;
 export const MAX_AI_MEMORIES = 100;
+export const MAX_AI_ARCHIVES = 60;
+export const MAX_AI_ARCHIVE_SUMMARY = 1500;
+export const MAX_AI_ARCHIVE_ITEMS = 12;
 
-const parseMemories = (value: unknown): ProjectAiMemory[] =>
+const records = (value: unknown, key: string) =>
+    Array.isArray(value)
+        ? value.filter(
+              (m): m is Record<string, unknown> =>
+                  !!m &&
+                  typeof m === 'object' &&
+                  typeof (m as Record<string, unknown>)[key] === 'string'
+          )
+        : [];
+
+const isoOr = (value: unknown, fallback?: string) =>
+    typeof value === 'string' ? value : fallback;
+
+const stringList = (value: unknown, max: number, length: number) =>
     Array.isArray(value)
         ? value
-              .filter(
-                  (m): m is Record<string, unknown> =>
-                      !!m &&
-                      typeof m === 'object' &&
-                      typeof (m as { text?: unknown }).text === 'string'
-              )
-              .slice(0, MAX_AI_MEMORIES)
-              .map((m) => ({
-                  id: typeof m.id === 'string' ? m.id : generateId(),
-                  text: String(m.text).slice(0, MAX_AI_MEMORY_LENGTH),
-                  source: m.source === 'ai' ? 'ai' : 'user',
-                  createdAt:
-                      typeof m.createdAt === 'string'
-                          ? m.createdAt
-                          : new Date().toISOString(),
-              }))
+              .filter((s): s is string => typeof s === 'string' && !!s.trim())
+              .slice(0, max)
+              .map((s) => s.slice(0, length))
         : [];
+
+const parseMemories = (value: unknown): ProjectAiMemory[] =>
+    records(value, 'text')
+        .slice(0, MAX_AI_MEMORIES)
+        .map((m) => ({
+            id: typeof m.id === 'string' ? m.id : generateId(),
+            text: String(m.text).slice(0, MAX_AI_MEMORY_LENGTH),
+            source:
+                m.source === 'ai' || m.source === 'auto' ? m.source : 'user',
+            createdAt: isoOr(m.createdAt, new Date().toISOString())!,
+            ...(isoOr(m.updatedAt) ? { updatedAt: isoOr(m.updatedAt) } : {}),
+            ...(isoOr(m.lastUsedAt) ? { lastUsedAt: isoOr(m.lastUsedAt) } : {}),
+            ...(typeof m.useCount === 'number' && m.useCount > 0
+                ? { useCount: Math.floor(m.useCount) }
+                : {}),
+        }));
+
+const parseArchives = (value: unknown): ProjectAiArchive[] =>
+    records(value, 'summary')
+        .slice(-MAX_AI_ARCHIVES)
+        .map((a) => ({
+            id: typeof a.id === 'string' ? a.id : generateId(),
+            title: String(a.title ?? '').slice(0, 80) || '对话摘要',
+            summary: String(a.summary).slice(0, MAX_AI_ARCHIVE_SUMMARY),
+            decisions: stringList(a.decisions, MAX_AI_ARCHIVE_ITEMS, 300),
+            tables: stringList(a.tables, 40, 120),
+            createdAt: isoOr(a.createdAt, new Date().toISOString())!,
+        }));
 
 export interface ProjectMeta {
     id: string;
@@ -90,12 +140,15 @@ const parseAiSettings = (value: unknown): ProjectAiSettings | undefined => {
     const v = value as Record<string, unknown>;
     const preferred = v.preferredModel as Record<string, unknown> | undefined;
     const memories = parseMemories(v.memories);
+    const archives = parseArchives(v.archives);
     return {
         enabled: v.enabled === true,
         ...(typeof v.rules === 'string' && v.rules.trim()
             ? { rules: v.rules.slice(0, MAX_AI_RULES_LENGTH) }
             : {}),
         ...(memories.length ? { memories } : {}),
+        ...(archives.length ? { archives } : {}),
+        ...(v.autoMemory === false ? { autoMemory: false } : {}),
         ...(v.allowProjectFiles === true ? { allowProjectFiles: true } : {}),
         ...(preferred &&
         typeof preferred.vendor === 'string' &&

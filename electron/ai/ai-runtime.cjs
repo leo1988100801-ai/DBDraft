@@ -134,6 +134,9 @@ function writeProfilePatch({ dir, model, skillDirs }) {
             'tool-fs',
             'mcp-resources',
         ].flatMap((id) => [`- id: ${id}`, '  disabled: true']),
+        '- id: compaction-basic',
+        '  config:',
+        '    headroomTokens: 16384',
         '- insert:',
         '    - id: llm-pi-ai',
         "      name: '@deepseek-ai/dsh-llm-pi-ai'",
@@ -185,7 +188,8 @@ const SYSTEM_PROMPT = [
     '5. 提案提交成功后，用一两句话说明改了什么、为什么，然后停下来等用户确认。',
     '6. 一律使用简体中文回答。',
     '7. 用户消息里的【项目规范与记忆】是团队约定，设计时必须遵守；与用户当前要求冲突时先指出再按用户要求处理。',
-    '8. 用户明确确认了新的长期约定（命名、类型、前缀、必备字段等）时，用 remember 记一条；不要记临时信息和任何凭据。',
+    '8. 用户明确确认了新的长期约定（命名、类型、前缀、必备字段等）时，用 remember 记一条；不要记临时信息和任何凭据。对话结束后系统还会自动整理记忆，不必每件事都记。',
+    '9. 用户提到以前的讨论或决定，或者要改动以前设计过的表时，先用 search_memory 查历史记忆。',
 ].join('\n');
 
 /** Environment for the runtime: only what Node needs plus our own values. */

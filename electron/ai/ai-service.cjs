@@ -236,6 +236,7 @@ function registerAiIpc(ipcMain, guard) {
         dshSessions.delete(String(sessionKey));
         return true;
     });
+    handle('ai:complete-json', (_e, request) => settings.completeJson(request));
     handle('ai:tool-response', (_e, requestId, result) => {
         const pending = pendingTools.get(requestId);
         if (!pending) return false;

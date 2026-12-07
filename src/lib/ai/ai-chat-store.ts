@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { generateId } from '@/lib/utils';
 import type { AiEvent } from './ai-bridge';
 import type { AiProposalItem } from './proposal';
+import type { MemoryChange } from './memory-consolidation';
 
 export type ChatItem =
     | {
@@ -30,9 +31,24 @@ export type ChatItem =
           text: string;
           masked: boolean;
           withdrawn?: boolean;
+      }
+    | {
+          kind: 'consolidation';
+          id: string;
+          /** Set when the card summarizes the previous conversation. */
+          previous?: boolean;
+          archiveTitle?: string;
+          changes: MemoryChange[];
+          undone: number[];
       };
 
 export type ProposalStatus = 'pending' | 'applied' | 'discarded';
+
+/** Table shape right after a proposal was applied, to spot later edits. */
+export interface AppliedTableSnapshot {
+    name: string;
+    fields: { name: string; type: string }[];
+}
 
 export interface ChatProposal {
     id: string;
@@ -42,6 +58,7 @@ export interface ChatProposal {
     status: ProposalStatus;
     selected: Record<string, boolean>;
     appliedItemIds: string[];
+    appliedTables?: AppliedTableSnapshot[];
     createdAt: number;
 }
 
@@ -55,6 +72,9 @@ export interface ChatState {
     proposalCount: number;
     /** Project rules and memory as last sent in this conversation. */
     sentMemory?: string;
+    /** Items before this index are already consolidated into memory. */
+    consolidatedUpTo?: number;
+    consolidating?: boolean;
 }
 
 const EMPTY: ChatState = {
@@ -137,6 +157,32 @@ export const markMemoryWithdrawn = (key: string, itemId: string) =>
         items: chat.items.map((item) =>
             item.kind === 'memory' && item.id === itemId
                 ? { ...item, withdrawn: true }
+                : item
+        ),
+    }));
+
+export const setConsolidatedUpTo = (key: string, index: number) =>
+    update(key, (chat) => ({ ...chat, consolidatedUpTo: index }));
+
+export const setConsolidating = (key: string, consolidating: boolean) =>
+    update(key, (chat) => ({ ...chat, consolidating }));
+
+export const appendConsolidationItem = (
+    key: string,
+    card: { previous?: boolean; archiveTitle?: string; changes: MemoryChange[] }
+) =>
+    push(key, { kind: 'consolidation', id: generateId(), undone: [], ...card });
+
+export const markConsolidationUndone = (
+    key: string,
+    itemId: string,
+    index: number
+) =>
+    update(key, (chat) => ({
+        ...chat,
+        items: chat.items.map((item) =>
+            item.kind === 'consolidation' && item.id === itemId
+                ? { ...item, undone: [...item.undone, index] }
                 : item
         ),
     }));
@@ -261,6 +307,13 @@ export const handleAiEvent = (event: AiEvent) => {
             }));
             return;
         case 'turn-end':
+            return;
+        case 'compaction':
+            appendNotice(
+                key,
+                'info',
+                '对话较长，较早的内容已自动压缩成摘要，最近几轮保留原文'
+            );
             return;
     }
 };

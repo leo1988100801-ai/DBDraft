@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
+    Archive,
     BookMarked,
     ChevronDown,
     ChevronRight,
@@ -13,8 +14,16 @@ import { useChartDB } from '@/hooks/use-chartdb';
 import { useFocusOn } from '@/hooks/use-focus-on';
 import { cn } from '@/lib/utils';
 import { findTable } from '@/lib/ai/proposal';
-import { markMemoryWithdrawn, type ChatItem } from '@/lib/ai/ai-chat-store';
+import {
+    markConsolidationUndone,
+    markMemoryWithdrawn,
+    type ChatItem,
+} from '@/lib/ai/ai-chat-store';
 import { removeMemory } from '@/lib/ai/project-memory';
+import {
+    undoMemoryChange,
+    type MemoryChange,
+} from '@/lib/ai/memory-consolidation';
 
 const shortToolName = (name: string) => name.replace(/^mcp__dbdraft__/, '');
 
@@ -40,6 +49,8 @@ const toolTitle = (name: string, args: string) => {
             return '提交变更提案';
         case 'remember':
             return '写入项目记忆';
+        case 'search_memory':
+            return `查找历史记忆：${typeof a.query === 'string' ? a.query : ''}`;
         case 'list_project_files':
             return `查看项目文件夹${typeof a.keyword === 'string' && a.keyword ? `（${a.keyword}）` : ''}`;
         case 'read_project_file':
@@ -268,6 +279,77 @@ export const AiNotice: React.FC<{
         )}
     >
         {item.text}
+    </div>
+);
+
+const CHANGE_LABEL: Record<MemoryChange['op'], string> = {
+    add: '新增',
+    update: '更新',
+    remove: '删除',
+    demote: '移到历史摘要',
+};
+
+const changeText = (change: MemoryChange) =>
+    change.op === 'update' ? change.after : change.memory.text;
+
+export const AiConsolidationCard: React.FC<{
+    sessionKey: string;
+    item: Extract<ChatItem, { kind: 'consolidation' }>;
+}> = ({ sessionKey, item }) => (
+    <div className="flex flex-col gap-1 rounded-md border border-dashed px-2 py-1.5 text-xs">
+        <div className="flex items-center gap-1.5 text-muted-foreground">
+            <Archive className="size-3.5 shrink-0 text-primary" />
+            {item.previous ? '上一段对话已整理进记忆' : '已自动整理记忆'}
+        </div>
+        {item.archiveTitle ? (
+            <div className="pl-5">
+                <span className="text-muted-foreground">历史摘要：</span>
+                {item.archiveTitle}
+            </div>
+        ) : null}
+        {item.changes.map((change, index) => {
+            const undone = item.undone.includes(index);
+            return (
+                <div key={index} className="flex items-start gap-2 pl-5">
+                    <div
+                        className={cn(
+                            'min-w-0 flex-1',
+                            undone && 'text-muted-foreground line-through'
+                        )}
+                    >
+                        <span className="text-muted-foreground">
+                            长期记忆{CHANGE_LABEL[change.op]}：
+                        </span>
+                        {changeText(change)}
+                        {change.op === 'update' ? (
+                            <span className="block text-muted-foreground">
+                                原来：{change.before}
+                            </span>
+                        ) : null}
+                    </div>
+                    {undone ? (
+                        <span className="shrink-0 text-muted-foreground">
+                            已撤回
+                        </span>
+                    ) : (
+                        <button
+                            type="button"
+                            className="shrink-0 text-primary hover:underline"
+                            onClick={() => {
+                                undoMemoryChange(change);
+                                markConsolidationUndone(
+                                    sessionKey,
+                                    item.id,
+                                    index
+                                );
+                            }}
+                        >
+                            撤回
+                        </button>
+                    )}
+                </div>
+            );
+        })}
     </div>
 );
 

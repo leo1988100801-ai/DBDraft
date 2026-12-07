@@ -206,6 +206,21 @@ const TOOLS = [
             required: ['text'],
         },
     },
+    {
+        name: 'search_memory',
+        description:
+            '按关键词检索本项目的长期记忆和历史对话摘要（以前做过的决定、原因、放弃过的方案）。用户提到“之前、上次、为什么当时”，或要改动以前讨论过的表时先查一下。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                query: {
+                    type: 'string',
+                    description: '关键词，可以是表名、字段名或主题，空格分隔',
+                },
+            },
+            required: ['query'],
+        },
+    },
 ];
 
 const MAX_BODY = 4 * 1024 * 1024;

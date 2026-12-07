@@ -179,7 +179,68 @@ async function testModel(draft) {
     }
 }
 
+const MAX_COMPLETE_INPUT = 120000;
+
+/** A single JSON-mode chat completion, used for background memory upkeep. */
+async function completeJson(request) {
+    const model = resolveModel(request?.modelId);
+    if (!model) return { ok: false, error: '还没有配置模型' };
+    if (!model.apiKey) return { ok: false, error: '模型没有可用的 API Key' };
+    const system = String(request?.system ?? '').slice(0, 20000);
+    const user = String(request?.user ?? '').slice(0, MAX_COMPLETE_INPUT);
+    if (!user) return { ok: false, error: '内容为空' };
+    const baseURL = String(model.baseURL).replace(/\/+$/, '');
+    const call = (jsonMode) =>
+        fetch(`${baseURL}/chat/completions`, {
+            method: 'POST',
+            headers: {
+                'content-type': 'application/json',
+                authorization: `Bearer ${model.apiKey}`,
+            },
+            body: JSON.stringify({
+                model: model.model,
+                temperature: 0.2,
+                max_tokens: 4000,
+                ...(jsonMode
+                    ? { response_format: { type: 'json_object' } }
+                    : {}),
+                messages: [
+                    { role: 'system', content: system },
+                    { role: 'user', content: user },
+                ],
+            }),
+            signal: AbortSignal.timeout(120000),
+        });
+    try {
+        let response = await call(true);
+        // Some OpenAI-compatible routes reject response_format.
+        if (response.status === 400) response = await call(false);
+        if (!response.ok) {
+            const body = (await response.text()).slice(0, 300);
+            return {
+                ok: false,
+                error: `HTTP ${response.status}${body ? `：${body}` : ''}`,
+            };
+        }
+        const data = await response.json();
+        const text = data?.choices?.[0]?.message?.content;
+        if (typeof text !== 'string' || !text.trim()) {
+            return { ok: false, error: '模型没有返回内容' };
+        }
+        return { ok: true, text };
+    } catch (error) {
+        return {
+            ok: false,
+            error:
+                error?.name === 'TimeoutError'
+                    ? '请求超时（120 秒）'
+                    : String(error?.message ?? error),
+        };
+    }
+}
+
 module.exports = {
+    completeJson,
     publicSettings,
     saveModel,
     deleteModel,

@@ -121,10 +121,17 @@ const writeProject = async (targetPath?: string) => {
         const result = await bridge.write(path, serializeProject(file));
         if (!state || state.project.id !== current.project.id) return;
         if (targetPath) sessionStorage.setItem(SESSION_KEY, result.path);
+        // AI settings or connections may have changed while writing.
         setState({
             ...state,
             path: result.path,
-            project: file,
+            project: {
+                ...state.project,
+                name: file.name,
+                updatedAt: file.updatedAt,
+                ui: file.ui,
+                diagram: file.diagram,
+            },
             status: revision === savingRevision ? 'saved' : 'dirty',
             error: undefined,
             lastSavedAt: result.savedAt,

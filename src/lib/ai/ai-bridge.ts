@@ -66,7 +66,8 @@ export type AiStreamEvent =
           text: string;
           reason?: string;
       }
-    | { type: 'turn-end'; reason: string | null };
+    | { type: 'turn-end'; reason: string | null }
+    | { type: 'compaction' };
 
 export type AiEvent = { sessionKey: string; runId: string } & (
     | { type: 'status'; status: 'starting' | 'running' }
@@ -99,6 +100,12 @@ export interface AiBridge {
     }) => Promise<{ runId: string }>;
     stop: () => Promise<boolean>;
     reset: (sessionKey: string) => Promise<boolean>;
+    /** One-shot completion outside the conversation, answering in JSON. */
+    completeJson: (request: {
+        modelId?: string | null;
+        system: string;
+        user: string;
+    }) => Promise<{ ok: true; text: string } | { ok: false; error: string }>;
     respondTool: (
         requestId: string,
         result: { text: string; isError?: boolean }
