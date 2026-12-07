@@ -8,8 +8,9 @@ description: MySQL / MariaDB 表结构设计规范：主键、类型、字符集
 ## 基本约定
 
 - 表名、字段名用小写下划线，表名用单数或业务前缀（如 `biz_order`），避免保留字。
-- 每张表必须有主键，推荐 `id bigint unsigned` 自增；分布式场景可用雪花 ID（仍为 bigint）。
-- 默认带 `created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP` 和 `updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`。
+- 每张表必须有主键，推荐 `id bigint` 自增；分布式场景可用雪花 ID（仍为 bigint）。
+- 默认带 `created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP` 和 `updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP`；需要自动更新时在字段注释里写明“ON UPDATE CURRENT_TIMESTAMP”。
+- 库稿的字段不记录 `unsigned`、`zerofill` 和 `ON UPDATE`：类型里不要写 unsigned，默认值里不要写 ON UPDATE；确实需要无符号时写进字段注释，导出 DDL 后再手工补上。
 - 软删除用 `is_deleted tinyint NOT NULL DEFAULT 0`，不要用 NULL 表示状态。
 - 表和字段都写中文注释。字符集用 `utf8mb4`。
 

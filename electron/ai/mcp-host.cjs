@@ -13,13 +13,17 @@ const fieldSchema = {
         type: {
             type: 'string',
             description:
-                '目标数据库的原生类型写法，如 varchar(64)、Decimal(18,2)、LowCardinality(String)',
+                '目标数据库的原生类型写法，如 varchar(64)、Decimal(18,2)、LowCardinality(String)；不要带 unsigned / zerofill，库稿不记录这类修饰',
         },
         nullable: { type: 'boolean' },
         primaryKey: { type: 'boolean' },
         unique: { type: 'boolean' },
         autoIncrement: { type: 'boolean' },
-        default: { type: ['string', 'null'] },
+        default: {
+            type: ['string', 'null'],
+            description:
+                '默认值表达式，如 0、CURRENT_TIMESTAMP；不要带 ON UPDATE',
+        },
         comment: { type: ['string', 'null'] },
     },
     required: ['name', 'type'],

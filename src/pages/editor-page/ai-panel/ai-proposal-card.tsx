@@ -83,6 +83,7 @@ export const AiProposalCard: React.FC<{
         });
         if (result.touchedTableIds[0]) focusOnTable(result.touchedTableIds[0]);
         toast({
+            duration: 15000,
             title: `已应用 ${items.length} 项变更`,
             description: '可以按 Ctrl+Z 一步撤销',
             action: (
@@ -235,6 +236,31 @@ export const AiProposalCard: React.FC<{
                         }
                     >
                         {expanded ? '收起' : '放弃'}
+                    </Button>
+                </div>
+            ) : null}
+
+            {!pending && !readonly ? (
+                <div className="mt-2 flex items-center gap-2">
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7"
+                        title={
+                            proposal.status === 'applied'
+                                ? '用 Ctrl+Z 撤销后，可以重新勾选并应用'
+                                : '恢复为待确认'
+                        }
+                        onClick={() => {
+                            setIssues([]);
+                            setExpanded(true);
+                            updateProposal(sessionKey, proposal.id, {
+                                status: 'pending',
+                                appliedItemIds: [],
+                            });
+                        }}
+                    >
+                        重新打开
                     </Button>
                 </div>
             ) : null}

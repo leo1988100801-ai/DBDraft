@@ -91,6 +91,14 @@ const bool = (value: unknown) =>
 const nullableStr = (value: unknown) =>
     value === null ? null : typeof value === 'string' ? value : undefined;
 
+/** Fields only keep the default expression; `ON UPDATE ...` has nowhere to go. */
+const defaultStr = (value: unknown) => {
+    const text = nullableStr(value);
+    if (typeof text !== 'string') return text;
+    const trimmed = text.replace(/\s+on\s+update\s+.*$/i, '').trim();
+    return trimmed === '' && text.trim() !== '' ? undefined : trimmed;
+};
+
 const parseFieldSpec = (value: unknown): AiFieldSpec | string => {
     if (!value || typeof value !== 'object') return '字段定义必须是对象';
     const v = value as Record<string, unknown>;
@@ -105,7 +113,7 @@ const parseFieldSpec = (value: unknown): AiFieldSpec | string => {
         primaryKey: bool(v.primaryKey),
         unique: bool(v.unique),
         autoIncrement: bool(v.autoIncrement),
-        default: nullableStr(v.default),
+        default: defaultStr(v.default),
         comment: nullableStr(v.comment),
     };
 };
@@ -210,7 +218,7 @@ export const parseChanges = (
                     primaryKey: bool(c.primaryKey),
                     unique: bool(c.unique),
                     autoIncrement: bool(c.autoIncrement),
-                    default: nullableStr(c.default),
+                    default: defaultStr(c.default),
                     comment: nullableStr(c.comment),
                 };
                 if (Object.values(updates).every((x) => x === undefined)) {
@@ -392,7 +400,10 @@ export const fieldTypeFromString = (
             },
         };
     }
-    const { base, args } = splitType(type);
+    // DBDraft fields have no unsigned/zerofill flag, and the quoted
+    // multi-word type would break DBML and SQL export.
+    const cleaned = type.replace(/\s+\b(unsigned|signed|zerofill)\b/gi, '');
+    const { base, args } = splitType(cleaned);
     const baseLower = base.toLowerCase();
     const known =
         getPreferredSynonym(baseLower, databaseType) ??
@@ -417,7 +428,7 @@ export const fieldTypeFromString = (
         }
     }
     if (!known) {
-        result.type = { ...dataType, name: type.trim().toLowerCase() };
+        result.type = { ...dataType, name: cleaned.trim().toLowerCase() };
     }
     return result;
 };

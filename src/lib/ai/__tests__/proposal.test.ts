@@ -250,6 +250,37 @@ describe('field types', () => {
             fieldTypeToString({ ...base, ...varchar }, DatabaseType.MYSQL)
         ).toBe('varchar(32)');
     });
+
+    it('drops MySQL modifiers the field model cannot hold', () => {
+        const id = fieldTypeFromString('bigint unsigned', DatabaseType.MYSQL);
+        expect(id.type).toEqual(
+            fieldTypeFromString('bigint', DatabaseType.MYSQL).type
+        );
+        const money = fieldTypeFromString(
+            'decimal(10,2) unsigned zerofill',
+            DatabaseType.MYSQL
+        );
+        expect(money.type.name).toBe('decimal');
+        expect([money.precision, money.scale]).toEqual([10, 2]);
+    });
+
+    it('strips ON UPDATE from defaults', () => {
+        const { changes, errors } = parseChanges([
+            {
+                action: 'add_field',
+                table: 'orders',
+                field: {
+                    name: 'updated_at',
+                    type: 'datetime',
+                    default: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
+                },
+            },
+        ]);
+        expect(errors).toEqual([]);
+        expect(changes[0]).toMatchObject({
+            field: { default: 'CURRENT_TIMESTAMP' },
+        });
+    });
 });
 
 describe('runAiTool', () => {
