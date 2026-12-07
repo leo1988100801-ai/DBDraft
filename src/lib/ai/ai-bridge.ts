@@ -161,6 +161,8 @@ export interface AiSkillImportPreview {
 
 export interface AiMarketSource {
     url: string;
+    /** The official source reads the working tree in development. */
+    displayUrl: string;
     title: string;
     official: boolean;
     error?: string;

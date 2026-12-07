@@ -186,6 +186,7 @@ function sources() {
         const hit = cache.get(s.url);
         return {
             ...s,
+            displayUrl: s.official ? OFFICIAL_URL : s.url,
             title: hit?.index?.title || (s.official ? 'DBDraft 官方源' : s.url),
             error: hit?.error,
         };

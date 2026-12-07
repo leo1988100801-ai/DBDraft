@@ -192,10 +192,16 @@ export const AiSettingsDialog: React.FC = () => {
                     <TabsList className="self-start">
                         <TabsTrigger value="models">模型</TabsTrigger>
                         <TabsTrigger value="skills">Skill 与规范</TabsTrigger>
+                        {aiBridge?.market ? (
+                            <TabsTrigger value="market">Skill 市场</TabsTrigger>
+                        ) : null}
                         <TabsTrigger value="agents">外部 Agent</TabsTrigger>
                     </TabsList>
                     <TabsContent value="skills">
                         <AiSkillsPanel />
+                    </TabsContent>
+                    <TabsContent value="market">
+                        <AiSkillsPanel market />
                     </TabsContent>
                     <TabsContent value="agents">
                         <AiAgentsPanel />

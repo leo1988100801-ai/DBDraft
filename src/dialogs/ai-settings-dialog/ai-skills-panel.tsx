@@ -10,7 +10,6 @@ import {
     FolderOpen,
     Pencil,
     Plus,
-    Store,
     Trash2,
 } from 'lucide-react';
 import { AiSkillMarket } from './ai-skill-market';
@@ -86,7 +85,11 @@ const draftOf = (skill: { content: string; databases: string[] | null }) => {
         : { ...draft, databases: skill.databases };
 };
 
-export const AiSkillsPanel: React.FC = () => {
+/** `market` shows the Skill market; installs still go through the import preview. */
+export const AiSkillsPanel: React.FC<{ market?: boolean }> = ({
+    market = false,
+}) => {
+    const home: View = market ? { mode: 'market' } : { mode: 'list' };
     const skillsBridge: AiSkillsBridge | undefined = aiBridge?.skills;
     const marketBridge = aiBridge?.market;
     const project = useProject();
@@ -95,7 +98,7 @@ export const AiSkillsPanel: React.FC = () => {
     const disabled = new Set(ai?.disabledSkills ?? []);
     const databaseType = project?.project.diagram.databaseType;
     const [list, setList] = useState<AiSkillList>({ builtin: [], global: [] });
-    const [view, setView] = useState<View>({ mode: 'list' });
+    const [view, setView] = useState<View>(home);
     const [error, setError] = useState<string>();
     const [message, setMessage] = useState<string>();
 
@@ -307,12 +310,6 @@ export const AiSkillsPanel: React.FC = () => {
                 market={marketBridge}
                 projectSkillNames={projectSkills.map((s) => s.name)}
                 notice={notice}
-                onBack={() => {
-                    setMessage(undefined);
-                    setError(undefined);
-                    void refresh();
-                    setView({ mode: 'list' });
-                }}
                 onInstall={(source, name) =>
                     run(async () => {
                         const preview = await marketBridge.prepareInstall(
@@ -430,20 +427,6 @@ export const AiSkillsPanel: React.FC = () => {
                     <FileArchive className="size-4" />
                     导入压缩包
                 </Button>
-                {marketBridge ? (
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1"
-                        onClick={() => {
-                            setMessage(undefined);
-                            setView({ mode: 'market' });
-                        }}
-                    >
-                        <Store className="size-4" />
-                        Skill 市场
-                    </Button>
-                ) : null}
             </div>
             {notice}
             <div className="flex max-h-[26rem] flex-col gap-1 overflow-y-auto">

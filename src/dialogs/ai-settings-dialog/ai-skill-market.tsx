@@ -38,9 +38,8 @@ export const AiSkillMarket: React.FC<{
     market: AiMarketBridge;
     projectSkillNames: string[];
     notice: React.ReactNode;
-    onBack: () => void;
     onInstall: (source: string, name: string) => void;
-}> = ({ market, projectSkillNames, notice, onBack, onInstall }) => {
+}> = ({ market, projectSkillNames, notice, onInstall }) => {
     const [sources, setSources] = useState<AiMarketSource[]>([]);
     const [skills, setSkills] = useState<AiMarketSkill[]>([]);
     const [source, setSource] = useState('');
@@ -153,20 +152,10 @@ export const AiSkillMarket: React.FC<{
 
     return (
         <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-                <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 gap-1 px-2"
-                    onClick={onBack}
-                >
-                    <ArrowLeft className="size-4" />
-                    返回
-                </Button>
-                <span className="font-medium">Skill 市场</span>
-                <span className="text-xs text-muted-foreground">
-                    只包含文本规范，安装前可以预览和修改
-                </span>
+            <div className="text-xs text-muted-foreground">
+                从来源浏览和安装
+                Skill。市场里只有文本规范，不会执行代码；安装前可以预览和修改，装好后在「Skill
+                与规范」页管理。
             </div>
             <div className="flex items-center gap-2">
                 <select
@@ -217,8 +206,11 @@ export const AiSkillMarket: React.FC<{
                             <span className="shrink-0 font-medium">
                                 {s.title}
                             </span>
-                            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
-                                {s.url}
+                            <span
+                                className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground"
+                                title={s.displayUrl}
+                            >
+                                {s.displayUrl}
                             </span>
                             {s.error ? (
                                 <span className="shrink-0 text-destructive">
