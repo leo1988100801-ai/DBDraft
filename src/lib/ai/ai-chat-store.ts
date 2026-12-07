@@ -1,0 +1,222 @@
+import { useSyncExternalStore } from 'react';
+import { generateId } from '@/lib/utils';
+import type { AiEvent } from './ai-bridge';
+import type { AiProposalItem } from './proposal';
+
+export type ChatItem =
+    | {
+          kind: 'user';
+          id: string;
+          text: string;
+          images: { name: string; dataUrl: string }[];
+      }
+    | { kind: 'assistant'; id: string; text: string; reasoning: string }
+    | {
+          kind: 'tool';
+          id: string;
+          callId: string;
+          name: string;
+          args: string;
+          result?: string;
+          isError?: boolean;
+      }
+    | { kind: 'proposal'; id: string; proposalId: string }
+    | { kind: 'notice'; id: string; tone: 'error' | 'info'; text: string };
+
+export type ProposalStatus = 'pending' | 'applied' | 'discarded';
+
+export interface ChatProposal {
+    id: string;
+    number: number;
+    summary: string;
+    items: AiProposalItem[];
+    status: ProposalStatus;
+    selected: Record<string, boolean>;
+    appliedItemIds: string[];
+    createdAt: number;
+}
+
+export type ChatStatus = 'idle' | 'starting' | 'running';
+
+export interface ChatState {
+    items: ChatItem[];
+    proposals: Record<string, ChatProposal>;
+    status: ChatStatus;
+    runId?: string;
+    proposalCount: number;
+}
+
+const EMPTY: ChatState = {
+    items: [],
+    proposals: {},
+    status: 'idle',
+    proposalCount: 0,
+};
+
+const chats = new Map<string, ChatState>();
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((listener) => listener());
+
+const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+};
+
+export const getChat = (key: string): ChatState => chats.get(key) ?? EMPTY;
+
+const update = (key: string, fn: (chat: ChatState) => ChatState) => {
+    chats.set(key, fn(getChat(key)));
+    emit();
+};
+
+const push = (key: string, item: ChatItem) =>
+    update(key, (chat) => ({ ...chat, items: [...chat.items, item] }));
+
+export const useChat = (key: string) =>
+    useSyncExternalStore(subscribe, () => getChat(key));
+
+export const isChatBusy = (key: string) => getChat(key).status !== 'idle';
+
+export const appendUserMessage = (
+    key: string,
+    text: string,
+    images: { name: string; dataUrl: string }[] = []
+) => {
+    push(key, { kind: 'user', id: generateId(), text, images });
+    update(key, (chat) => ({ ...chat, status: 'starting' }));
+};
+
+export const appendNotice = (
+    key: string,
+    tone: 'error' | 'info',
+    text: string
+) => push(key, { kind: 'notice', id: generateId(), tone, text });
+
+export const markSendFailed = (key: string, error: string) => {
+    update(key, (chat) => ({ ...chat, status: 'idle', runId: undefined }));
+    appendNotice(key, 'error', error);
+};
+
+export const resetChat = (key: string) => {
+    chats.delete(key);
+    emit();
+};
+
+export const addProposal = (
+    key: string,
+    summary: string,
+    items: AiProposalItem[]
+): number => {
+    const id = generateId();
+    let number = 0;
+    update(key, (chat) => {
+        number = chat.proposalCount + 1;
+        return {
+            ...chat,
+            proposalCount: number,
+            proposals: {
+                ...chat.proposals,
+                [id]: {
+                    id,
+                    number,
+                    summary,
+                    items,
+                    status: 'pending',
+                    selected: Object.fromEntries(
+                        items.map((item) => [item.id, true])
+                    ),
+                    appliedItemIds: [],
+                    createdAt: Date.now(),
+                },
+            },
+            items: [
+                ...chat.items,
+                { kind: 'proposal', id: generateId(), proposalId: id },
+            ],
+        };
+    });
+    return number;
+};
+
+export const updateProposal = (
+    key: string,
+    proposalId: string,
+    patch: Partial<ChatProposal>
+) =>
+    update(key, (chat) => {
+        const current = chat.proposals[proposalId];
+        if (!current) return chat;
+        return {
+            ...chat,
+            proposals: {
+                ...chat.proposals,
+                [proposalId]: { ...current, ...patch },
+            },
+        };
+    });
+
+export const handleAiEvent = (event: AiEvent) => {
+    const key = event.sessionKey;
+    const chat = getChat(key);
+    switch (event.type) {
+        case 'status':
+            update(key, (c) => ({
+                ...c,
+                status: event.status,
+                runId: event.runId,
+            }));
+            return;
+        case 'done':
+            update(key, (c) => ({ ...c, status: 'idle', runId: undefined }));
+            return;
+        case 'error':
+            markSendFailed(key, event.error);
+            return;
+        case 'stopped':
+            update(key, (c) => ({ ...c, status: 'idle', runId: undefined }));
+            appendNotice(key, 'info', '已停止');
+            return;
+        case 'event':
+            break;
+    }
+    const stream = event.event;
+    switch (stream.type) {
+        case 'assistant':
+            if (!stream.text.trim() && !stream.reasoning.trim()) return;
+            push(key, {
+                kind: 'assistant',
+                id: generateId(),
+                text: stream.text,
+                reasoning: stream.reasoning,
+            });
+            return;
+        case 'tool-call':
+            push(key, {
+                kind: 'tool',
+                id: generateId(),
+                callId: stream.callId,
+                name: stream.name,
+                args: stream.arguments,
+            });
+            return;
+        case 'tool-result':
+            if (!chat.items.some((i) => i.kind === 'tool')) return;
+            update(key, (c) => ({
+                ...c,
+                items: c.items.map((item) =>
+                    item.kind === 'tool' && item.callId === stream.callId
+                        ? {
+                              ...item,
+                              result: stream.reason
+                                  ? `${stream.text}\n${stream.reason}`
+                                  : stream.text,
+                              isError: stream.isError,
+                          }
+                        : item
+                ),
+            }));
+            return;
+        case 'turn-end':
+            return;
+    }
+};

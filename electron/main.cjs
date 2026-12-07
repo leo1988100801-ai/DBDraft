@@ -19,6 +19,7 @@ const {
     handleOpenFile,
     installCloseFlush,
 } = require('./projects.cjs');
+const { registerAiIpc } = require('./ai/ai-service.cjs');
 
 const SCHEME = 'app';
 const ORIGIN = `${SCHEME}://dbdraft`;
@@ -271,6 +272,7 @@ if (!app.requestSingleInstanceLock()) {
         });
 
         registerProjectIpc(ipcMain, guardInternal);
+        registerAiIpc(ipcMain, guardInternal);
 
         createWindow({ splash });
 

@@ -1,0 +1,245 @@
+import React, { useMemo, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { ChevronDown, ChevronRight, CircleAlert, Wrench } from 'lucide-react';
+import { useChartDB } from '@/hooks/use-chartdb';
+import { useFocusOn } from '@/hooks/use-focus-on';
+import { cn } from '@/lib/utils';
+import { findTable } from '@/lib/ai/proposal';
+import type { ChatItem } from '@/lib/ai/ai-chat-store';
+
+const shortToolName = (name: string) => name.replace(/^mcp__dbdraft__/, '');
+
+const parseArgs = (args: string): Record<string, unknown> => {
+    try {
+        const value = JSON.parse(args);
+        return value && typeof value === 'object' ? value : {};
+    } catch {
+        return {};
+    }
+};
+
+const toolTitle = (name: string, args: string) => {
+    const a = parseArgs(args);
+    switch (shortToolName(name)) {
+        case 'get_diagram_overview':
+            return typeof a.group === 'string'
+                ? `读取分组「${a.group}」的表`
+                : '读取关系图概况';
+        case 'get_tables':
+            return `读取表结构：${(Array.isArray(a.tables) ? a.tables : []).join('、')}`;
+        case 'propose_changes':
+            return '提交变更提案';
+        case 'skill':
+            return `加载规范：${String(a.name ?? a.skill ?? '')}`;
+        default:
+            return `调用工具 ${shortToolName(name)}`;
+    }
+};
+
+export const AiToolCard: React.FC<{
+    item: Extract<ChatItem, { kind: 'tool' }>;
+}> = ({ item }) => {
+    const [open, setOpen] = useState(false);
+    const pending = item.result === undefined;
+    return (
+        <div className="rounded-md border text-xs">
+            <button
+                type="button"
+                className="flex w-full items-center gap-1.5 px-2 py-1 text-left text-muted-foreground hover:bg-accent"
+                onClick={() => setOpen(!open)}
+            >
+                {open ? (
+                    <ChevronDown className="size-3 shrink-0" />
+                ) : (
+                    <ChevronRight className="size-3 shrink-0" />
+                )}
+                {item.isError ? (
+                    <CircleAlert className="size-3 shrink-0 text-destructive" />
+                ) : (
+                    <Wrench className="size-3 shrink-0" />
+                )}
+                <span className="truncate">
+                    {toolTitle(item.name, item.args)}
+                </span>
+                {pending ? (
+                    <span className="ml-auto shrink-0 animate-pulse">
+                        执行中…
+                    </span>
+                ) : null}
+            </button>
+            {open ? (
+                <div className="max-h-64 overflow-auto border-t px-2 py-1.5 font-mono text-[11px] text-muted-foreground">
+                    <div className="whitespace-pre-wrap break-all">
+                        {item.args}
+                    </div>
+                    {item.result !== undefined ? (
+                        <div
+                            className={cn(
+                                'mt-1.5 whitespace-pre-wrap break-all border-t pt-1.5',
+                                item.isError && 'text-destructive'
+                            )}
+                        >
+                            {item.result}
+                        </div>
+                    ) : null}
+                </div>
+            ) : null}
+        </div>
+    );
+};
+
+/** Markdown with inline `table_name` code spans that jump to the table. */
+export const AiMarkdown: React.FC<{ text: string }> = ({ text }) => {
+    const { tables } = useChartDB();
+    const { focusOnTable } = useFocusOn();
+    const components = useMemo(
+        () => ({
+            code: ({
+                children,
+                className,
+            }: {
+                children?: React.ReactNode;
+                className?: string;
+            }) => {
+                const value = String(children ?? '');
+                const table =
+                    !className && !value.includes('\n')
+                        ? findTable(tables, value.trim())
+                        : undefined;
+                if (table) {
+                    return (
+                        <button
+                            type="button"
+                            className="rounded bg-muted px-1 font-mono text-[0.9em] text-primary hover:underline"
+                            title="在画布上定位"
+                            onClick={() => focusOnTable(table.id)}
+                        >
+                            {value}
+                        </button>
+                    );
+                }
+                return (
+                    <code
+                        className={cn(
+                            'rounded bg-muted px-1 font-mono text-[0.9em]',
+                            className
+                        )}
+                    >
+                        {children}
+                    </code>
+                );
+            },
+            pre: ({ children }: { children?: React.ReactNode }) => (
+                <pre className="my-1.5 overflow-auto rounded-md bg-muted p-2 text-xs [&_code]:bg-transparent [&_code]:p-0">
+                    {children}
+                </pre>
+            ),
+            p: ({ children }: { children?: React.ReactNode }) => (
+                <p className="my-1 leading-relaxed">{children}</p>
+            ),
+            ul: ({ children }: { children?: React.ReactNode }) => (
+                <ul className="my-1 list-disc pl-5">{children}</ul>
+            ),
+            ol: ({ children }: { children?: React.ReactNode }) => (
+                <ol className="my-1 list-decimal pl-5">{children}</ol>
+            ),
+            table: ({ children }: { children?: React.ReactNode }) => (
+                <div className="my-1.5 overflow-auto">
+                    <table className="text-xs [&_td]:border [&_td]:px-1.5 [&_td]:py-0.5 [&_th]:border [&_th]:px-1.5 [&_th]:py-0.5">
+                        {children}
+                    </table>
+                </div>
+            ),
+            a: ({
+                children,
+                href,
+            }: {
+                children?: React.ReactNode;
+                href?: string;
+            }) => (
+                <a
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary underline"
+                >
+                    {children}
+                </a>
+            ),
+        }),
+        [tables, focusOnTable]
+    );
+    return (
+        <div className="break-words text-sm">
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+                {text}
+            </ReactMarkdown>
+        </div>
+    );
+};
+
+export const AiAssistantMessage: React.FC<{
+    item: Extract<ChatItem, { kind: 'assistant' }>;
+}> = ({ item }) => {
+    const [showReasoning, setShowReasoning] = useState(false);
+    return (
+        <div className="flex flex-col gap-1">
+            {item.reasoning ? (
+                <button
+                    type="button"
+                    className="flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowReasoning(!showReasoning)}
+                >
+                    {showReasoning ? (
+                        <ChevronDown className="size-3" />
+                    ) : (
+                        <ChevronRight className="size-3" />
+                    )}
+                    思考过程
+                </button>
+            ) : null}
+            {showReasoning ? (
+                <div className="whitespace-pre-wrap border-l-2 pl-2 text-xs text-muted-foreground">
+                    {item.reasoning}
+                </div>
+            ) : null}
+            {item.text ? <AiMarkdown text={item.text} /> : null}
+        </div>
+    );
+};
+
+export const AiUserMessage: React.FC<{
+    item: Extract<ChatItem, { kind: 'user' }>;
+}> = ({ item }) => (
+    <div className="flex max-w-[90%] flex-col gap-1.5 self-end rounded-lg bg-accent px-3 py-2 text-sm">
+        {item.images.length ? (
+            <div className="flex flex-wrap gap-1.5">
+                {item.images.map((image) => (
+                    <img
+                        key={image.dataUrl.slice(-32)}
+                        src={image.dataUrl}
+                        alt={image.name}
+                        className="max-h-24 rounded border object-contain"
+                    />
+                ))}
+            </div>
+        ) : null}
+        <div className="whitespace-pre-wrap break-words">{item.text}</div>
+    </div>
+);
+
+export const AiNotice: React.FC<{
+    item: Extract<ChatItem, { kind: 'notice' }>;
+}> = ({ item }) => (
+    <div
+        className={cn(
+            'rounded-md px-2 py-1.5 text-xs',
+            item.tone === 'error'
+                ? 'bg-destructive/10 text-destructive'
+                : 'text-center text-muted-foreground'
+        )}
+    >
+        {item.text}
+    </div>
+);

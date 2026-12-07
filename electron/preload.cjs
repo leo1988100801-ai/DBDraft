@@ -14,6 +14,15 @@ ipcRenderer.on('project:open-request', (_event, filePath) => {
     openRequestListeners.forEach((listener) => listener(filePath));
 });
 
+const aiEventListeners = new Set();
+ipcRenderer.on('ai:event', (_event, payload) => {
+    aiEventListeners.forEach((listener) => listener(payload));
+});
+const aiToolListeners = new Set();
+ipcRenderer.on('ai:tool-request', (_event, payload) => {
+    aiToolListeners.forEach((listener) => listener(payload));
+});
+
 contextBridge.exposeInMainWorld('chartdbDesktop', {
     fetchMetadata: (request) =>
         ipcRenderer.invoke('db:fetch-metadata', request),
@@ -39,6 +48,27 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         },
         setFlushHandler: (handler) => {
             flushHandler = typeof handler === 'function' ? handler : null;
+        },
+    },
+    ai: {
+        settings: () => ipcRenderer.invoke('ai:settings'),
+        saveModel: (model) => ipcRenderer.invoke('ai:save-model', model),
+        deleteModel: (id) => ipcRenderer.invoke('ai:delete-model', id),
+        setDefaultModel: (id) => ipcRenderer.invoke('ai:set-default-model', id),
+        testModel: (draft) => ipcRenderer.invoke('ai:test-model', draft),
+        runtimeStatus: () => ipcRenderer.invoke('ai:runtime-status'),
+        send: (request) => ipcRenderer.invoke('ai:send', request),
+        stop: () => ipcRenderer.invoke('ai:stop'),
+        reset: (sessionKey) => ipcRenderer.invoke('ai:reset', sessionKey),
+        respondTool: (requestId, result) =>
+            ipcRenderer.invoke('ai:tool-response', requestId, result),
+        onEvent: (listener) => {
+            aiEventListeners.add(listener);
+            return () => aiEventListeners.delete(listener);
+        },
+        onToolRequest: (listener) => {
+            aiToolListeners.add(listener);
+            return () => aiToolListeners.delete(listener);
         },
     },
 });

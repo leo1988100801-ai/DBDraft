@@ -1,0 +1,247 @@
+const { app } = require('electron');
+const { randomUUID } = require('node:crypto');
+const settings = require('./ai-settings.cjs');
+const { createMcpHost } = require('./mcp-host.cjs');
+const { locateRuntime, AiRuntimeProcess } = require('./ai-runtime.cjs');
+
+const TOOL_TIMEOUT_MS = 120000;
+const MAX_TEXT = 200000;
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BASE64 = 7 * 1024 * 1024;
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+let proc = null;
+let activeRun = null;
+const dshSessions = new Map();
+const pendingTools = new Map();
+
+const emit = (run, payload) => {
+    if (!run || run.webContents.isDestroyed()) return;
+    run.webContents.send('ai:event', {
+        sessionKey: run.sessionKey,
+        runId: run.runId,
+        ...payload,
+    });
+};
+
+const rejectPendingTools = (reason) => {
+    for (const [id, pending] of pendingTools) {
+        clearTimeout(pending.timer);
+        pending.resolve({ text: reason, isError: true });
+        pendingTools.delete(id);
+    }
+};
+
+const finishRun = (payload) => {
+    const run = activeRun;
+    activeRun = null;
+    rejectPendingTools('对话已结束');
+    if (run) emit(run, payload);
+};
+
+const mcpHost = createMcpHost({
+    callTool: (name, args) =>
+        new Promise((resolve) => {
+            const run = activeRun;
+            if (!run || run.webContents.isDestroyed()) {
+                resolve({ text: '当前没有打开的项目', isError: true });
+                return;
+            }
+            const requestId = randomUUID();
+            const timer = setTimeout(() => {
+                pendingTools.delete(requestId);
+                resolve({ text: '编辑器没有响应', isError: true });
+            }, TOOL_TIMEOUT_MS);
+            pendingTools.set(requestId, { resolve, timer, run });
+            run.webContents.send('ai:tool-request', {
+                requestId,
+                sessionKey: run.sessionKey,
+                name,
+                args,
+            });
+        }),
+});
+
+function handleBridgeMessage(message) {
+    const run = activeRun;
+    if (!run || message?.runId !== run.runId) return;
+    switch (message.type) {
+        case 'session':
+            dshSessions.set(run.sessionKey, message.sessionId);
+            break;
+        case 'event':
+            emit(run, { type: 'event', event: message.event });
+            break;
+        case 'done':
+            finishRun({
+                type: 'done',
+                finishReason: message.finishReason,
+            });
+            break;
+        case 'run-error':
+            finishRun({ type: 'error', error: message.error });
+            break;
+        default:
+            break;
+    }
+}
+
+function handleBridgeExit(exited) {
+    if (proc === exited) proc = null;
+    if (activeRun) {
+        finishRun({ type: 'error', error: 'AI 运行环境意外退出，请重试' });
+    }
+}
+
+function sanitizeContent(content) {
+    if (!Array.isArray(content) || content.length === 0) {
+        throw new Error('消息内容为空');
+    }
+    let images = 0;
+    return content.map((block) => {
+        if (block?.type === 'text' && typeof block.text === 'string') {
+            return { type: 'text', text: block.text.slice(0, MAX_TEXT) };
+        }
+        if (
+            block?.type === 'image' &&
+            IMAGE_TYPES.includes(block.mimeType) &&
+            typeof block.data === 'string' &&
+            block.data.length <= MAX_IMAGE_BASE64
+        ) {
+            images++;
+            if (images > MAX_IMAGES) {
+                throw new Error(`一次最多发送 ${MAX_IMAGES} 张图片`);
+            }
+            return {
+                type: 'image',
+                data: block.data,
+                mimeType: block.mimeType,
+                ...(typeof block.name === 'string'
+                    ? { name: block.name.slice(0, 200) }
+                    : {}),
+            };
+        }
+        throw new Error('不支持的消息内容');
+    });
+}
+
+async function send(webContents, request) {
+    if (activeRun) throw new Error('上一条消息还在处理中');
+    const sessionKey = String(request?.sessionKey ?? '');
+    if (!sessionKey) throw new Error('缺少会话标识');
+    const content = sanitizeContent(request?.content);
+    const model = settings.resolveModel(request?.modelId);
+    if (!model) throw new Error('还没有配置模型，请先在 AI 设置里添加');
+    if (!model.apiKey)
+        throw new Error(`模型「${model.name}」没有可用的 API Key`);
+    const runtime = locateRuntime({ refresh: !proc });
+    if (!runtime.available) throw new Error(runtime.reason);
+    const mcp = await mcpHost.start();
+    const databaseType = String(request?.databaseType ?? 'generic');
+
+    const signature = AiRuntimeProcess.signature(model, databaseType);
+    if (proc && proc.signature !== signature) {
+        proc.stop();
+        proc = null;
+    }
+    proc ??= new AiRuntimeProcess({
+        runtime,
+        model,
+        mcp,
+        databaseType,
+        onMessage: handleBridgeMessage,
+        onExit: handleBridgeExit,
+    });
+
+    const run = {
+        runId: randomUUID(),
+        sessionKey,
+        webContents,
+    };
+    activeRun = run;
+    const current = proc;
+    emit(run, { type: 'status', status: 'starting' });
+    current
+        .start()
+        .then(() => {
+            if (activeRun !== run) return;
+            emit(run, { type: 'status', status: 'running' });
+            current.run({
+                runId: run.runId,
+                sessionId: dshSessions.get(sessionKey) ?? null,
+                content,
+            });
+        })
+        .catch((error) => {
+            if (proc === current) proc = null;
+            if (activeRun === run) {
+                finishRun({
+                    type: 'error',
+                    error: String(error?.message ?? error),
+                });
+            }
+        });
+    return { runId: run.runId };
+}
+
+function stopRun() {
+    if (!activeRun) return false;
+    proc?.stop();
+    proc = null;
+    finishRun({ type: 'stopped' });
+    return true;
+}
+
+function registerAiIpc(ipcMain, guard) {
+    const handle = (channel, fn) =>
+        ipcMain.handle(channel, (event, ...args) => {
+            guard(event);
+            return fn(event, ...args);
+        });
+
+    handle('ai:settings', () => settings.publicSettings());
+    handle('ai:save-model', (_e, model) => {
+        const result = settings.saveModel(model);
+        proc?.stop();
+        proc = null;
+        return result;
+    });
+    handle('ai:delete-model', (_e, id) => settings.deleteModel(String(id)));
+    handle('ai:set-default-model', (_e, id) =>
+        settings.setDefaultModel(String(id))
+    );
+    handle('ai:test-model', (_e, draft) => settings.testModel(draft));
+    handle('ai:runtime-status', () => {
+        const runtime = locateRuntime({ refresh: true });
+        return {
+            available: runtime.available,
+            reason: runtime.reason,
+            nodeVersion: runtime.node?.version ?? null,
+        };
+    });
+    handle('ai:send', (event, request) => send(event.sender, request));
+    handle('ai:stop', () => stopRun());
+    handle('ai:reset', (_e, sessionKey) => {
+        dshSessions.delete(String(sessionKey));
+        return true;
+    });
+    handle('ai:tool-response', (_e, requestId, result) => {
+        const pending = pendingTools.get(requestId);
+        if (!pending) return false;
+        pendingTools.delete(requestId);
+        clearTimeout(pending.timer);
+        pending.resolve({
+            text: String(result?.text ?? ''),
+            isError: !!result?.isError,
+        });
+        return true;
+    });
+
+    app.on('before-quit', () => {
+        proc?.stop();
+        proc = null;
+        mcpHost.close();
+    });
+}
+
+module.exports = { registerAiIpc };

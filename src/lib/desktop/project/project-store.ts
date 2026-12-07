@@ -3,6 +3,7 @@ import type { Diagram } from '@/lib/domain/diagram';
 import { desktopBridge } from '../desktop-bridge';
 import {
     serializeProject,
+    type ProjectAiSettings,
     type ProjectConnection,
     type ProjectFile,
     type ProjectUiState,
@@ -186,6 +187,12 @@ export const saveProjectAs = async (): Promise<string | null> => {
     saveTimer = undefined;
     await enqueueWrite(target);
     return target;
+};
+
+export const updateProjectAi = (ai: ProjectAiSettings) => {
+    if (!state) return;
+    setState({ ...state, project: { ...state.project, ai } });
+    markProjectDirty(0);
 };
 
 export const updateProjectConnections = (

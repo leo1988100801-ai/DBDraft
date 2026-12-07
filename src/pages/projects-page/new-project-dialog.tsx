@@ -21,6 +21,20 @@ import {
 import { cn } from '@/lib/utils';
 import { PROJECT_EXT } from '@/lib/brand';
 import { Database, FileCode2, FilePlus2, FolderOpen } from 'lucide-react';
+import { Checkbox } from '@/components/checkbox/checkbox';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/select/select';
+import type { ProjectAiSettings } from '@/lib/desktop/project/project-file';
+import {
+    isAiSupported,
+    openAiSettingsDialog,
+    useAiSettings,
+} from '@/lib/ai/ai-settings-store';
 
 const projectDatabaseTypes: DatabaseType[] = [
     DatabaseType.POSTGRESQL,
@@ -68,6 +82,7 @@ export interface NewProjectValues {
     path: string;
     source: ProjectSource;
     sqlContent?: string;
+    ai?: ProjectAiSettings;
 }
 
 export interface NewProjectDialogProps {
@@ -92,6 +107,22 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string>();
     const fileInput = useRef<HTMLInputElement>(null);
+    const { settings } = useAiSettings();
+    const aiModels = settings?.models ?? [];
+    const [aiEnabled, setAiEnabled] = useState(false);
+    const [aiModelId, setAiModelId] = useState<string>();
+    const aiModel =
+        aiModels.find((m) => m.id === aiModelId) ??
+        aiModels.find((m) => m.id === settings?.defaultModelId) ??
+        aiModels[0];
+
+    useEffect(() => {
+        if (!open) return;
+        setAiEnabled(aiModels.length > 0);
+        setAiModelId(undefined);
+        // Defaults are taken once per opening.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open]);
 
     useEffect(() => {
         if (!open) return;
@@ -145,6 +176,19 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
                 path: target,
                 source,
                 sqlContent: source === 'sql' ? sqlFile?.content : undefined,
+                ai: isAiSupported()
+                    ? {
+                          enabled: aiEnabled,
+                          ...(aiEnabled && aiModel
+                              ? {
+                                    preferredModel: {
+                                        vendor: aiModel.vendor,
+                                        model: aiModel.model,
+                                    },
+                                }
+                              : {}),
+                      }
+                    : undefined,
             });
         } catch (e) {
             setError(e instanceof Error ? e.message : String(e));
@@ -279,6 +323,65 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
                             </div>
                         ) : null}
                     </div>
+
+                    {isAiSupported() ? (
+                        <div className="flex flex-col gap-2 rounded-md border p-3">
+                            <label className="flex items-center gap-2 text-sm font-medium">
+                                <Checkbox
+                                    checked={aiEnabled}
+                                    onCheckedChange={(v) =>
+                                        setAiEnabled(v === true)
+                                    }
+                                    data-testid="new-project-ai"
+                                />
+                                开启 AI 助手
+                                <span className="text-xs font-normal text-muted-foreground">
+                                    不开启则本项目不会调用任何模型
+                                </span>
+                            </label>
+                            {aiEnabled ? (
+                                aiModels.length ? (
+                                    <div className="flex items-center gap-2 text-sm">
+                                        <span className="shrink-0 text-muted-foreground">
+                                            偏好模型
+                                        </span>
+                                        <Select
+                                            value={aiModel?.id}
+                                            onValueChange={setAiModelId}
+                                        >
+                                            <SelectTrigger className="h-8">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {aiModels.map((m) => (
+                                                    <SelectItem
+                                                        key={m.id}
+                                                        value={m.id}
+                                                    >
+                                                        {m.name}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                ) : (
+                                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                        本机还没有配置模型，API Key
+                                        只保存在本机、不写入项目文件。
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-7"
+                                            onClick={openAiSettingsDialog}
+                                        >
+                                            去配置模型
+                                        </Button>
+                                    </div>
+                                )
+                            ) : null}
+                        </div>
+                    ) : null}
 
                     <div className="flex flex-col gap-1.5">
                         <Label>保存位置</Label>

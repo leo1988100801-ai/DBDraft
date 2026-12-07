@@ -7,6 +7,7 @@ import {
     createProjectFile,
     parseProject,
     serializeProject,
+    type ProjectAiSettings,
     type ProjectFile,
 } from '@/lib/desktop/project/project-file';
 import {
@@ -98,16 +99,18 @@ export const useProjectActions = () => {
             path,
             source,
             sqlContent,
+            ai,
         }: {
             name: string;
             databaseType: DatabaseType;
             path: string;
             source: 'blank' | 'sql' | 'database';
             sqlContent?: string;
+            ai?: ProjectAiSettings;
         }) => {
             const bridge = desktopBridge?.projects;
             if (!bridge) throw new Error('当前环境不支持项目文件');
-            const project = createProjectFile({ name, databaseType });
+            const project = createProjectFile({ name, databaseType, ai });
             if (source === 'sql' && sqlContent) {
                 const imported = await parseSqlFile(sqlContent, databaseType);
                 project.diagram = {

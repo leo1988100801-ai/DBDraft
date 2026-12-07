@@ -7,6 +7,7 @@ import { LastSaved } from './last-saved';
 import { LanguageNav } from './language-nav/language-nav';
 import { Menu } from './menu/menu';
 import { ProjectStatus } from './project-status';
+import { AiButton } from './ai-button';
 import { useProject } from '@/lib/desktop/project/project-store';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
@@ -66,6 +67,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = () => {
             <DiagramName />
             <div className="hidden flex-1 items-center justify-end gap-2 sm:flex">
                 {project ? <ProjectStatus /> : <LastSaved />}
+                <AiButton />
                 <ThemeModeToggle />
                 <AppearanceIconButton />
                 <LanguageNav />

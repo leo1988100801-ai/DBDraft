@@ -12,6 +12,12 @@ import { cn } from '@/lib/utils';
 import { SidebarProvider } from '@/components/sidebar/sidebar';
 import { EditorSidebar } from './editor-sidebar/editor-sidebar';
 import { TopNavbar } from './top-navbar/top-navbar';
+import { useProject } from '@/lib/desktop/project/project-store';
+import { isAiSupported } from '@/lib/ai/ai-settings-store';
+import { AiSettingsDialog } from '@/dialogs/ai-settings-dialog/ai-settings-dialog';
+import { AiPanel } from './ai-panel/ai-panel';
+import { AiToolHost } from './ai-panel/ai-tool-host';
+import { useAiPanelOpen } from './ai-panel/ai-panel-store';
 
 export interface EditorDesktopLayoutProps {
     initialDiagram?: Diagram;
@@ -20,10 +26,20 @@ export const EditorDesktopLayout: React.FC<EditorDesktopLayoutProps> = ({
     initialDiagram,
 }) => {
     const { isSidePanelShowed } = useLayout();
+    const project = useProject();
+    const aiPanelOpen = useAiPanelOpen();
+    const aiAvailable = !!project && isAiSupported();
+    const showAiPanel = aiAvailable && aiPanelOpen;
 
     return (
         <>
             <TopNavbar />
+            {aiAvailable ? (
+                <>
+                    <AiToolHost sessionKey={project.project.id} />
+                    <AiSettingsDialog />
+                </>
+            ) : null}
             <SidebarProvider
                 defaultOpen={false}
                 open={false}
@@ -32,6 +48,8 @@ export const EditorDesktopLayout: React.FC<EditorDesktopLayoutProps> = ({
                 <EditorSidebar />
                 <ResizablePanelGroup direction="horizontal">
                     <ResizablePanel
+                        id="side-panel"
+                        order={1}
                         defaultSize={25}
                         minSize={25}
                         maxSize={isSidePanelShowed ? 99 : 0}
@@ -45,9 +63,24 @@ export const EditorDesktopLayout: React.FC<EditorDesktopLayoutProps> = ({
                         disabled={!isSidePanelShowed}
                         className={!isSidePanelShowed ? 'hidden' : ''}
                     />
-                    <ResizablePanel defaultSize={75}>
+                    <ResizablePanel id="canvas" order={2} defaultSize={75}>
                         <Canvas initialTables={initialDiagram?.tables ?? []} />
                     </ResizablePanel>
+                    {showAiPanel ? (
+                        <>
+                            <ResizableHandle />
+                            <ResizablePanel
+                                id="ai-panel"
+                                order={3}
+                                defaultSize={26}
+                                minSize={18}
+                                maxSize={50}
+                                className="min-w-[320px]"
+                            >
+                                <AiPanel />
+                            </ResizablePanel>
+                        </>
+                    ) : null}
                 </ResizablePanelGroup>
             </SidebarProvider>
         </>

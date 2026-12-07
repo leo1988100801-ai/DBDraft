@@ -94,4 +94,12 @@ export default [
             '@typescript-eslint/no-require-imports': 'off',
         },
     },
+    {
+        files: ['electron/**/*.mjs', 'scripts/**/*.mjs'],
+        languageOptions: {
+            globals: {
+                ...globals.node,
+            },
+        },
+    },
 ];

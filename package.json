@@ -24,7 +24,8 @@
         "test:ci": "vitest run --reporter=verbose --bail=1",
         "test:ui": "vitest --ui",
         "test:coverage": "vitest --coverage",
-        "build:electron": "esbuild electron/main.cjs electron/preload.cjs --bundle --platform=node --format=cjs --target=node22 --outdir=dist-electron --out-extension:.js=.cjs --external:electron --external:pg-native --external:cloudflare:sockets",
+        "build:electron": "esbuild electron/main.cjs electron/preload.cjs --bundle --platform=node --format=cjs --target=node22 --outdir=dist-electron --out-extension:.js=.cjs --external:electron --external:pg-native --external:cloudflare:sockets && esbuild electron/ai/bridge.mjs --platform=node --format=esm --target=node24 --outfile=dist-electron/ai-bridge.mjs",
+        "prepare:ai-runtime": "node scripts/prepare-ai-runtime.mjs",
         "build:desktop": "vite build --mode desktop && npm run build:electron",
         "desktop": "npm run build:desktop && electron .",
         "dist:desktop": "npm run build:desktop && electron-builder --win",
@@ -223,7 +224,21 @@
         "copyright": "Copyright (C) 2026 DBDraft contributors; portions Copyright (C) ChartDB contributors",
         "extraResources": [
             "LICENSE",
-            "NOTICE.md"
+            "NOTICE.md",
+            {
+                "from": "electron/ai/skills",
+                "to": "ai-skills"
+            },
+            {
+                "from": "ai-runtime",
+                "to": "ai-runtime",
+                "filter": [
+                    "**/*"
+                ]
+            }
+        ],
+        "asarUnpack": [
+            "dist-electron/ai-bridge.mjs"
         ],
         "portable": {
             "artifactName": "${productName}-${version}-portable.${ext}"

@@ -41,6 +41,30 @@ describe('project file', () => {
         });
     });
 
+    it('keeps AI settings but drops anything beyond vendor and model', () => {
+        const project = createProjectFile({
+            name: 'p',
+            databaseType: DatabaseType.CLICKHOUSE,
+            ai: {
+                enabled: true,
+                preferredModel: {
+                    vendor: 'deepseek',
+                    model: 'deepseek-chat',
+                    apiKey: 'sk-should-not-leak',
+                } as never,
+            },
+        });
+        const content = serializeProject(project);
+        expect(content).not.toContain('sk-should-not-leak');
+        expect(parseProject(content).ai).toEqual({
+            enabled: true,
+            preferredModel: { vendor: 'deepseek', model: 'deepseek-chat' },
+        });
+        const legacy = JSON.parse(content);
+        delete legacy.ai;
+        expect(parseProject(JSON.stringify(legacy)).ai).toBeUndefined();
+    });
+
     it('never writes passwords into the file', () => {
         const project = createProjectFile({
             name: 'p',

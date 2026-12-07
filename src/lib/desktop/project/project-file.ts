@@ -26,6 +26,12 @@ export interface ProjectUiState {
     }[];
 }
 
+/** Travels with the project; keys and local model ids never do. */
+export interface ProjectAiSettings {
+    enabled: boolean;
+    preferredModel?: { vendor: string; model: string };
+}
+
 export interface ProjectMeta {
     id: string;
     name: string;
@@ -38,8 +44,28 @@ export interface ProjectFile extends ProjectMeta {
     version: number;
     connections: ProjectConnection[];
     ui?: ProjectUiState;
+    ai?: ProjectAiSettings;
     diagram: Diagram;
 }
+
+const parseAiSettings = (value: unknown): ProjectAiSettings | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    const v = value as Record<string, unknown>;
+    const preferred = v.preferredModel as Record<string, unknown> | undefined;
+    return {
+        enabled: v.enabled === true,
+        ...(preferred &&
+        typeof preferred.vendor === 'string' &&
+        typeof preferred.model === 'string'
+            ? {
+                  preferredModel: {
+                      vendor: preferred.vendor,
+                      model: preferred.model,
+                  },
+              }
+            : {}),
+    };
+};
 
 const stripPassword = (connection: ProjectConnection): ProjectConnection => {
     const {
@@ -58,9 +84,11 @@ const stripPassword = (connection: ProjectConnection): ProjectConnection => {
 export const createProjectFile = ({
     name,
     databaseType,
+    ai,
 }: {
     name: string;
     databaseType: DatabaseType;
+    ai?: ProjectAiSettings;
 }): ProjectFile => {
     const now = new Date();
     return {
@@ -71,6 +99,7 @@ export const createProjectFile = ({
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
         connections: [],
+        ...(ai ? { ai: parseAiSettings(ai) } : {}),
         diagram: {
             id: generateDiagramId(),
             name,
@@ -98,6 +127,7 @@ export const serializeProject = (project: ProjectFile): string =>
             updatedAt: project.updatedAt,
             connections: project.connections.map(stripPassword),
             ui: project.ui,
+            ai: parseAiSettings(project.ai),
             diagram: project.diagram,
         },
         null,
@@ -154,6 +184,7 @@ export const parseProject = (content: string): ProjectFile => {
         updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : now,
         connections,
         ui: (data.ui as ProjectUiState | undefined) ?? undefined,
+        ai: parseAiSettings(data.ai),
         diagram: parsed.data,
     };
 };

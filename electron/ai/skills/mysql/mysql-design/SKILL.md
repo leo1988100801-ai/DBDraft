@@ -1,0 +1,33 @@
+---
+name: mysql-design
+description: MySQL / MariaDB 表结构设计规范：主键、类型、字符集、索引和命名。设计或审查 MySQL、MariaDB 表时加载。
+---
+
+# MySQL / MariaDB 设计规范
+
+## 基本约定
+
+- 表名、字段名用小写下划线，表名用单数或业务前缀（如 `biz_order`），避免保留字。
+- 每张表必须有主键，推荐 `id bigint unsigned` 自增；分布式场景可用雪花 ID（仍为 bigint）。
+- 默认带 `created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP` 和 `updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`。
+- 软删除用 `is_deleted tinyint NOT NULL DEFAULT 0`，不要用 NULL 表示状态。
+- 表和字段都写中文注释。字符集用 `utf8mb4`。
+
+## 类型
+
+- 金额用 `decimal(18,2)`，不用 float/double。
+- 状态、类型用 `tinyint` 并在注释里写清楚每个取值；不建议用 `enum`。
+- 字符串按实际长度给 `varchar(n)`，超过几千字符用 `text`，不要给大字段建索引。
+- 时间用 `datetime`；需要跨时区时统一存 UTC。
+- 布尔用 `tinyint(1)`。
+
+## 索引
+
+- 外键字段（如 `order_id`）要建普通索引；是否建物理外键约束跟随团队约定，默认不建。
+- 联合索引遵守最左前缀，区分度高的列放前面；单表索引一般不超过 5 个。
+- 唯一业务键（如订单号）建唯一索引，索引名 `uk_表名_字段`，普通索引 `idx_表名_字段`。
+
+## 常见问题
+
+- 大表加字段、改类型会锁表或重建表，提醒用户在低峰期或用在线 DDL 工具执行。
+- 避免 `NULL` 字段参与唯一索引。

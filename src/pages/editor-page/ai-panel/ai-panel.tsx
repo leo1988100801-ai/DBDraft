@@ -1,0 +1,257 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { MessageSquarePlus, Settings2, Sparkles, X } from 'lucide-react';
+import { Button } from '@/components/button/button';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/select/select';
+import {
+    updateProjectAi,
+    useProject,
+} from '@/lib/desktop/project/project-store';
+import {
+    aiBridge,
+    openAiSettingsDialog,
+    resolveProjectModel,
+    useAiSettings,
+} from '@/lib/ai/ai-settings-store';
+import { resetChat, useChat } from '@/lib/ai/ai-chat-store';
+import { QUICK_ACTIONS, setAiPanelOpen } from './ai-panel-store';
+import { AiComposer } from './ai-composer';
+import { AiProposalCard } from './ai-proposal-card';
+import {
+    AiAssistantMessage,
+    AiNotice,
+    AiToolCard,
+    AiUserMessage,
+} from './ai-message';
+
+const STATUS_TEXT = {
+    starting: '正在启动 AI 运行环境…',
+    running: '思考中…',
+};
+
+export const AiPanel: React.FC = () => {
+    const project = useProject();
+    const { settings, runtime } = useAiSettings();
+    const sessionKey = project?.project.id ?? '';
+    const chat = useChat(sessionKey);
+    const [draft, setDraft] = useState('');
+    const scrollRef = useRef<HTMLDivElement>(null);
+
+    const ai = project?.project.ai;
+    const models = settings?.models ?? [];
+    const model = resolveProjectModel(settings, ai);
+
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (el) el.scrollTop = el.scrollHeight;
+    }, [chat.items.length, chat.status]);
+
+    if (!project) return null;
+
+    const chooseModel = (id: string) => {
+        const next = models.find((m) => m.id === id);
+        if (!next) return;
+        updateProjectAi({
+            enabled: true,
+            preferredModel: { vendor: next.vendor, model: next.model },
+        });
+    };
+
+    const newChat = () => {
+        if (chat.status !== 'idle') return;
+        resetChat(sessionKey);
+        aiBridge?.reset(sessionKey);
+    };
+
+    const disabledReason = !ai?.enabled
+        ? '本项目未开启 AI 助手'
+        : !model
+          ? '还没有配置模型'
+          : runtime && !runtime.available
+            ? 'AI 运行环境不可用'
+            : undefined;
+
+    const header = (
+        <div className="flex h-10 shrink-0 items-center gap-1.5 border-b px-2">
+            <Sparkles className="size-4 text-primary" />
+            <span className="text-sm font-medium">AI 助手</span>
+            {ai?.enabled && models.length > 0 ? (
+                <Select value={model?.id} onValueChange={chooseModel}>
+                    <SelectTrigger className="ml-1 h-7 w-40 text-xs">
+                        <SelectValue placeholder="选择模型" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {models.map((m) => (
+                            <SelectItem key={m.id} value={m.id}>
+                                {m.name}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+            ) : null}
+            <div className="ml-auto flex items-center">
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    title="新对话"
+                    disabled={chat.status !== 'idle'}
+                    onClick={newChat}
+                >
+                    <MessageSquarePlus className="size-4" />
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    title="AI 设置"
+                    onClick={openAiSettingsDialog}
+                >
+                    <Settings2 className="size-4" />
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    title="收起"
+                    onClick={() => setAiPanelOpen(false)}
+                >
+                    <X className="size-4" />
+                </Button>
+            </div>
+        </div>
+    );
+
+    const setup = !ai?.enabled ? (
+        <div className="flex flex-col gap-2 p-4 text-sm">
+            <div className="font-medium">本项目还没有开启 AI 助手</div>
+            <div className="text-muted-foreground">
+                开启后可以用对话方式设计表结构。助手只读取表结构，所有修改都要你在提案里确认后才会生效。
+            </div>
+            <Button
+                className="self-start"
+                onClick={() =>
+                    updateProjectAi({
+                        enabled: true,
+                        ...(model
+                            ? {
+                                  preferredModel: {
+                                      vendor: model.vendor,
+                                      model: model.model,
+                                  },
+                              }
+                            : {}),
+                    })
+                }
+                data-testid="ai-enable"
+            >
+                为本项目开启
+            </Button>
+        </div>
+    ) : !model ? (
+        <div className="flex flex-col gap-2 p-4 text-sm">
+            <div className="font-medium">还没有配置模型</div>
+            <div className="text-muted-foreground">
+                支持 DeepSeek、阿里云百炼（通义千问）以及兼容 OpenAI
+                接口的模型。API Key 只保存在本机。
+            </div>
+            <Button className="self-start" onClick={openAiSettingsDialog}>
+                去配置模型
+            </Button>
+        </div>
+    ) : runtime && !runtime.available ? (
+        <div className="m-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            AI 运行环境不可用：{runtime.reason}
+        </div>
+    ) : null;
+
+    return (
+        <div className="flex h-full min-h-0 flex-col bg-background">
+            {header}
+            {setup ?? (
+                <div
+                    ref={scrollRef}
+                    className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3"
+                >
+                    {chat.items.length === 0 ? (
+                        <div className="flex flex-col gap-2">
+                            <div className="text-sm text-muted-foreground">
+                                我会先读取当前关系图和对应数据库的设计规范，再给出变更提案；提案需要你预览并确认后才会应用。
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                                {QUICK_ACTIONS.map((action) => (
+                                    <button
+                                        key={action.label}
+                                        type="button"
+                                        className="rounded-full border px-2.5 py-0.5 text-xs hover:bg-accent"
+                                        onClick={() => setDraft(action.text)}
+                                    >
+                                        {action.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    ) : null}
+                    {chat.items.map((item) => {
+                        switch (item.kind) {
+                            case 'user':
+                                return (
+                                    <AiUserMessage key={item.id} item={item} />
+                                );
+                            case 'assistant':
+                                return (
+                                    <AiAssistantMessage
+                                        key={item.id}
+                                        item={item}
+                                    />
+                                );
+                            case 'tool':
+                                return <AiToolCard key={item.id} item={item} />;
+                            case 'notice':
+                                return <AiNotice key={item.id} item={item} />;
+                            case 'proposal': {
+                                const proposal =
+                                    chat.proposals[item.proposalId];
+                                return proposal ? (
+                                    <AiProposalCard
+                                        key={item.id}
+                                        sessionKey={sessionKey}
+                                        proposal={proposal}
+                                    />
+                                ) : null;
+                            }
+                        }
+                    })}
+                    {chat.status !== 'idle' ? (
+                        <div className="animate-pulse text-xs text-muted-foreground">
+                            {STATUS_TEXT[chat.status]}
+                        </div>
+                    ) : null}
+                </div>
+            )}
+            {setup ? <div className="flex-1" /> : null}
+            <AiComposer
+                sessionKey={sessionKey}
+                status={chat.status}
+                model={model}
+                disabledReason={disabledReason}
+                draft={draft}
+                onDraftChange={setDraft}
+            />
+            {ai?.enabled ? (
+                <button
+                    type="button"
+                    className="pb-1.5 text-center text-[11px] text-muted-foreground hover:text-foreground"
+                    onClick={() => updateProjectAi({ ...ai, enabled: false })}
+                >
+                    在本项目停用 AI 助手
+                </button>
+            ) : null}
+        </div>
+    );
+};

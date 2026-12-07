@@ -1,4 +1,5 @@
 import { DatabaseType } from '@/lib/domain/database-type';
+import type { AiBridge } from '@/lib/ai/ai-bridge';
 
 export interface DatabaseConnection {
     /** Saved connection name, e.g. dev / uat / prod */
@@ -37,6 +38,7 @@ export interface DesktopBridge {
     encryptSecret?: (plain: string) => Promise<string | null>;
     decryptSecret?: (cipher: string) => Promise<string | null>;
     projects?: ProjectFilesBridge;
+    ai?: AiBridge;
 }
 
 export interface RecentProject {

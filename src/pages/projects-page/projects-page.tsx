@@ -31,6 +31,8 @@ import {
 } from '@/lib/desktop/project/project-store';
 import { cn } from '@/lib/utils';
 import { NewProjectDialog, type NewProjectValues } from './new-project-dialog';
+import { isAiSupported } from '@/lib/ai/ai-settings-store';
+import { AiSettingsDialog } from '@/dialogs/ai-settings-dialog/ai-settings-dialog';
 import { useProjectActions } from './use-project-actions';
 
 const formatTime = (iso?: string) => {
@@ -302,6 +304,7 @@ const ProjectsPageComponent: React.FC = () => {
                 onOpenChange={setNewOpen}
                 onCreate={create}
             />
+            {isAiSupported() ? <AiSettingsDialog /> : null}
 
             {busy ? (
                 <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background/80">
