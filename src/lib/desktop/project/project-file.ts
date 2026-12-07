@@ -1,5 +1,6 @@
 import { diagramSchema, type Diagram } from '@/lib/domain/diagram';
 import type { DatabaseType } from '@/lib/domain/database-type';
+import { INDEX_TYPES } from '@/lib/domain/db-index';
 import { generateDiagramId, generateId } from '@/lib/utils';
 import type { ConnectionProfile } from '../connection-profiles';
 import { APP_NAME, PROJECT_EXT } from '@/lib/brand';
@@ -257,6 +258,26 @@ export const serializeProject = (project: ProjectFile): string =>
 
 export class ProjectFileError extends Error {}
 
+/** Older ClickHouse imports saved skip indexes with `type: ''`. */
+const dropUnknownIndexTypes = (tables: unknown) =>
+    Array.isArray(tables)
+        ? tables.map((table) =>
+              table && Array.isArray(table.indexes)
+                  ? {
+                        ...table,
+                        indexes: table.indexes.map(
+                            (index: Record<string, unknown>) =>
+                                index &&
+                                'type' in index &&
+                                !INDEX_TYPES.some((t) => t === index.type)
+                                    ? { ...index, type: undefined }
+                                    : index
+                        ),
+                    }
+                  : table
+          )
+        : tables;
+
 export const parseProject = (content: string): ProjectFile => {
     let data: Record<string, unknown>;
     try {
@@ -281,6 +302,7 @@ export const parseProject = (content: string): ProjectFile => {
     const raw = (data.diagram ?? {}) as Record<string, unknown>;
     const parsed = diagramSchema.safeParse({
         ...raw,
+        tables: dropUnknownIndexTypes(raw.tables),
         createdAt: new Date(String(raw.createdAt ?? Date.now())),
         updatedAt: new Date(String(raw.updatedAt ?? Date.now())),
     });

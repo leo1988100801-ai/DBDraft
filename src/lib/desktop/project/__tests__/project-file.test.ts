@@ -158,6 +158,51 @@ describe('project file', () => {
         }
     });
 
+    it('opens ClickHouse projects whose skip indexes were saved with an empty type', () => {
+        const file = JSON.parse(
+            serializeProject(
+                createProjectFile({
+                    name: 'ck',
+                    databaseType: DatabaseType.CLICKHOUSE,
+                })
+            )
+        );
+        file.diagram.tables = [
+            {
+                id: 't1',
+                name: 'logs',
+                schema: 'default',
+                x: 0,
+                y: 0,
+                fields: [],
+                indexes: [
+                    {
+                        id: 'i1',
+                        name: 'idx_trace',
+                        unique: false,
+                        fieldIds: [],
+                        createdAt: 1,
+                        type: '',
+                    },
+                    {
+                        id: 'i2',
+                        name: 'idx_btree',
+                        unique: false,
+                        fieldIds: [],
+                        createdAt: 1,
+                        type: 'btree',
+                    },
+                ],
+                color: '#fff',
+                isView: false,
+                createdAt: 1,
+            },
+        ];
+        const indexes = parseProject(JSON.stringify(file)).diagram.tables?.[0]
+            .indexes;
+        expect(indexes?.map((i) => i.type)).toEqual([undefined, 'btree']);
+    });
+
     it('derives a name from the path', () => {
         expect(projectNameFromPath('D:\\work\\订单中心.dbm')).toBe('订单中心');
         expect(projectNameFromPath('D:\\work\\旧项目.chartdb')).toBe('旧项目');

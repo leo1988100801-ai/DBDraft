@@ -4,6 +4,7 @@ import { clickhouseQuery } from '../scripts/clickhouse-script';
 import { createTablesFromMetadata } from '../import/tables';
 import type { DatabaseMetadata } from '../metadata-types/database-metadata';
 import { DatabaseType } from '@/lib/domain/database-type';
+import { dbIndexSchema } from '@/lib/domain/db-index';
 
 // Shaped like the output of clickhouseQuery for a small database.
 const sampleOutput = `{
@@ -43,5 +44,20 @@ describe('ClickHouse metadata script', () => {
         expect(clickhouseQuery).toContain(
             'toJSONString(col.default_expression)'
         );
+        expect(clickhouseQuery).toContain(
+            "col.default_kind IN ('MATERIALIZED', 'ALIAS', 'EPHEMERAL')"
+        );
+    });
+
+    it('imports skip indexes in a shape the project file accepts', () => {
+        const tables = createTablesFromMetadata({
+            databaseMetadata: JSON.parse(sampleOutput) as DatabaseMetadata,
+            databaseType: DatabaseType.CLICKHOUSE,
+        });
+        expect(tables[0].indexes).toHaveLength(1);
+        expect(dbIndexSchema.safeParse(tables[0].indexes[0]).success).toBe(
+            true
+        );
+        expect(tables[0].indexes[0].type).toBeUndefined();
     });
 });
