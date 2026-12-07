@@ -252,7 +252,7 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
         setLoading(true);
         setStatus(undefined);
         try {
-            if (selectedId !== NEW_PROFILE) {
+            if (selectedId !== NEW_PROFILE || connection.name?.trim()) {
                 await persistProfile();
             } else {
                 localStorage.setItem(

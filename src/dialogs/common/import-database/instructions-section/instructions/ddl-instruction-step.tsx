@@ -32,7 +32,7 @@ export const DDLInstructionStep: React.FC<DDLInstructionStepProps> = ({
                 ) : null}
                 {example ? (
                     <>
-                        <div className="my-2">Example:</div>
+                        <div className="my-2">示例：</div>
                         <div className="h-[60px]">
                             <CodeSnippet
                                 className="h-full"

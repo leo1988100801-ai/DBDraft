@@ -709,10 +709,24 @@ const renderType = (field: DBField, dialect: Dialect): string | null => {
     return type;
 };
 
+/** ClickHouse column kinds other than DEFAULT are imported as `MATERIALIZED <expr>` etc. */
+const COLUMN_KIND = /^(MATERIALIZED|ALIAS|EPHEMERAL)\b/i;
+
+const columnKind = (field: DBField) =>
+    field.default
+        ? (COLUMN_KIND.exec(field.default.trim())?.[1].toUpperCase() ??
+          'DEFAULT')
+        : undefined;
+
+const defaultClause = (value: string, dialect: Dialect, raw = false) =>
+    dialect === 'ch' && COLUMN_KIND.test(value.trim())
+        ? value.trim()
+        : `DEFAULT ${raw ? value : formatDefault(value, dialect)}`;
+
 const describeField = (field: DBField, dialect: Dialect): string => {
     const parts = [renderType(field, dialect) ?? field.type.name];
     if (dialect !== 'ch') parts.push(field.nullable ? 'NULL' : 'NOT NULL');
-    if (field.default) parts.push(`DEFAULT ${field.default}`);
+    if (field.default) parts.push(defaultClause(field.default, dialect, true));
     if (field.comments)
         parts.push(`COMMENT ${quoteString(field.comments, dialect)}`);
     return parts.join(' ');
@@ -743,9 +757,7 @@ const columnDefinition = (
             parts.push(`COMMENT ${quoteString(field.comments, dialect)}`);
         }
     } else {
-        if (field.default) {
-            parts.push(`DEFAULT ${formatDefault(field.default, dialect)}`);
-        }
+        if (field.default) parts.push(defaultClause(field.default, dialect));
         if (field.comments) {
             parts.push(`COMMENT ${quoteString(field.comments, dialect)}`);
         }
@@ -1025,11 +1037,20 @@ const typeFamily = (name: string) => {
     return undefined;
 };
 
-/** CockroachDB's INT / INTEGER are 64-bit (default_int_size = 8). */
-const intRank = (name: string, crdb: boolean) =>
-    crdb && (name === 'int' || name === 'integer')
-        ? INT_RANK.bigint
-        : INT_RANK[name];
+const UINT_RANK: Record<string, number> = {
+    uint8: 1,
+    uint16: 2,
+    uint32: 4,
+    uint64: 5,
+};
+
+const intRank = (name: string, dialect: Dialect, crdb: boolean) => {
+    if (dialect === 'ch') return INT_RANK[name] ?? UINT_RANK[name];
+    // PostgreSQL's INT8 is BIGINT; CockroachDB's INT / INTEGER are 64-bit.
+    if (dialect === 'pg' && name === 'int8') return INT_RANK.bigint;
+    if (crdb && (name === 'int' || name === 'integer')) return INT_RANK.bigint;
+    return INT_RANK[name];
+};
 
 const lengthOf = (field: DBField) => {
     const value = Number(field.characterMaximumLength);
@@ -1068,6 +1089,81 @@ const indexRisks = (
     },
 ];
 
+const unwrapClickHouse = (name: string): string => {
+    const inner = /^(?:nullable|lowcardinality)\((.*)\)$/i.exec(name.trim());
+    return inner ? unwrapClickHouse(inner[1]) : name.trim();
+};
+
+const DECIMAL_WIDTH: Record<string, number> = {
+    '32': 9,
+    '64': 18,
+    '128': 38,
+    '256': 76,
+};
+
+/** Precision and scale of `Decimal(P, S)` / `Decimal64(S)`. */
+const clickhouseDecimal = (type: string) => {
+    const sized = /^decimal(32|64|128|256)\((\d+)\)$/i.exec(type);
+    if (sized) {
+        return {
+            precision: DECIMAL_WIDTH[sized[1]],
+            scale: Number(sized[2]),
+        };
+    }
+    const plain = /^decimal\((\d+)(?:,\s*(\d+))?\)$/i.exec(type);
+    return plain
+        ? { precision: Number(plain[1]), scale: Number(plain[2] ?? 0) }
+        : undefined;
+};
+
+/** ClickHouse keeps precision, scale and nullability in the type name. */
+const clickhouseNarrowing = (fromType: string, toType: string): string[] => {
+    const out: string[] = [];
+    if (/nullable\(/i.test(fromType) && !/nullable\(/i.test(toType)) {
+        out.push('去掉 Nullable：已有 NULL 值时执行会失败');
+    }
+    const from = unwrapClickHouse(fromType);
+    const to = unwrapClickHouse(toType);
+    const fromDecimal = clickhouseDecimal(from);
+    const toDecimal = clickhouseDecimal(to);
+    if (fromDecimal && toDecimal) {
+        if (
+            toDecimal.precision - toDecimal.scale <
+            fromDecimal.precision - fromDecimal.scale
+        ) {
+            out.push(
+                `整数位从 ${fromDecimal.precision - fromDecimal.scale} 位减到 ${toDecimal.precision - toDecimal.scale} 位（${from} → ${to}），超出范围的值会执行失败`
+            );
+        }
+        if (toDecimal.scale < fromDecimal.scale) {
+            out.push(
+                `小数位从 ${fromDecimal.scale} 减到 ${toDecimal.scale}，已有数据会被截断`
+            );
+        }
+    }
+    const fromTime = /^datetime64\((\d+)/i.exec(from);
+    const toTime = /^datetime64\((\d+)/i.exec(to);
+    if (fromTime && toTime && Number(toTime[1]) < Number(fromTime[1])) {
+        out.push(
+            `时间精度从 ${fromTime[1]} 位降到 ${toTime[1]} 位小数秒，已有数据的精度会丢失`
+        );
+    } else if (fromTime && /^datetime(\(|$)/i.test(to)) {
+        out.push('DateTime64 改为 DateTime：已有数据的小数秒会丢失');
+    }
+    const fromInt = /^(u?)int\d+$/i.exec(from);
+    const toInt = /^(u?)int\d+$/i.exec(to);
+    if (
+        fromInt &&
+        toInt &&
+        fromInt[1].toLowerCase() !== toInt[1].toLowerCase()
+    ) {
+        out.push(
+            `有符号和无符号互转（${from} → ${to}），负数或超出范围的值会被改写`
+        );
+    }
+    return out;
+};
+
 /** Risks of changing a column from its database definition to the diagram's. */
 const columnChangeRisks = (
     db: DBField,
@@ -1084,9 +1180,20 @@ const columnChangeRisks = (
         const toFamily = typeFamily(to);
         const fromLength = lengthOf(db);
         const toLength = lengthOf(design);
-        const fromInt = intRank(from, crdb);
-        const toInt = intRank(to, crdb);
-        const narrowing: string[] = [];
+        const fromInt = intRank(
+            dialect === 'ch' ? unwrapClickHouse(from) : from,
+            dialect,
+            crdb
+        );
+        const toInt = intRank(
+            dialect === 'ch' ? unwrapClickHouse(to) : to,
+            dialect,
+            crdb
+        );
+        const narrowing: string[] =
+            dialect === 'ch'
+                ? clickhouseNarrowing(db.type.name, design.type.name)
+                : [];
         let widening = false;
         if (fromFamily && toFamily && fromFamily !== toFamily) {
             narrowing.push(
@@ -1135,6 +1242,11 @@ const columnChangeRisks = (
                     `小数位从 ${db.scale} 减到 ${design.scale}，已有数据会被四舍五入`
                 );
             }
+        }
+        if (dialect === 'ch' && db.primaryKey) {
+            narrowing.push(
+                '这一列在排序键 / 主键里，ClickHouse 一般不允许修改它的类型，执行会失败，通常需要重建表'
+            );
         }
         narrowing.forEach((text) => risks.push({ level: 'high', text }));
         if (!widening) {
@@ -1393,6 +1505,17 @@ const alterTableStatements = (
             }
             if (dialect === 'ch') {
                 const type = renderType(df, dialect);
+                const fromKind = columnKind(bf);
+                const toKind = columnKind(df);
+                if (
+                    changes.includes('default') &&
+                    (fromKind ?? 'DEFAULT') !== (toKind ?? 'DEFAULT')
+                ) {
+                    out.risk(
+                        'high',
+                        `列的种类从 ${fromKind ?? '普通列'} 改为 ${toKind ?? '普通列'}：MATERIALIZED / ALIAS 列不能直接写入，SELECT * 也不返回，改种类会改变写入和查询行为`
+                    );
+                }
                 if (
                     changes.includes('type') ||
                     (changes.includes('default') && df.default)
@@ -1402,14 +1525,12 @@ const alterTableStatements = (
                         `ALTER TABLE ${t} MODIFY COLUMN ${c} ${type}`,
                     ];
                     if (df.default) {
-                        parts.push(
-                            `DEFAULT ${formatDefault(df.default, dialect)}`
-                        );
+                        parts.push(defaultClause(df.default, dialect));
                     }
                     out.run(`${parts.join(' ')};`);
                 } else if (changes.includes('default')) {
                     out.run(
-                        `ALTER TABLE ${t} MODIFY COLUMN ${c} REMOVE DEFAULT;`
+                        `ALTER TABLE ${t} MODIFY COLUMN ${c} REMOVE ${fromKind ?? 'DEFAULT'};`
                     );
                 }
                 if (changes.includes('comments')) {

@@ -346,4 +346,103 @@ describe('migration across dialects', () => {
         );
         expect(hasRisk(risks, /mutation/)).toBe(true);
     });
+
+    const clickhouseChange = (from: DBField[], to: DBField[]) => {
+        const diagram = (id: string, fields: DBField[]): Diagram => ({
+            id,
+            name: id,
+            databaseType: DatabaseType.CLICKHOUSE,
+            tables: [table('t', 'logs', 'default', fields)],
+            relationships: [],
+            createdAt: new Date(0),
+            updatedAt: new Date(0),
+        });
+        const statements = generateMigrationStatements(
+            compareSchemas({ design: diagram('d', to), db: diagram('b', from) })
+        );
+        return {
+            sql: statements.filter((s) => s.executable).map((s) => s.sql),
+            risks: statements.flatMap((s) =>
+                (s.risks ?? []).map((r) => `${r.level}:${r.text}`)
+            ),
+        };
+    };
+
+    it('ClickHouse: flags precision, nullability, signedness and key columns', () => {
+        const key = field('k', 'day', 'Date', {
+            primaryKey: true,
+            nullable: false,
+        });
+        const { risks } = clickhouseChange(
+            [
+                key,
+                field('a', 'price', 'Decimal(20, 10)'),
+                field('b', 'ts', "DateTime64(3, 'UTC')"),
+                field('c', 'memo', 'Nullable(String)'),
+                field('d', 'qty', 'Int64'),
+                field('e', 'amount', 'Decimal64(6)'),
+            ],
+            [
+                { ...key, type: { id: 'date32', name: 'Date32' } },
+                field('a', 'price', 'Decimal(20, 8)'),
+                field('b', 'ts', "DateTime64(0, 'UTC')"),
+                field('c', 'memo', 'String', { nullable: false }),
+                field('d', 'qty', 'UInt64'),
+                field('e', 'amount', 'Decimal(12, 6)'),
+            ]
+        );
+        expect(risks).toEqual(
+            expect.arrayContaining([
+                'high:这一列在排序键 / 主键里，ClickHouse 一般不允许修改它的类型，执行会失败，通常需要重建表',
+                'high:小数位从 10 减到 8，已有数据会被截断',
+                'high:时间精度从 3 位降到 0 位小数秒，已有数据的精度会丢失',
+                'high:去掉 Nullable：已有 NULL 值时执行会失败',
+                'high:有符号和无符号互转（Int64 → UInt64），负数或超出范围的值会被改写',
+                'high:整数位从 12 位减到 6 位（Decimal64(6) → Decimal(12, 6)），超出范围的值会执行失败',
+            ])
+        );
+        expect(hasRisk(risks, /^high:整数范围变小/)).toBe(false);
+    });
+
+    it('ClickHouse: keeps MATERIALIZED / ALIAS columns as they are', () => {
+        const materialized = field('m', 'month', 'UInt32', {
+            nullable: false,
+            default: 'MATERIALIZED toYYYYMM(ts)',
+        });
+        const added = field('n', 'day', 'Date', {
+            nullable: false,
+            default: 'ALIAS toDate(ts)',
+        });
+        const keep = clickhouseChange(
+            [materialized],
+            [{ ...materialized, comments: '月份' }, added]
+        );
+        expect(keep.sql).toEqual([
+            'ALTER TABLE `default`.`logs` ADD COLUMN `day` Date ALIAS toDate(ts) AFTER `month`;',
+            "ALTER TABLE `default`.`logs` COMMENT COLUMN `month` '月份';",
+        ]);
+        expect(keep.risks).toEqual([]);
+
+        const toDefault = clickhouseChange(
+            [materialized],
+            [{ ...materialized, default: 'toYYYYMM(ts)' }]
+        );
+        expect(toDefault.sql).toEqual([
+            'ALTER TABLE `default`.`logs` MODIFY COLUMN `month` UInt32 DEFAULT toYYYYMM(ts);',
+        ]);
+        expect(
+            hasRisk(
+                toDefault.risks,
+                /^high:列的种类从 MATERIALIZED 改为 DEFAULT/
+            )
+        ).toBe(true);
+
+        const removed = clickhouseChange(
+            [materialized],
+            [{ ...materialized, default: undefined }]
+        );
+        expect(removed.sql).toEqual([
+            'ALTER TABLE `default`.`logs` MODIFY COLUMN `month` REMOVE MATERIALIZED;',
+        ]);
+    });
 });

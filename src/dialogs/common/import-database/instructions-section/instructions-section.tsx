@@ -138,9 +138,7 @@ export const InstructionsSection: React.FC<InstructionsSectionProps> = ({
             ) : null}
 
             <div className="flex flex-col gap-1">
-                <p className="text-sm leading-6 text-primary">
-                    How would you like to import?
-                </p>
+                <p className="text-sm leading-6 text-primary">选择导入方式</p>
                 <ToggleGroup
                     type="single"
                     className="ml-1 flex-wrap justify-start gap-2"
@@ -164,7 +162,7 @@ export const InstructionsSection: React.FC<InstructionsSectionProps> = ({
                                 <AvatarImage src={logo} alt="query" />
                                 <AvatarFallback>Query</AvatarFallback>
                             </Avatar>
-                            Smart Query
+                            智能查询
                         </ToggleGroupItem>
                     )}
                     {showDDL &&
@@ -179,7 +177,7 @@ export const InstructionsSection: React.FC<InstructionsSectionProps> = ({
                                 <Avatar className="size-4 rounded-none">
                                     <FileCode size={16} />
                                 </Avatar>
-                                SQL Script
+                                SQL 脚本
                             </ToggleGroupItem>
                         )}
                     {showDBML && (
@@ -198,7 +196,7 @@ export const InstructionsSection: React.FC<InstructionsSectionProps> = ({
             </div>
 
             <div className="flex flex-col gap-2">
-                <div className="text-sm font-semibold">Instructions:</div>
+                <div className="text-sm font-semibold">操作步骤：</div>
                 {importMethod === 'query' && showSmartQuery ? (
                     <SmartQueryInstructions
                         databaseType={databaseType}

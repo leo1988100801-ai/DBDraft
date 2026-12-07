@@ -20,7 +20,7 @@ export const DBMLInstructions: React.FC<DBMLInstructionsProps> = () => {
             </div>
 
             <div className="flex h-64 flex-col gap-1 text-sm text-primary">
-                <h4 className="text-xs font-medium">Example:</h4>
+                <h4 className="text-xs font-medium">示例：</h4>
                 <CodeSnippet
                     className="h-full"
                     allowCopy={false}

@@ -7,7 +7,11 @@ cols AS (
                ',"ordinal_position":', toString(col.position),
                ',"type":', toJSONString(col.type),
                ',"nullable":', if(startsWith(col.type, 'Nullable('), 'true', 'false'),
-               ',"default":', if(col.default_expression = '', 'null', toJSONString(col.default_expression)),
+               ',"default":', multiIf(
+                   col.default_kind IN ('MATERIALIZED', 'ALIAS', 'EPHEMERAL'),
+                   toJSONString(trim(concat(col.default_kind, ' ', col.default_expression))),
+                   col.default_expression = '', 'null',
+                   toJSONString(col.default_expression)),
                ',"comment":', toJSONString(col.comment), '}')
     ), ',') AS cols_metadata
     FROM system.columns AS col

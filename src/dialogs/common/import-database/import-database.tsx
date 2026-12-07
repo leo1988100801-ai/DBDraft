@@ -490,10 +490,10 @@ export const ImportDatabase: React.FC<ImportDatabaseProps> = ({
             <div className="flex size-full flex-col gap-1 overflow-hidden rounded-md border p-1">
                 <div className="w-full text-center text-xs text-muted-foreground">
                     {importMethod === 'query'
-                        ? 'Smart Query Output'
+                        ? '查询结果'
                         : importMethod === 'dbml'
-                          ? 'DBML Script'
-                          : 'SQL Script'}
+                          ? 'DBML 脚本'
+                          : 'SQL 脚本'}
                 </div>
                 <div className="flex-1 overflow-hidden">
                     <Suspense fallback={<Spinner />}>

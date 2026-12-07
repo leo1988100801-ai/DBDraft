@@ -476,6 +476,12 @@ export const exportBaseSQL = ({
                     fieldDefault === 'DEFAULT has default'
                 ) {
                     // Skip this default value as it's invalid SQL
+                } else if (
+                    targetDatabaseType === DatabaseType.CLICKHOUSE &&
+                    /^(MATERIALIZED|ALIAS|EPHEMERAL)\b/i.test(fieldDefault)
+                ) {
+                    // ClickHouse column kinds are imported as `MATERIALIZED <expr>`.
+                    sqlScript += ` ${fieldDefault}`;
                 } else {
                     // Remove the type cast part after :: if it exists
                     if (fieldDefault.includes('::')) {
