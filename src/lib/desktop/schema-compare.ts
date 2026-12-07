@@ -1025,6 +1025,12 @@ const typeFamily = (name: string) => {
     return undefined;
 };
 
+/** CockroachDB's INT / INTEGER are 64-bit (default_int_size = 8). */
+const intRank = (name: string, crdb: boolean) =>
+    crdb && (name === 'int' || name === 'integer')
+        ? INT_RANK.bigint
+        : INT_RANK[name];
+
 const lengthOf = (field: DBField) => {
     const value = Number(field.characterMaximumLength);
     return Number.isFinite(value) && value > 0 ? value : undefined;
@@ -1033,7 +1039,8 @@ const lengthOf = (field: DBField) => {
 const indexRisks = (
     shape: { unique: boolean },
     dialect: Dialect,
-    rebuild: boolean
+    rebuild: boolean,
+    crdb: boolean
 ): MigrationRisk[] => [
     ...(rebuild
         ? [
@@ -1053,10 +1060,11 @@ const indexRisks = (
         : []),
     {
         level: 'medium',
-        text:
-            dialect === 'pg'
-                ? '大表建索引耗时较长且会阻塞写入，可改用 CREATE INDEX CONCURRENTLY（不能放在事务里）'
-                : '大表建索引耗时较长，执行期间会占用较多 IO',
+        text: crdb
+            ? 'CockroachDB 在线建索引，不阻塞读写，但大表回填耗时较长，期间会占用较多 IO'
+            : dialect === 'pg'
+              ? '大表建索引耗时较长且会阻塞写入，可改用 CREATE INDEX CONCURRENTLY（不能放在事务里）'
+              : '大表建索引耗时较长，执行期间会占用较多 IO',
     },
 ];
 
@@ -1065,7 +1073,8 @@ const columnChangeRisks = (
     db: DBField,
     design: DBField,
     changes: FieldChangeKind[],
-    dialect: Dialect
+    dialect: Dialect,
+    crdb: boolean
 ): MigrationRisk[] => {
     const risks: MigrationRisk[] = [];
     if (changes.includes('type')) {
@@ -1075,20 +1084,32 @@ const columnChangeRisks = (
         const toFamily = typeFamily(to);
         const fromLength = lengthOf(db);
         const toLength = lengthOf(design);
-        let narrowing: string | undefined;
+        const fromInt = intRank(from, crdb);
+        const toInt = intRank(to, crdb);
+        const narrowing: string[] = [];
         let widening = false;
         if (fromFamily && toFamily && fromFamily !== toFamily) {
-            narrowing = `类型从 ${db.type.name} 改为 ${design.type.name}，不能转换的值会导致执行失败或被改写`;
-        } else if (INT_RANK[from] && INT_RANK[to]) {
-            // Even widening (int -> bigint) rewrites the table on every dialect.
-            if (INT_RANK[to] < INT_RANK[from]) {
-                narrowing = `整数范围变小（${db.type.name} → ${design.type.name}），超出范围的值会执行失败或被截断`;
+            narrowing.push(
+                `类型从 ${db.type.name} 改为 ${design.type.name}，不能转换的值会导致执行失败或被改写`
+            );
+        } else if (fromInt && toInt) {
+            // Widening (int -> bigint) still rewrites the table on PG / MySQL.
+            if (toInt < fromInt) {
+                narrowing.push(
+                    `整数范围变小（${db.type.name} → ${design.type.name}），超出范围的值会执行失败或被截断`
+                );
+            } else if (crdb) {
+                widening = true;
             }
         } else if (TEXT_RANK[from] && (TEXT_RANK[to] ?? 0) < TEXT_RANK[from]) {
-            narrowing = `文本容量变小（${db.type.name} → ${design.type.name}${toLength ? `(${toLength})` : ''}），超长内容会被截断或执行失败`;
+            narrowing.push(
+                `文本容量变小（${db.type.name} → ${design.type.name}${toLength ? `(${toLength})` : ''}），超长内容会被截断或执行失败`
+            );
         } else if (fromFamily === 'string' && fromLength && toLength) {
             if (toLength < fromLength) {
-                narrowing = `长度从 ${fromLength} 缩短到 ${toLength}，超长数据会被截断或执行失败`;
+                narrowing.push(
+                    `长度从 ${fromLength} 缩短到 ${toLength}，超长数据会被截断或执行失败`
+                );
             } else if (from === to) {
                 // MySQL stays in place only while the length prefix keeps its
                 // size (255 bytes, utf8mb4 assumed); PostgreSQL never rewrites.
@@ -1103,27 +1124,29 @@ const columnChangeRisks = (
             to === 'text'
         ) {
             widening = true;
-        } else if (
-            fromFamily === 'number' &&
-            (design.precision ?? Infinity) < (db.precision ?? 0)
-        ) {
-            narrowing = `精度从 ${db.precision} 降到 ${design.precision}，超出范围的值会执行失败`;
-        } else if (
-            fromFamily === 'number' &&
-            (design.scale ?? Infinity) < (db.scale ?? 0)
-        ) {
-            narrowing = `小数位从 ${db.scale} 减到 ${design.scale}，已有数据会被四舍五入`;
+        } else if (fromFamily === 'number') {
+            if ((design.precision ?? Infinity) < (db.precision ?? 0)) {
+                narrowing.push(
+                    `精度从 ${db.precision} 降到 ${design.precision}，超出范围的值会执行失败`
+                );
+            }
+            if ((design.scale ?? Infinity) < (db.scale ?? 0)) {
+                narrowing.push(
+                    `小数位从 ${db.scale} 减到 ${design.scale}，已有数据会被四舍五入`
+                );
+            }
         }
-        if (narrowing) risks.push({ level: 'high', text: narrowing });
+        narrowing.forEach((text) => risks.push({ level: 'high', text }));
         if (!widening) {
             risks.push({
                 level: 'medium',
-                text:
-                    dialect === 'mysql'
-                        ? 'MySQL 修改字段类型通常要复制整张表，大表执行期间会阻塞写入'
-                        : dialect === 'pg'
-                          ? 'PostgreSQL 修改类型会重写整张表，期间加排他锁，读写都会被阻塞'
-                          : 'ClickHouse 修改类型会在后台重写该列全部数据（mutation），耗时取决于数据量',
+                text: crdb
+                    ? 'CockroachDB 在线修改类型，但需要重写数据的转换要先执行 SET enable_experimental_alter_column_type_general = true（不能放在显式事务里），大表耗时较长'
+                    : dialect === 'mysql'
+                      ? 'MySQL 修改字段类型通常要复制整张表，大表执行期间会阻塞写入'
+                      : dialect === 'pg'
+                        ? 'PostgreSQL 修改类型会重写整张表，期间加排他锁，读写都会被阻塞'
+                        : 'ClickHouse 修改类型会在后台重写该列全部数据（mutation），耗时取决于数据量',
             });
         }
     }
@@ -1203,7 +1226,8 @@ class StatementCollector {
 const createTableStatements = (
     table: DBTable,
     design: Diagram,
-    dialect: Dialect
+    dialect: Dialect,
+    existingSchemas: Set<string>
 ): MigrationStatement[] => {
     const out = new StatementCollector(
         'create',
@@ -1214,19 +1238,34 @@ const createTableStatements = (
         const usedTypes = new Set(
             table.fields.map((f) => f.type.name.toLowerCase())
         );
-        out.run(
-            exportBaseSQL({
-                diagram: {
-                    ...design,
-                    tables: [table],
-                    relationships: [],
-                    customTypes: (design.customTypes ?? []).filter((t) =>
-                        usedTypes.has(t.name.toLowerCase())
-                    ),
-                },
-                targetDatabaseType: design.databaseType,
-            }).trim()
-        );
+        // MySQL: the connection's database is the target, like the ALTERs.
+        const exported = exportBaseSQL({
+            diagram: {
+                ...design,
+                tables: [
+                    dialect === 'mysql'
+                        ? { ...table, schema: undefined }
+                        : table,
+                ],
+                relationships: [],
+                customTypes: (design.customTypes ?? []).filter((t) =>
+                    usedTypes.has(t.name.toLowerCase())
+                ),
+            },
+            targetDatabaseType: design.databaseType,
+        });
+        // CREATE SCHEMA IF NOT EXISTS still needs the CREATE privilege.
+        const sql = exported
+            .split('\n')
+            .filter((line) => {
+                const match = /^CREATE SCHEMA IF NOT EXISTS "(.+)";$/.exec(
+                    line.trim()
+                );
+                return !match || !existingSchemas.has(match[1]);
+            })
+            .join('\n')
+            .trim();
+        out.run(sql);
         return out.finish();
     }
     const columns = table.fields.map(
@@ -1259,6 +1298,7 @@ const createTableStatements = (
 const alterTableStatements = (
     pair: TablePair,
     dialect: Dialect,
+    crdb: boolean,
     ignoreIndexes?: boolean
 ): MigrationStatement[] => {
     const { db: dbTable, design: designTable } = pair;
@@ -1299,10 +1339,17 @@ const alterTableStatements = (
                     '表里已有数据时，NOT NULL 且没有默认值会执行失败'
                 );
             } else if (dialect === 'mysql') {
-                out.risk(
-                    'medium',
-                    'NOT NULL 且没有默认值：已有行会被填入类型的隐式默认值（0、空字符串等）'
-                );
+                if (typeFamily(field.type.name) === 'time') {
+                    out.risk(
+                        'high',
+                        'NOT NULL 的日期时间字段没有默认值：表里已有数据时会被填入零日期，严格模式（NO_ZERO_DATE）下会执行失败'
+                    );
+                } else {
+                    out.risk(
+                        'medium',
+                        'NOT NULL 且没有默认值：已有行会被填入类型的隐式默认值（0、空字符串等）'
+                    );
+                }
             }
         }
         out.run(`ALTER TABLE ${t} ADD COLUMN ${def}${position};`);
@@ -1327,13 +1374,15 @@ const alterTableStatements = (
                 bf,
                 df,
                 changes.filter((change) => change === 'type'),
-                dialect
+                dialect,
+                crdb
             );
             const nullableRisks = columnChangeRisks(
                 bf,
                 df,
                 changes.filter((change) => change === 'nullable'),
-                dialect
+                dialect,
+                crdb
             );
             if (dialect === 'mysql') {
                 out.risks([...typeRisks, ...nullableRisks]);
@@ -1490,7 +1539,7 @@ const alterTableStatements = (
             } else if (byName) {
                 usedDb.add(byName);
                 out.note(`索引 ${shape.name} 定义不同，需要先删除再重建`);
-                out.risks(indexRisks(shape, dialect, true));
+                out.risks(indexRisks(shape, dialect, true, crdb));
                 out.disabled(
                     [
                         dropIndexSQL(dbTable, byName.name, dialect),
@@ -1498,7 +1547,7 @@ const alterTableStatements = (
                     ].join('\n')
                 );
             } else {
-                out.risks(indexRisks(shape, dialect, false));
+                out.risks(indexRisks(shape, dialect, false, crdb));
                 out.run(createIndexSQL(dbTable, shape, dialect));
             }
         });
@@ -1606,15 +1655,23 @@ export const generateMigrationStatements = (
     comparison: SchemaComparison
 ): MigrationStatement[] => {
     const dialect = dialectOf(comparison.databaseType);
+    const crdb = comparison.databaseType === DatabaseType.COCKROACHDB;
     const { design } = comparison;
+    const existingSchemas = new Set(
+        (comparison.db.tables ?? []).flatMap((t) =>
+            t.schema ? [t.schema] : []
+        )
+    );
     return [
         ...comparison.designOnlyTables
             .filter((t) => !t.isView)
-            .flatMap((t) => createTableStatements(t, design, dialect)),
+            .flatMap((t) =>
+                createTableStatements(t, design, dialect, existingSchemas)
+            ),
         ...comparison.tablePairs
             .filter((p) => !p.design.isView && !p.db.isView)
             .flatMap((p) =>
-                alterTableStatements(p, dialect, comparison.ignoreIndexes)
+                alterTableStatements(p, dialect, crdb, comparison.ignoreIndexes)
             ),
         ...foreignKeyStatements(comparison, dialect),
         ...comparison.dbOnlyTables
