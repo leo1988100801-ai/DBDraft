@@ -1025,7 +1025,10 @@ const TEXT_RANK: Record<string, number> = {
 };
 
 const typeFamily = (name: string) => {
-    const lower = name.toLowerCase().replace(/^nullable\((.*)\)$/, '$1');
+    const lower = name
+        .toLowerCase()
+        .replace(/^nullable\((.*)\)$/, '$1')
+        .replace(/ unsigned$/, '');
     if (INT_RANK[lower] || /^u?int\d+$/.test(lower)) return 'int';
     if (/^(decimal|numeric|float|double|real|money)/.test(lower))
         return 'number';
@@ -1180,16 +1183,12 @@ const columnChangeRisks = (
         const toFamily = typeFamily(to);
         const fromLength = lengthOf(db);
         const toLength = lengthOf(design);
-        const fromInt = intRank(
-            dialect === 'ch' ? unwrapClickHouse(from) : from,
-            dialect,
-            crdb
-        );
-        const toInt = intRank(
-            dialect === 'ch' ? unwrapClickHouse(to) : to,
-            dialect,
-            crdb
-        );
+        const rankName = (name: string) =>
+            dialect === 'ch'
+                ? unwrapClickHouse(name)
+                : name.replace(/ unsigned$/, '');
+        const fromInt = intRank(rankName(from), dialect, crdb);
+        const toInt = intRank(rankName(to), dialect, crdb);
         const narrowing: string[] =
             dialect === 'ch'
                 ? clickhouseNarrowing(db.type.name, design.type.name)
@@ -1242,6 +1241,22 @@ const columnChangeRisks = (
                     `小数位从 ${db.scale} 减到 ${design.scale}，已有数据会被四舍五入`
                 );
             }
+            // Raising only the precision is a catalog change on PostgreSQL.
+            widening =
+                dialect === 'pg' &&
+                from === to &&
+                narrowing.length === 0 &&
+                (design.scale ?? 0) === (db.scale ?? 0);
+        }
+        if (
+            dialect === 'mysql' &&
+            fromInt &&
+            toInt &&
+            from.endsWith(' unsigned') !== to.endsWith(' unsigned')
+        ) {
+            narrowing.push(
+                `有符号和无符号互转（${db.type.name} → ${design.type.name}），负数或超出范围的值会执行失败或被改写；被外键引用的列两边类型必须一致`
+            );
         }
         if (dialect === 'ch' && db.primaryKey) {
             narrowing.push(
@@ -1544,8 +1559,14 @@ const alterTableStatements = (
                 const type = renderType(df, dialect);
                 if (type) {
                     out.risks(typeRisks);
+                    // On CockroachDB, USING forces the experimental general conversion.
+                    const family = typeFamily(bf.type.name);
+                    const using =
+                        crdb && family && family === typeFamily(df.type.name)
+                            ? ''
+                            : ` USING ${c}::${type}`;
                     out.run(
-                        `ALTER TABLE ${t} ALTER COLUMN ${c} TYPE ${type} USING ${c}::${type};`
+                        `ALTER TABLE ${t} ALTER COLUMN ${c} TYPE ${type}${using};`
                     );
                 } else {
                     out.note(`类型 ${df.type.name} 无法自动生成，请手动修改`);
@@ -1848,7 +1869,7 @@ export const generateMigrationSQL = (
     ];
     if (dialect === 'mysql') {
         header.push(
-            '-- MySQL：没有读取 unsigned、enum 取值、字符集、ON UPDATE 等信息，执行 MODIFY 前请对照每条语句上方的“数据库”定义核对。'
+            '-- MySQL：没有读取 enum 取值、字符集、ON UPDATE 等信息，执行 MODIFY 前请对照每条语句上方的“数据库”定义核对。'
         );
     }
     if (dialect === 'ch') {

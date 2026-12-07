@@ -4,6 +4,9 @@ import { DatabaseEdition } from '@/lib/domain/database-edition';
 const jsonText = (expr: string) =>
     `SUBSTRING(JSON_QUOTE(IFNULL(${expr}, '')), 2, CHAR_LENGTH(JSON_QUOTE(IFNULL(${expr}, ''))) - 2)`;
 
+// data_type drops UNSIGNED, which MODIFY COLUMN would then silently remove.
+const columnType = `LOWER(IF(cols.data_type IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint') AND cols.column_type LIKE '%unsigned%', CONCAT(cols.data_type, ' unsigned'), cols.data_type))`;
+
 export const getMySQLQuery = (
     options: {
         databaseEdition?: DatabaseEdition;
@@ -84,7 +87,7 @@ export const getMySQLQuery = (
                 '{"schema":"', cols.table_schema,
                 '","table":"', cols.table_name,
                 '","name":"', REPLACE(cols.column_name, '"', '\\"'),
-                '","type":"', LOWER(cols.data_type),
+                '","type":"', ${columnType},
                 '","character_maximum_length":"', IFNULL(cols.character_maximum_length, 'null'),
                 '","precision":',
                     CASE
@@ -216,7 +219,7 @@ export const getMySQLQuery = (
         CONCAT('{"schema":"', cast(cols.table_schema as CHAR),
                '","table":"', cols.table_name,
                '","name":"', REPLACE(cols.column_name, '"', '\\"'),
-               '","type":"', LOWER(cols.data_type),
+               '","type":"', ${columnType},
                '","character_maximum_length":"', IFNULL(cols.character_maximum_length, 'null'),
                '","precision":',
                IF(cols.data_type IN ('decimal', 'numeric'),
@@ -232,6 +235,7 @@ export const getMySQLQuery = (
                cols.table_name,
                cols.column_name,
                LOWER(cols.data_type) AS data_type,
+               cols.column_type,
                cols.character_maximum_length,
                cols.numeric_precision,
                cols.numeric_scale,
