@@ -15,6 +15,7 @@ import { TopNavbar } from './top-navbar/top-navbar';
 import { useProject } from '@/lib/desktop/project/project-store';
 import { isAiSupported } from '@/lib/ai/ai-settings-store';
 import { AiSettingsDialog } from '@/dialogs/ai-settings-dialog/ai-settings-dialog';
+import { DataDictionaryDialog } from '@/dialogs/data-dictionary-dialog/data-dictionary-dialog';
 import { AiPanel } from './ai-panel/ai-panel';
 import { AiToolHost } from './ai-panel/ai-tool-host';
 import { useAiPanelOpen } from './ai-panel/ai-panel-store';
@@ -34,6 +35,7 @@ export const EditorDesktopLayout: React.FC<EditorDesktopLayoutProps> = ({
     return (
         <>
             <TopNavbar />
+            <DataDictionaryDialog />
             {aiAvailable ? (
                 <>
                     <AiToolHost sessionKey={project.project.id} />

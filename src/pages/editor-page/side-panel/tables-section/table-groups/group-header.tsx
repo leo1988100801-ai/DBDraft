@@ -36,6 +36,7 @@ import {
     useTableGroups,
 } from './use-table-groups';
 import { useCreateTable } from '../use-create-table';
+import { openDataDictionaryDialog } from '@/dialogs/data-dictionary-dialog/data-dictionary-store';
 
 export interface GroupHeaderProps {
     /** null for the "ungrouped" section */
@@ -161,6 +162,12 @@ export const GroupHeader: React.FC<GroupHeaderProps> = ({
                                 onClick={showGroupEr}
                             >
                                 {text.viewGroupEr}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                disabled={groupTableIds.length === 0}
+                                onClick={() => openDataDictionaryDialog(group)}
+                            >
+                                导出本组数据字典
                             </DropdownMenuItem>
                             {aiAvailable && !readonly ? (
                                 <DropdownMenuSub>

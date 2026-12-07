@@ -15,6 +15,7 @@ import {
 import { useChartDB } from '@/hooks/use-chartdb';
 import { useDialog } from '@/hooks/use-dialog';
 import { useExportImage } from '@/hooks/use-export-image';
+import { openDataDictionaryDialog } from '@/dialogs/data-dictionary-dialog/data-dictionary-store';
 import { databaseTypeToLabelMap } from '@/lib/databases';
 import { DatabaseType } from '@/lib/domain/database-type';
 import {
@@ -350,6 +351,9 @@ export const Menu: React.FC<MenuProps> = () => {
                             </MenubarItem>
                         </MenubarSubContent>
                     </MenubarSub>
+                    <MenubarItem onClick={() => openDataDictionaryDialog()}>
+                        导出数据字典（Word）
+                    </MenubarItem>
                     {project ? null : (
                         <>
                             <MenubarSeparator />
