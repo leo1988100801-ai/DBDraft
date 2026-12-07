@@ -96,6 +96,8 @@ const TOOLS = [
                                     'drop_field',
                                     'add_index',
                                     'drop_index',
+                                    'add_relationship',
+                                    'drop_relationship',
                                 ],
                             },
                             table: { type: 'string' },
@@ -115,8 +117,24 @@ const TOOLS = [
                             },
                             field: {
                                 description:
-                                    'add_field 时为字段定义；update_field / drop_field 时为字段名',
+                                    'add_field 时为字段定义；update_field / drop_field / add_relationship / drop_relationship 时为字段名（关系里是外键字段）',
                                 anyOf: [fieldSchema, { type: 'string' }],
+                            },
+                            toTable: {
+                                type: 'string',
+                                description:
+                                    'add_relationship 时被引用的表；drop_relationship 时可选，用来缩小范围',
+                            },
+                            toSchema: { type: 'string' },
+                            toField: {
+                                type: 'string',
+                                description:
+                                    'add_relationship 时被引用的字段，不填则用被引用表的主键',
+                            },
+                            oneToOne: {
+                                type: 'boolean',
+                                description:
+                                    'add_relationship 时为 true 表示一对一，默认多对一',
                             },
                             after: {
                                 type: 'string',
@@ -130,7 +148,8 @@ const TOOLS = [
                             index: indexSchema,
                             name: {
                                 type: 'string',
-                                description: 'drop_index 时的索引名',
+                                description:
+                                    'drop_index 时的索引名；add_relationship / drop_relationship 时的关系名',
                             },
                         },
                         required: ['action', 'table'],

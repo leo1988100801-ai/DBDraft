@@ -201,6 +201,96 @@ describe('applyProposalItems', () => {
     });
 });
 
+describe('relationships', () => {
+    const items = [
+        {
+            action: 'create_table',
+            table: 'order_items',
+            fields: [
+                { name: 'id', type: 'bigint', primaryKey: true },
+                { name: 'order_id', type: 'bigint', nullable: false },
+            ],
+        },
+        {
+            action: 'add_relationship',
+            table: 'order_items',
+            field: 'order_id',
+            toTable: 'orders',
+        },
+    ];
+
+    it('links a new table to the referenced primary key', () => {
+        const result = apply(items);
+        expect(result.issues).toEqual([]);
+        const child = result.tables.find((t) => t.name === 'order_items')!;
+        expect(result.relationships).toHaveLength(1);
+        expect(result.relationships[0]).toMatchObject({
+            name: 'fk_order_items_order_id_orders',
+            sourceTableId: 't-orders',
+            sourceFieldId: 'f-id',
+            targetTableId: child.id,
+            targetFieldId: child.fields[1].id,
+            sourceCardinality: 'one',
+            targetCardinality: 'many',
+        });
+    });
+
+    it('rejects duplicates and drops relationships by field', () => {
+        const first = apply(items);
+        const { changes } = parseChanges([items[1]]);
+        const again = applyProposalItems({
+            tables: first.tables,
+            relationships: first.relationships,
+            items: buildProposalItems(changes),
+            databaseType: DatabaseType.POSTGRESQL,
+        });
+        expect(again.issues[0].message).toContain('已存在');
+
+        const drop = parseChanges([
+            {
+                action: 'drop_relationship',
+                table: 'order_items',
+                field: 'order_id',
+            },
+        ]);
+        const dropped = applyProposalItems({
+            tables: first.tables,
+            relationships: first.relationships,
+            items: buildProposalItems(drop.changes),
+            databaseType: DatabaseType.POSTGRESQL,
+        });
+        expect(dropped.issues).toEqual([]);
+        expect(dropped.relationships).toEqual([]);
+    });
+
+    it('removes relationships of dropped fields and tables', () => {
+        const first = apply(items);
+        const { changes } = parseChanges([
+            { action: 'drop_field', table: 'order_items', field: 'order_id' },
+        ]);
+        const result = applyProposalItems({
+            tables: first.tables,
+            relationships: first.relationships,
+            items: buildProposalItems(changes),
+            databaseType: DatabaseType.POSTGRESQL,
+        });
+        expect(result.relationships).toEqual([]);
+    });
+
+    it('needs toField when the referenced table has no single primary key', () => {
+        const result = apply([
+            {
+                action: 'add_relationship',
+                table: 'orders',
+                field: 'amount',
+                toTable: 'orders',
+                toField: 'missing',
+            },
+        ]);
+        expect(result.issues[0].message).toContain('不存在');
+    });
+});
+
 describe('field types', () => {
     it('keeps ClickHouse types verbatim', () => {
         const ch = fieldTypeFromString(

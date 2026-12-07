@@ -134,6 +134,11 @@ export interface ChartDBContext {
         updateFn: (tables: DBTable[]) => PartialExcept<DBTable, 'id'>[],
         options?: { updateHistory: boolean; forceOverride?: boolean }
     ) => Promise<void>;
+    /** Replaces tables and relationships together as one undo step. */
+    applyDiagramChanges: (
+        data: { tables: DBTable[]; relationships: DBRelationship[] },
+        options?: { updateHistory: boolean }
+    ) => Promise<void>;
 
     // Field operations
     getField: (tableId: string, fieldId: string) => DBField | null;
@@ -374,6 +379,7 @@ export const chartDBContext = createContext<ChartDBContext>({
     removeTables: emptyFn,
     updateTable: emptyFn,
     updateTablesState: emptyFn,
+    applyDiagramChanges: emptyFn,
 
     // Field operations
     updateField: emptyFn,

@@ -17,16 +17,18 @@ const STATUS_LABEL: Record<ChatProposal['status'], string> = {
 };
 
 const countByKind = (proposal: ChatProposal) => {
-    const counts = { create: 0, drop: 0, change: 0 };
+    const counts = { create: 0, drop: 0, relation: 0, change: 0 };
     for (const item of proposal.items) {
         const action = item.change.action;
         if (action === 'create_table') counts.create++;
         else if (action === 'drop_table') counts.drop++;
+        else if (action.endsWith('_relationship')) counts.relation++;
         else counts.change++;
     }
     return [
         counts.create ? `新增 ${counts.create} 张表` : '',
         counts.drop ? `删除 ${counts.drop} 张表` : '',
+        counts.relation ? `${counts.relation} 处关系` : '',
         counts.change ? `${counts.change} 处修改` : '',
     ]
         .filter(Boolean)
@@ -37,7 +39,13 @@ export const AiProposalCard: React.FC<{
     sessionKey: string;
     proposal: ChatProposal;
 }> = ({ sessionKey, proposal }) => {
-    const { tables, databaseType, updateTablesState, readonly } = useChartDB();
+    const {
+        tables,
+        relationships,
+        databaseType,
+        applyDiagramChanges,
+        readonly,
+    } = useChartDB();
     const { undo } = useHistory();
     const { focusOnTable } = useFocusOn();
     const { toast } = useToast();
@@ -58,7 +66,12 @@ export const AiProposalCard: React.FC<{
     const apply = async (all: boolean) => {
         const items = all ? proposal.items : selectedItems;
         if (items.length === 0) return;
-        const result = applyProposalItems({ tables, items, databaseType });
+        const result = applyProposalItems({
+            tables,
+            relationships,
+            items,
+            databaseType,
+        });
         if (result.issues.length) {
             const label = new Map(proposal.items.map((i) => [i.id, i.label]));
             setIssues(
@@ -69,9 +82,9 @@ export const AiProposalCard: React.FC<{
         }
         setBusy(true);
         try {
-            await updateTablesState(() => result.tables, {
-                updateHistory: true,
-                forceOverride: true,
+            await applyDiagramChanges({
+                tables: result.tables,
+                relationships: result.relationships,
             });
         } finally {
             setBusy(false);

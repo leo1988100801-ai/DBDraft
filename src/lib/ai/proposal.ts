@@ -1,6 +1,7 @@
 import type { DBTable } from '@/lib/domain/db-table';
 import type { DBField } from '@/lib/domain/db-field';
 import type { DBIndex } from '@/lib/domain/db-index';
+import type { DBRelationship } from '@/lib/domain/db-relationship';
 import { getTableIndexesWithPrimaryKey } from '@/lib/domain/db-index';
 import { DatabaseType } from '@/lib/domain/database-type';
 import {
@@ -56,7 +57,23 @@ export type AiChange =
       })
     | (TableRef & { action: 'drop_field'; field: string })
     | (TableRef & { action: 'add_index'; index: AiIndexSpec })
-    | (TableRef & { action: 'drop_index'; name: string });
+    | (TableRef & { action: 'drop_index'; name: string })
+    | (TableRef & {
+          /** `table.field` references `toTable.toField` (a foreign key). */
+          action: 'add_relationship';
+          field: string;
+          toTable: string;
+          toSchema?: string;
+          toField?: string;
+          oneToOne?: boolean;
+          name?: string;
+      })
+    | (TableRef & {
+          action: 'drop_relationship';
+          field?: string;
+          toTable?: string;
+          name?: string;
+      });
 
 export type AiChangeAction = AiChange['action'];
 
@@ -82,6 +99,8 @@ const ACTIONS: AiChangeAction[] = [
     'drop_field',
     'add_index',
     'drop_index',
+    'add_relationship',
+    'drop_relationship',
 ];
 
 const str = (value: unknown) =>
@@ -257,6 +276,45 @@ export const parseChanges = (
                 changes.push({ action, ...ref, name });
                 return;
             }
+            case 'add_relationship': {
+                const field = str(v.field);
+                const toTable = str(v.toTable);
+                if (!field || !toTable) {
+                    errors.push(
+                        `${n}（新增关系）需要 field（外键字段）和 toTable（被引用的表）`
+                    );
+                    return;
+                }
+                changes.push({
+                    action,
+                    ...ref,
+                    field,
+                    toTable,
+                    toSchema: str(v.toSchema) || undefined,
+                    toField: str(v.toField) || undefined,
+                    oneToOne: bool(v.oneToOne),
+                    name: str(v.name) || undefined,
+                });
+                return;
+            }
+            case 'drop_relationship': {
+                const field = str(v.field) || undefined;
+                const name = str(v.name) || undefined;
+                if (!field && !name) {
+                    errors.push(
+                        `${n}（删除关系）需要 name（关系名）或 field（外键字段）`
+                    );
+                    return;
+                }
+                changes.push({
+                    action,
+                    ...ref,
+                    field,
+                    name,
+                    toTable: str(v.toTable) || undefined,
+                });
+                return;
+            }
         }
     });
     return { changes, errors };
@@ -340,6 +398,25 @@ export const describeChange = (
             };
         case 'drop_index':
             return { label: `${t} 删除索引 ${change.name}`, detail: '' };
+        case 'add_relationship': {
+            const to = change.toSchema
+                ? `${change.toSchema}.${change.toTable}`
+                : change.toTable;
+            return {
+                label: `新增关系 ${t}.${change.field} → ${to}${change.toField ? `.${change.toField}` : ''}`,
+                detail: [
+                    change.oneToOne ? '一对一' : '多对一',
+                    change.name ?? '',
+                ]
+                    .filter(Boolean)
+                    .join('，'),
+            };
+        }
+        case 'drop_relationship':
+            return {
+                label: `删除关系 ${change.name ?? `${t}.${change.field}`}`,
+                detail: change.toTable ? `→ ${change.toTable}` : '',
+            };
     }
 };
 
@@ -509,14 +586,22 @@ const nextTablePosition = (tables: DBTable[], placed: number) => {
  */
 export const applyProposalItems = ({
     tables: input,
+    relationships: inputRelationships = [],
     items,
     databaseType,
 }: {
     tables: DBTable[];
+    relationships?: DBRelationship[];
     items: AiProposalItem[];
     databaseType: DatabaseType;
-}): { tables: DBTable[]; issues: ApplyIssue[]; touchedTableIds: string[] } => {
+}): {
+    tables: DBTable[];
+    relationships: DBRelationship[];
+    issues: ApplyIssue[];
+    touchedTableIds: string[];
+} => {
     let tables = input.map((t) => ({ ...t }));
+    let relationships = [...inputRelationships];
     const issues: ApplyIssue[] = [];
     const touched = new Set<string>();
     let placed = 0;
@@ -748,11 +833,126 @@ export const applyProposalItems = ({
                 });
                 break;
             }
+            case 'add_relationship': {
+                const field = table!.fields.find((f) =>
+                    sameName(f.name, change.field)
+                );
+                if (!field) {
+                    fail(`字段 ${table!.name}.${change.field} 不存在`);
+                    break;
+                }
+                const ref = findTable(tables, change.toTable, change.toSchema);
+                if (!ref) {
+                    fail(`被引用的表 ${change.toTable} 不存在`);
+                    break;
+                }
+                const pk = ref.fields.filter((f) => f.primaryKey);
+                const refField = change.toField
+                    ? ref.fields.find((f) => sameName(f.name, change.toField))
+                    : pk.length === 1
+                      ? pk[0]
+                      : undefined;
+                if (!refField) {
+                    fail(
+                        change.toField
+                            ? `字段 ${ref.name}.${change.toField} 不存在`
+                            : `表 ${ref.name} 没有单列主键，请写明 toField`
+                    );
+                    break;
+                }
+                if (
+                    relationships.some(
+                        (r) =>
+                            r.targetFieldId === field.id &&
+                            r.sourceFieldId === refField.id
+                    )
+                ) {
+                    fail(
+                        `关系 ${table!.name}.${field.name} → ${ref.name}.${refField.name} 已存在`
+                    );
+                    break;
+                }
+                relationships = [
+                    ...relationships,
+                    {
+                        id: generateId(),
+                        name:
+                            change.name ||
+                            `fk_${table!.name}_${field.name}_${ref.name}`,
+                        sourceSchema: ref.schema,
+                        sourceTableId: ref.id,
+                        sourceFieldId: refField.id,
+                        targetSchema: table!.schema,
+                        targetTableId: table!.id,
+                        targetFieldId: field.id,
+                        sourceCardinality: 'one',
+                        targetCardinality:
+                            (change.oneToOne ??
+                            (field.unique || field.primaryKey))
+                                ? 'one'
+                                : 'many',
+                        createdAt: Date.now(),
+                    },
+                ];
+                touched.add(table!.id);
+                break;
+            }
+            case 'drop_relationship': {
+                const field = change.field
+                    ? table!.fields.find((f) => sameName(f.name, change.field))
+                    : undefined;
+                if (change.field && !field) {
+                    fail(`字段 ${table!.name}.${change.field} 不存在`);
+                    break;
+                }
+                const toTable = change.toTable
+                    ? findTable(tables, change.toTable)
+                    : undefined;
+                const onTable = (r: DBRelationship) =>
+                    r.sourceTableId === table!.id ||
+                    r.targetTableId === table!.id;
+                const matches = relationships.filter((r) => {
+                    if (!onTable(r)) return false;
+                    if (change.name) return sameName(r.name, change.name);
+                    if (
+                        r.targetFieldId !== field!.id &&
+                        r.sourceFieldId !== field!.id
+                    ) {
+                        return false;
+                    }
+                    return (
+                        !toTable ||
+                        r.sourceTableId === toTable.id ||
+                        r.targetTableId === toTable.id
+                    );
+                });
+                if (matches.length === 0) {
+                    fail(
+                        `没有找到要删除的关系（${describeChange(change).label}）`
+                    );
+                    break;
+                }
+                const ids = new Set(matches.map((r) => r.id));
+                relationships = relationships.filter((r) => !ids.has(r.id));
+                touched.add(table!.id);
+                break;
+            }
         }
     }
 
+    // Dropped tables and fields take their relationships with them.
+    const fieldIds = new Map(
+        tables.map((t) => [t.id, new Set(t.fields.map((f) => f.id))])
+    );
+    relationships = relationships.filter(
+        (r) =>
+            fieldIds.get(r.sourceTableId)?.has(r.sourceFieldId) &&
+            fieldIds.get(r.targetTableId)?.has(r.targetFieldId)
+    );
+
     return {
         tables,
+        relationships,
         issues,
         touchedTableIds: [...touched].filter((id) =>
             tables.some((t) => t.id === id)

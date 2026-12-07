@@ -106,9 +106,13 @@ const details = (diagram: Diagram, args: Record<string, unknown>) => {
         relationships: (diagram.relationships ?? [])
             .filter((r) => ids.has(r.sourceTableId) || ids.has(r.targetTableId))
             .map((r) => ({
-                from: `${byId.get(r.sourceTableId)?.name}.${fieldName(r.sourceTableId, r.sourceFieldId)}`,
-                to: `${byId.get(r.targetTableId)?.name}.${fieldName(r.targetTableId, r.targetFieldId)}`,
-                cardinality: `${r.sourceCardinality}:${r.targetCardinality}`,
+                name: r.name,
+                field: `${byId.get(r.targetTableId)?.name}.${fieldName(r.targetTableId, r.targetFieldId)}`,
+                references: `${byId.get(r.sourceTableId)?.name}.${fieldName(r.sourceTableId, r.sourceFieldId)}`,
+                cardinality:
+                    r.targetCardinality === 'one'
+                        ? 'one_to_one'
+                        : 'many_to_one',
             })),
         ...(missing.length ? { notFound: missing } : {}),
     });
@@ -132,6 +136,7 @@ const propose = (
     const items = buildProposalItems(changes);
     const { issues } = applyProposalItems({
         tables: diagram.tables ?? [],
+        relationships: diagram.relationships ?? [],
         items,
         databaseType: diagram.databaseType,
     });

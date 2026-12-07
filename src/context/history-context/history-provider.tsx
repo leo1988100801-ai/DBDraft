@@ -29,6 +29,7 @@ export const HistoryProvider: React.FC<React.PropsWithChildren> = ({
         updateDependency,
         updateRelationship,
         updateTablesState,
+        applyDiagramChanges,
         addIndex,
         removeIndex,
         updateIndex,
@@ -66,6 +67,9 @@ export const HistoryProvider: React.FC<React.PropsWithChildren> = ({
                     updateHistory: false,
                     forceOverride: true,
                 });
+            },
+            applyDiagramChanges: ({ redoData }) => {
+                return applyDiagramChanges(redoData, { updateHistory: false });
             },
             addField: ({ redoData: { tableId, field } }) => {
                 return addField(tableId, field, { updateHistory: false });
@@ -186,6 +190,7 @@ export const HistoryProvider: React.FC<React.PropsWithChildren> = ({
             addRelationships,
             updateRelationship,
             updateTablesState,
+            applyDiagramChanges,
             addIndex,
             removeIndex,
             updateIndex,
@@ -283,6 +288,15 @@ export const HistoryProvider: React.FC<React.PropsWithChildren> = ({
                     addDependencies(dependencies, { updateHistory: false }),
                 ]);
             },
+            applyDiagramChanges: async ({
+                undoData: { tables, relationships, dependencies },
+            }) => {
+                await applyDiagramChanges(
+                    { tables, relationships },
+                    { updateHistory: false }
+                );
+                await addDependencies(dependencies, { updateHistory: false });
+            },
             addIndex: ({ undoData: { tableId, indexId } }) => {
                 return removeIndex(tableId, indexId, { updateHistory: false });
             },
@@ -359,6 +373,7 @@ export const HistoryProvider: React.FC<React.PropsWithChildren> = ({
             addRelationships,
             updateRelationship,
             updateTablesState,
+            applyDiagramChanges,
             addIndex,
             removeIndex,
             updateIndex,

@@ -55,6 +55,16 @@ type RedoUndoActionUpdateTablesState = RedoUndoActionBase<
     }
 >;
 
+type RedoUndoActionApplyDiagramChanges = RedoUndoActionBase<
+    'applyDiagramChanges',
+    { tables: DBTable[]; relationships: DBRelationship[] },
+    {
+        tables: DBTable[];
+        relationships: DBRelationship[];
+        dependencies: DBDependency[];
+    }
+>;
+
 type RedoUndoActionAddField = RedoUndoActionBase<
     'addField',
     { tableId: string; field: DBField },
@@ -213,6 +223,7 @@ export type RedoUndoAction =
     | RedoUndoActionUpdateTable
     | RedoUndoActionUpdateDiagramName
     | RedoUndoActionUpdateTablesState
+    | RedoUndoActionApplyDiagramChanges
     | RedoUndoActionAddField
     | RedoUndoActionRemoveField
     | RedoUndoActionUpdateField

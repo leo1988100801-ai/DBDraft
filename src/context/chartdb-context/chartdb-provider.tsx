@@ -657,6 +657,106 @@ export const ChartDBProvider: React.FC<
         ]
     );
 
+    const applyDiagramChanges: ChartDBContext['applyDiagramChanges'] =
+        useCallback(
+            async (
+                { tables: nextTables, relationships: nextRelationships },
+                options = { updateHistory: true }
+            ) => {
+                const prevTables = deepCopy(tables);
+                const prevRelationships = deepCopy(relationships);
+                const keepsTable = new Set(nextTables.map((t) => t.id));
+                const keepsRelationship = new Set(
+                    nextRelationships.map((r) => r.id)
+                );
+                const hadRelationship = new Set(
+                    prevRelationships.map((r) => r.id)
+                );
+                const removedTables = prevTables.filter(
+                    (t) => !keepsTable.has(t.id)
+                );
+                const removedRelationships = prevRelationships.filter(
+                    (r) => !keepsRelationship.has(r.id)
+                );
+                const addedRelationships = nextRelationships.filter(
+                    (r) => !hadRelationship.has(r.id)
+                );
+                const dependenciesToRemove = dependencies.filter(
+                    (d) =>
+                        !keepsTable.has(d.tableId) ||
+                        !keepsTable.has(d.dependentTableId)
+                );
+
+                setTables(nextTables);
+                setRelationships(nextRelationships);
+                if (dependenciesToRemove.length) {
+                    setDependencies((current) =>
+                        current.filter(
+                            (d) =>
+                                !dependenciesToRemove.some((x) => x.id === d.id)
+                        )
+                    );
+                }
+                if (removedTables.length) {
+                    events.emit({
+                        action: 'remove_tables',
+                        data: { tableIds: removedTables.map((t) => t.id) },
+                    });
+                }
+
+                const updatedAt = new Date();
+                setDiagramUpdatedAt(updatedAt);
+                await Promise.all([
+                    ...nextTables.map((table) =>
+                        db.putTable({ diagramId, table })
+                    ),
+                    ...removedTables.map((t) =>
+                        db.deleteTable({ diagramId, id: t.id })
+                    ),
+                    ...removedRelationships.map((r) =>
+                        db.deleteRelationship({ diagramId, id: r.id })
+                    ),
+                    ...addedRelationships.map((relationship) =>
+                        db.addRelationship({ diagramId, relationship })
+                    ),
+                    ...dependenciesToRemove.map((d) =>
+                        db.deleteDependency({ diagramId, id: d.id })
+                    ),
+                    db.updateDiagram({
+                        id: diagramId,
+                        attributes: { updatedAt },
+                    }),
+                ]);
+
+                if (options.updateHistory) {
+                    addUndoAction({
+                        action: 'applyDiagramChanges',
+                        redoData: {
+                            tables: nextTables,
+                            relationships: nextRelationships,
+                        },
+                        undoData: {
+                            tables: prevTables,
+                            relationships: prevRelationships,
+                            dependencies: dependenciesToRemove,
+                        },
+                    });
+                    resetRedoStack();
+                }
+            },
+            [
+                db,
+                tables,
+                relationships,
+                dependencies,
+                setTables,
+                diagramId,
+                events,
+                addUndoAction,
+                resetRedoStack,
+            ]
+        );
+
     const getField: ChartDBContext['getField'] = useCallback(
         (tableId: string, fieldId: string) => {
             const table = getTable(tableId);
@@ -2167,6 +2267,7 @@ export const ChartDBProvider: React.FC<
                 removeTables,
                 updateTable,
                 updateTablesState,
+                applyDiagramChanges,
                 updateField,
                 removeField,
                 createField,

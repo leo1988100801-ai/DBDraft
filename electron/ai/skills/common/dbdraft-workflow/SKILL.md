@@ -25,10 +25,16 @@ description: DBDraft 库稿里协助设计表结构的工作流程和提案写�
 | drop_field | table, field（字段名） | 慎用 |
 | add_index | table, index | index 含 name、columns、unique |
 | drop_index | table, name | |
+| add_relationship | table, field, toTable | 外键关系（关系图上的连线）：table.field 引用 toTable.toField；toField 不填时用被引用表的主键；oneToOne 为 true 表示一对一，默认多对一；可带 name、toSchema |
+| drop_relationship | table, name 或 field | 按关系名删除，或按外键字段删除（可加 toTable 缩小范围） |
 
 字段对象：`{ "name": "order_id", "type": "bigint", "nullable": false, "comment": "订单 ID" }`。
+关系示例：`{ "action": "add_relationship", "table": "biz_order_item", "field": "order_id", "toTable": "biz_order" }`。
 
-- 同一批里可以先 `create_table` 再给它 `add_index`。
+- 同一批里可以先 `create_table` 再给它 `add_index`、`add_relationship`。
+- 关系只体现在关系图和导出里，不要求数据库建物理外键；规范不建物理外键时也可以画关系表达逻辑关联。
+- 删除表或字段时，相关的关系会自动一起删除。
+- `get_tables` 返回的 relationships 里，field 是外键字段，references 是被引用的字段。
 - 新表默认放进用户当前所在的分组；用户没有分组时不填 group。
 - 校验失败会返回具体原因（如表不存在、字段重名），按原因修正后重新提交整批。
 
