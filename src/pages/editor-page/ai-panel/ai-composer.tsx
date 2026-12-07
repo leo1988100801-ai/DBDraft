@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@xyflow/react';
-import { ImagePlus, Send, Square, X } from 'lucide-react';
+import { FileText, Paperclip, Send, Square, X } from 'lucide-react';
 import { Button } from '@/components/button/button';
 import { Textarea } from '@/components/textarea/textarea';
 import { useChartDB } from '@/hooks/use-chartdb';
@@ -11,9 +11,13 @@ import type { AiContentBlock, AiModelConfig } from '@/lib/ai/ai-bridge';
 import { aiBridge } from '@/lib/ai/ai-settings-store';
 import {
     appendUserMessage,
+    getChat,
     markSendFailed,
+    setSentMemory,
     type ChatStatus,
 } from '@/lib/ai/ai-chat-store';
+import { projectMemoryText } from '@/lib/ai/project-memory';
+import { useProject } from '@/lib/desktop/project/project-store';
 
 type ImageMime = Extract<AiContentBlock, { type: 'image' }>['mimeType'];
 
@@ -40,6 +44,44 @@ const IMAGE_TYPES: ImageMime[] = [
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGES = 4;
 const MAX_LISTED_TABLES = 20;
+const TEXT_EXTS = [
+    '.sql',
+    '.ddl',
+    '.dbml',
+    '.md',
+    '.markdown',
+    '.txt',
+    '.csv',
+    '.tsv',
+    '.json',
+    '.xml',
+    '.yml',
+    '.yaml',
+    '.prisma',
+    '.java',
+    '.kt',
+    '.go',
+    '.py',
+    '.ts',
+    '.js',
+    '.cs',
+];
+const MAX_TEXT_FILE_BYTES = 512 * 1024;
+const MAX_TEXT_FILES = 5;
+const MAX_TEXT_CHARS = 150000;
+
+interface TextAttachment {
+    id: string;
+    name: string;
+    size: number;
+    text: string;
+}
+
+const isTextFile = (file: File) =>
+    TEXT_EXTS.some((ext) => file.name.toLowerCase().endsWith(ext));
+
+const formatSize = (bytes: number) =>
+    bytes < 1024 ? `${bytes} B` : `${Math.round(bytes / 1024)} KB`;
 
 const readImage = (file: File) =>
     new Promise<Attachment>((resolve, reject) => {
@@ -84,6 +126,8 @@ export const AiComposer: React.FC<AiComposerProps> = ({
     onDraftChange,
 }) => {
     const { currentDiagram, tables, databaseType } = useChartDB();
+    const project = useProject();
+    const memoryText = projectMemoryText(project?.project.ai);
     const activeView = useActiveErView();
     const selectedKey = useStore((s) =>
         s.nodes
@@ -92,6 +136,7 @@ export const AiComposer: React.FC<AiComposerProps> = ({
             .join(',')
     );
     const [attachments, setAttachments] = useState<Attachment[]>([]);
+    const [textFiles, setTextFiles] = useState<TextAttachment[]>([]);
     const [removedChips, setRemovedChips] = useState<string[]>([]);
     const [showPayload, setShowPayload] = useState(false);
     const [error, setError] = useState<string>();
@@ -135,17 +180,59 @@ export const AiComposer: React.FC<AiComposerProps> = ({
         ...chips.map((chip) => chip.text),
     ].join('\n');
 
+    const addTextFiles = async (files: File[]) => {
+        const tooBig = files.find((f) => f.size > MAX_TEXT_FILE_BYTES);
+        if (tooBig) {
+            throw new Error(
+                `${tooBig.name} 超过 512 KB，请只拖入需要的部分，或在项目里允许助手读取项目文件夹`
+            );
+        }
+        const read = await Promise.all(
+            files.map(async (file) => ({
+                id: `${file.name}-${file.size}-${Date.now()}`,
+                name: file.name,
+                size: file.size,
+                text: await file.text(),
+            }))
+        );
+        const next = [...textFiles, ...read];
+        if (next.length > MAX_TEXT_FILES) {
+            throw new Error(`一次最多附带 ${MAX_TEXT_FILES} 个文件`);
+        }
+        const chars = next.reduce((sum, f) => sum + f.text.length, 0);
+        if (chars > MAX_TEXT_CHARS) {
+            throw new Error('附件内容太长，请拆成几次发送或只保留需要的部分');
+        }
+        setTextFiles(next);
+    };
+
     const addFiles = async (files: File[]) => {
         setError(undefined);
         const images = files.filter((f) => f.type.startsWith('image/'));
-        if (images.length === 0) return;
-        if (!model?.supportsImages) {
-            setError('当前模型未开启图片输入，可在 AI 设置里修改');
-            return;
-        }
+        const texts = files.filter(
+            (f) => !f.type.startsWith('image/') && isTextFile(f)
+        );
+        const unsupported = files.find(
+            (f) => !f.type.startsWith('image/') && !isTextFile(f)
+        );
         try {
-            const read = await Promise.all(images.map(readImage));
-            setAttachments((prev) => [...prev, ...read].slice(0, MAX_IMAGES));
+            if (unsupported) {
+                throw new Error(
+                    `不支持 ${unsupported.name}：可以添加图片，或 SQL、Markdown、CSV、代码等文本文件`
+                );
+            }
+            if (texts.length) await addTextFiles(texts);
+            if (images.length) {
+                if (!model?.supportsImages) {
+                    throw new Error(
+                        '当前模型未开启图片输入，可在 AI 设置里修改'
+                    );
+                }
+                const read = await Promise.all(images.map(readImage));
+                setAttachments((prev) =>
+                    [...prev, ...read].slice(0, MAX_IMAGES)
+                );
+            }
         } catch (e) {
             setError(e instanceof Error ? e.message : String(e));
         }
@@ -157,14 +244,25 @@ export const AiComposer: React.FC<AiComposerProps> = ({
             !aiBridge ||
             busy ||
             disabledReason ||
-            (!text && !attachments.length)
+            (!text && !attachments.length && !textFiles.length)
         )
             return;
+        const previousMemory = getChat(sessionKey).sentMemory ?? '';
+        const memoryBlock =
+            memoryText !== previousMemory
+                ? `【项目规范与记忆】\n${memoryText || '（已全部清空，之前的约定不再适用）'}\n\n`
+                : '';
         const content: AiContentBlock[] = [
             {
                 type: 'text',
-                text: `【当前上下文】\n${contextText}\n\n【用户】\n${text || '请看图片'}`,
+                text: `${memoryBlock}【当前上下文】\n${contextText}\n\n【用户】\n${text || (textFiles.length ? '请看附件' : '请看图片')}`,
             },
+            ...textFiles.map(
+                (f): AiContentBlock => ({
+                    type: 'text',
+                    text: `【附件：${f.name}】\n${f.text}`,
+                })
+            ),
             ...attachments.map(
                 (a): AiContentBlock => ({
                     type: 'image',
@@ -176,20 +274,25 @@ export const AiComposer: React.FC<AiComposerProps> = ({
         ];
         appendUserMessage(
             sessionKey,
-            text || '（图片）',
-            attachments.map((a) => ({ name: a.name, dataUrl: a.dataUrl }))
+            text || (textFiles.length ? '（附件）' : '（图片）'),
+            attachments.map((a) => ({ name: a.name, dataUrl: a.dataUrl })),
+            textFiles.map((f) => ({ name: f.name, size: f.size }))
         );
         onDraftChange('');
         setAttachments([]);
+        setTextFiles([]);
         setShowPayload(false);
+        setSentMemory(sessionKey, memoryText);
         try {
             await aiBridge.send({
                 sessionKey,
                 modelId: model?.id,
                 databaseType,
                 content,
+                allowProjectFiles: project?.project.ai?.allowProjectFiles,
             });
         } catch (e) {
+            setSentMemory(sessionKey, previousMemory);
             markSendFailed(
                 sessionKey,
                 (e instanceof Error ? e.message : String(e)).replace(
@@ -237,7 +340,7 @@ export const AiComposer: React.FC<AiComposerProps> = ({
             </div>
             {showPayload ? (
                 <div className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted p-1.5 text-[11px] text-muted-foreground">
-                    {`随消息发送：\n${contextText}\n\n表结构由助手按需读取，只读取结构，不读取任何数据。`}
+                    {`随消息发送：\n${contextText}${memoryText ? `\n\n${memoryText}\n（项目规范与记忆在新对话或有改动时发送）` : ''}\n\n表结构由助手按需读取，只读取结构，不读取任何数据。`}
                 </div>
             ) : null}
             {attachments.length ? (
@@ -265,6 +368,33 @@ export const AiComposer: React.FC<AiComposerProps> = ({
                     ))}
                 </div>
             ) : null}
+            {textFiles.length ? (
+                <div className="flex flex-wrap gap-1">
+                    {textFiles.map((f) => (
+                        <span
+                            key={f.id}
+                            className="inline-flex items-center gap-1 rounded border bg-muted/50 px-1.5 py-0.5 text-[11px]"
+                        >
+                            <FileText className="size-3 text-muted-foreground" />
+                            {f.name}
+                            <span className="text-muted-foreground">
+                                {formatSize(f.size)}
+                            </span>
+                            <button
+                                type="button"
+                                title="移除"
+                                onClick={() =>
+                                    setTextFiles((prev) =>
+                                        prev.filter((x) => x.id !== f.id)
+                                    )
+                                }
+                            >
+                                <X className="size-3" />
+                            </button>
+                        </span>
+                    ))}
+                </div>
+            ) : null}
             {error ? (
                 <div className="text-[11px] text-destructive">{error}</div>
             ) : null}
@@ -274,7 +404,7 @@ export const AiComposer: React.FC<AiComposerProps> = ({
                 className="resize-none text-sm"
                 placeholder={
                     disabledReason ??
-                    '描述你的需求，Enter 发送，Shift+Enter 换行；可以粘贴截图'
+                    '描述你的需求，Enter 发送，Shift+Enter 换行；可以粘贴截图或拖入 SQL 等文件'
                 }
                 disabled={!!disabledReason}
                 onChange={(e) => onDraftChange(e.target.value)}
@@ -303,21 +433,24 @@ export const AiComposer: React.FC<AiComposerProps> = ({
                     variant="ghost"
                     size="sm"
                     className={cn('h-7 gap-1 px-2 text-xs')}
-                    disabled={!model?.supportsImages || !!disabledReason}
+                    disabled={!!disabledReason}
                     title={
                         model?.supportsImages
-                            ? '添加图片'
-                            : '当前模型未开启图片输入'
+                            ? '添加图片，或 SQL、Markdown、CSV 等文本文件'
+                            : '添加 SQL、Markdown、CSV 等文本文件（当前模型未开启图片输入）'
                     }
                     onClick={() => fileInput.current?.click()}
                 >
-                    <ImagePlus className="size-3.5" />
-                    图片
+                    <Paperclip className="size-3.5" />
+                    附件
                 </Button>
                 <input
                     ref={fileInput}
                     type="file"
-                    accept={IMAGE_TYPES.join(',')}
+                    accept={[
+                        ...(model?.supportsImages ? IMAGE_TYPES : []),
+                        ...TEXT_EXTS,
+                    ].join(',')}
                     multiple
                     className="hidden"
                     onChange={(e) => {
@@ -346,7 +479,9 @@ export const AiComposer: React.FC<AiComposerProps> = ({
                         className="ml-auto h-7 gap-1"
                         disabled={
                             !!disabledReason ||
-                            (!draft.trim() && attachments.length === 0)
+                            (!draft.trim() &&
+                                attachments.length === 0 &&
+                                textFiles.length === 0)
                         }
                         onClick={send}
                         data-testid="ai-send"

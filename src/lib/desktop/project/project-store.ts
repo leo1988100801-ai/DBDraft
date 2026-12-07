@@ -189,11 +189,18 @@ export const saveProjectAs = async (): Promise<string | null> => {
     return target;
 };
 
-export const updateProjectAi = (ai: ProjectAiSettings) => {
+export const updateProjectAi = (patch: Partial<ProjectAiSettings>) => {
     if (!state) return;
+    const ai: ProjectAiSettings = {
+        enabled: false,
+        ...state.project.ai,
+        ...patch,
+    };
     setState({ ...state, project: { ...state.project, ai } });
     markProjectDirty(0);
 };
+
+export const getProjectAi = () => state?.project.ai;
 
 export const updateProjectConnections = (
     update: (connections: ProjectConnection[]) => ProjectConnection[]

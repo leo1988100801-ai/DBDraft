@@ -159,6 +159,53 @@ const TOOLS = [
             required: ['summary', 'changes'],
         },
     },
+    {
+        name: 'list_project_files',
+        description:
+            '列出项目文件夹（.dbm 所在目录）里的文本文件：SQL、Markdown、CSV、代码等，只读。需要用户在项目里允许后才能用；配置和密钥文件不会列出。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                dir: { type: 'string', description: '子目录，相对项目文件夹' },
+                keyword: {
+                    type: 'string',
+                    description: '按路径包含的关键字过滤，如 .sql、mapper',
+                },
+            },
+        },
+    },
+    {
+        name: 'read_project_file',
+        description:
+            '读取项目文件夹里的一个文本文件（只读），一次最多 2000 行；疑似密钥的内容会被打码。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                path: {
+                    type: 'string',
+                    description: 'list_project_files 返回的相对路径',
+                },
+                offset: { type: 'number', description: '从第几行开始，默认 1' },
+                limit: { type: 'number', description: '读取多少行，默认 2000' },
+            },
+            required: ['path'],
+        },
+    },
+    {
+        name: 'remember',
+        description:
+            '把用户确认过、长期有效的项目约定或决定记入项目记忆（保存在 .dbm，随项目共享给同事），例如“金额统一用 decimal(18,2)”“业务表前缀为 biz_”。一次一条、一句话；不要记临时信息、推测，也绝不能记密码、密钥等凭据。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                text: {
+                    type: 'string',
+                    description: '一句话的约定，500 字以内',
+                },
+            },
+            required: ['text'],
+        },
+    },
 ];
 
 const MAX_BODY = 4 * 1024 * 1024;

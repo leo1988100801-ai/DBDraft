@@ -65,6 +65,33 @@ describe('project file', () => {
         expect(parseProject(JSON.stringify(legacy)).ai).toBeUndefined();
     });
 
+    it('keeps project rules and memories', () => {
+        const project = createProjectFile({
+            name: 'p',
+            databaseType: DatabaseType.MYSQL,
+            ai: {
+                enabled: true,
+                rules: '表名小写',
+                memories: [
+                    {
+                        id: 'm1',
+                        text: '金额用 decimal(18,2)',
+                        source: 'ai',
+                        createdAt: '2026-01-01T00:00:00.000Z',
+                    },
+                ],
+            },
+        });
+        const parsed = parseProject(serializeProject(project)).ai;
+        expect(parsed?.rules).toBe('表名小写');
+        expect(parsed?.memories).toEqual(project.ai?.memories);
+        const broken = JSON.parse(serializeProject(project));
+        broken.ai.memories = [{ nope: 1 }, { text: 'x', source: 'evil' }];
+        expect(parseProject(JSON.stringify(broken)).ai?.memories).toEqual([
+            expect.objectContaining({ text: 'x', source: 'user' }),
+        ]);
+    });
+
     it('never writes passwords into the file', () => {
         const project = createProjectFile({
             name: 'p',

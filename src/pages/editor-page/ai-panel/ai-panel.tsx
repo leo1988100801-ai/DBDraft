@@ -1,5 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MessageSquarePlus, Settings2, Sparkles, X } from 'lucide-react';
+import {
+    BookMarked,
+    MessageSquarePlus,
+    Settings2,
+    Sparkles,
+    X,
+} from 'lucide-react';
 import { Button } from '@/components/button/button';
 import {
     Select,
@@ -24,10 +30,12 @@ import { AiComposer } from './ai-composer';
 import { AiProposalCard } from './ai-proposal-card';
 import {
     AiAssistantMessage,
+    AiMemoryItem,
     AiNotice,
     AiToolCard,
     AiUserMessage,
 } from './ai-message';
+import { AiMemoryDialog } from './ai-memory-dialog';
 
 const STATUS_TEXT = {
     starting: '正在启动 AI 运行环境…',
@@ -40,6 +48,7 @@ export const AiPanel: React.FC = () => {
     const sessionKey = project?.project.id ?? '';
     const chat = useChat(sessionKey);
     const [draft, setDraft] = useState('');
+    const [memoryOpen, setMemoryOpen] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
 
     const ai = project?.project.ai;
@@ -104,6 +113,18 @@ export const AiPanel: React.FC = () => {
                     onClick={newChat}
                 >
                     <MessageSquarePlus className="size-4" />
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="relative size-7"
+                    title="项目规范、记忆与文件"
+                    onClick={() => setMemoryOpen(true)}
+                >
+                    <BookMarked className="size-4" />
+                    {ai?.memories?.length || ai?.rules ? (
+                        <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />
+                    ) : null}
                 </Button>
                 <Button
                     variant="ghost"
@@ -214,6 +235,14 @@ export const AiPanel: React.FC = () => {
                                 return <AiToolCard key={item.id} item={item} />;
                             case 'notice':
                                 return <AiNotice key={item.id} item={item} />;
+                            case 'memory':
+                                return (
+                                    <AiMemoryItem
+                                        key={item.id}
+                                        sessionKey={sessionKey}
+                                        item={item}
+                                    />
+                                );
                             case 'proposal': {
                                 const proposal =
                                     chat.proposals[item.proposalId];
@@ -252,6 +281,7 @@ export const AiPanel: React.FC = () => {
                     在本项目停用 AI 助手
                 </button>
             ) : null}
+            <AiMemoryDialog open={memoryOpen} onOpenChange={setMemoryOpen} />
         </div>
     );
 };

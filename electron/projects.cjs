@@ -105,6 +105,12 @@ function findProjectArg(argv) {
 
 let pendingOpenPath = findProjectArg(process.argv);
 
+/** Project file each window last read or wrote, keyed by webContents id. */
+const projectByWindow = new Map();
+
+const projectPathFor = (webContents) =>
+    projectByWindow.get(webContents.id) ?? null;
+
 /** Called for a second launch (e.g. double-clicking a project file). */
 function handleSecondInstance(argv, win) {
     const filePath = findProjectArg(argv);
@@ -159,18 +165,20 @@ function registerProjectIpc(ipcMain, guard) {
         return result.canceled ? null : (result.filePaths[0] ?? null);
     });
 
-    handle('project:read', (_event, filePath) => {
+    handle('project:read', (event, filePath) => {
         const target = assertProjectPath(filePath);
         const content = fs.readFileSync(target, 'utf8');
         touchRecent(target, projectSummary(content));
+        if (isProjectFile(target)) projectByWindow.set(event.sender.id, target);
         return content;
     });
 
-    handle('project:write', (_event, filePath, content) => {
+    handle('project:write', (event, filePath, content) => {
         const target = assertProjectPath(filePath);
         if (typeof content !== 'string') throw new Error('无效的项目内容');
         writeAtomic(target, content);
         touchRecent(target, projectSummary(content));
+        if (isProjectFile(target)) projectByWindow.set(event.sender.id, target);
         return { path: target, savedAt: new Date().toISOString() };
     });
 
@@ -227,4 +235,5 @@ module.exports = {
     handleSecondInstance,
     handleOpenFile,
     installCloseFlush,
+    projectPathFor,
 };

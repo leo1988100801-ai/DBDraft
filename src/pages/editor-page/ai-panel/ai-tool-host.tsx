@@ -1,8 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { useChartDB } from '@/hooks/use-chartdb';
 import { aiBridge } from '@/lib/ai/ai-settings-store';
-import { addProposal, handleAiEvent } from '@/lib/ai/ai-chat-store';
+import {
+    addProposal,
+    appendMemoryItem,
+    handleAiEvent,
+    setSentMemory,
+} from '@/lib/ai/ai-chat-store';
 import { runAiTool } from '@/lib/ai/ai-tools';
+import { addMemory, projectMemoryText } from '@/lib/ai/project-memory';
+import { getProjectAi } from '@/lib/desktop/project/project-store';
 
 /**
  * Answers the assistant's tool calls from the live diagram and feeds chat
@@ -34,6 +41,22 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
                         diagram: diagramRef.current,
                         addProposal: (summary, items) =>
                             addProposal(sessionKey, summary, items),
+                        addMemory: (text) => {
+                            const added = addMemory(text, 'ai');
+                            if (added.ok) {
+                                appendMemoryItem(
+                                    sessionKey,
+                                    added.memory,
+                                    added.masked
+                                );
+                                // The assistant already knows what it saved.
+                                setSentMemory(
+                                    sessionKey,
+                                    projectMemoryText(getProjectAi())
+                                );
+                            }
+                            return added;
+                        },
                     });
                 } catch (error) {
                     result = {

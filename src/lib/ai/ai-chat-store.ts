@@ -9,6 +9,7 @@ export type ChatItem =
           id: string;
           text: string;
           images: { name: string; dataUrl: string }[];
+          files?: { name: string; size: number }[];
       }
     | { kind: 'assistant'; id: string; text: string; reasoning: string }
     | {
@@ -21,7 +22,15 @@ export type ChatItem =
           isError?: boolean;
       }
     | { kind: 'proposal'; id: string; proposalId: string }
-    | { kind: 'notice'; id: string; tone: 'error' | 'info'; text: string };
+    | { kind: 'notice'; id: string; tone: 'error' | 'info'; text: string }
+    | {
+          kind: 'memory';
+          id: string;
+          memoryId: string;
+          text: string;
+          masked: boolean;
+          withdrawn?: boolean;
+      };
 
 export type ProposalStatus = 'pending' | 'applied' | 'discarded';
 
@@ -44,6 +53,8 @@ export interface ChatState {
     status: ChatStatus;
     runId?: string;
     proposalCount: number;
+    /** Project rules and memory as last sent in this conversation. */
+    sentMemory?: string;
 }
 
 const EMPTY: ChatState = {
@@ -80,9 +91,16 @@ export const isChatBusy = (key: string) => getChat(key).status !== 'idle';
 export const appendUserMessage = (
     key: string,
     text: string,
-    images: { name: string; dataUrl: string }[] = []
+    images: { name: string; dataUrl: string }[] = [],
+    files: { name: string; size: number }[] = []
 ) => {
-    push(key, { kind: 'user', id: generateId(), text, images });
+    push(key, {
+        kind: 'user',
+        id: generateId(),
+        text,
+        images,
+        ...(files.length ? { files } : {}),
+    });
     update(key, (chat) => ({ ...chat, status: 'starting' }));
 };
 
@@ -96,6 +114,32 @@ export const markSendFailed = (key: string, error: string) => {
     update(key, (chat) => ({ ...chat, status: 'idle', runId: undefined }));
     appendNotice(key, 'error', error);
 };
+
+export const setSentMemory = (key: string, sentMemory: string) =>
+    update(key, (chat) => ({ ...chat, sentMemory }));
+
+export const appendMemoryItem = (
+    key: string,
+    memory: { id: string; text: string },
+    masked: boolean
+) =>
+    push(key, {
+        kind: 'memory',
+        id: generateId(),
+        memoryId: memory.id,
+        text: memory.text,
+        masked,
+    });
+
+export const markMemoryWithdrawn = (key: string, itemId: string) =>
+    update(key, (chat) => ({
+        ...chat,
+        items: chat.items.map((item) =>
+            item.kind === 'memory' && item.id === itemId
+                ? { ...item, withdrawn: true }
+                : item
+        ),
+    }));
 
 export const resetChat = (key: string) => {
     chats.delete(key);

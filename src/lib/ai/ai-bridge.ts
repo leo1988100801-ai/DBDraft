@@ -95,6 +95,7 @@ export interface AiBridge {
         modelId?: string | null;
         databaseType: string;
         content: AiContentBlock[];
+        allowProjectFiles?: boolean;
     }) => Promise<{ runId: string }>;
     stop: () => Promise<boolean>;
     reset: (sessionKey: string) => Promise<boolean>;

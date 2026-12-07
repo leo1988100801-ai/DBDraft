@@ -18,6 +18,10 @@ export interface AiToolContext {
     diagram: Diagram;
     /** Registers a validated proposal in the chat; returns its number. */
     addProposal: (summary: string, items: AiProposalItem[]) => number;
+    /** Stores a project convention in the .dbm. */
+    addMemory?: (
+        text: string
+    ) => { ok: true; masked: boolean } | { ok: false; error: string };
 }
 
 const MAX_OVERVIEW_TABLES = 500;
@@ -171,6 +175,17 @@ export const runAiTool = (
             return details(context.diagram, input);
         case 'propose_changes':
             return propose(context, input);
+        case 'remember': {
+            const text = typeof input.text === 'string' ? input.text : '';
+            if (!context.addMemory) {
+                return { text: '当前无法写入项目记忆', isError: true };
+            }
+            const result = context.addMemory(text);
+            if (!result.ok) return { text: result.error, isError: true };
+            return {
+                text: `已记入项目记忆${result.masked ? '（疑似密钥的内容已打码）' : ''}。用户可以在对话里撤回，或在“项目记忆”里修改。`,
+            };
+        }
         default:
             return { text: `未知工具：${name}`, isError: true };
     }

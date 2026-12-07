@@ -1,12 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ChevronDown, ChevronRight, CircleAlert, Wrench } from 'lucide-react';
+import {
+    BookMarked,
+    ChevronDown,
+    ChevronRight,
+    CircleAlert,
+    FileText,
+    Wrench,
+} from 'lucide-react';
 import { useChartDB } from '@/hooks/use-chartdb';
 import { useFocusOn } from '@/hooks/use-focus-on';
 import { cn } from '@/lib/utils';
 import { findTable } from '@/lib/ai/proposal';
-import type { ChatItem } from '@/lib/ai/ai-chat-store';
+import { markMemoryWithdrawn, type ChatItem } from '@/lib/ai/ai-chat-store';
+import { removeMemory } from '@/lib/ai/project-memory';
 
 const shortToolName = (name: string) => name.replace(/^mcp__dbdraft__/, '');
 
@@ -30,6 +38,12 @@ const toolTitle = (name: string, args: string) => {
             return `读取表结构：${(Array.isArray(a.tables) ? a.tables : []).join('、')}`;
         case 'propose_changes':
             return '提交变更提案';
+        case 'remember':
+            return '写入项目记忆';
+        case 'list_project_files':
+            return `查看项目文件夹${typeof a.keyword === 'string' && a.keyword ? `（${a.keyword}）` : ''}`;
+        case 'read_project_file':
+            return `读取文件：${String(a.path ?? '')}`;
         case 'skill':
             return `加载规范：${String(a.name ?? a.skill ?? '')}`;
         default:
@@ -225,6 +239,19 @@ export const AiUserMessage: React.FC<{
                 ))}
             </div>
         ) : null}
+        {item.files?.length ? (
+            <div className="flex flex-wrap gap-1">
+                {item.files.map((file) => (
+                    <span
+                        key={file.name}
+                        className="inline-flex items-center gap-1 rounded border bg-background px-1.5 py-0.5 text-[11px]"
+                    >
+                        <FileText className="size-3 text-muted-foreground" />
+                        {file.name}
+                    </span>
+                ))}
+            </div>
+        ) : null}
         <div className="whitespace-pre-wrap break-words">{item.text}</div>
     </div>
 );
@@ -241,5 +268,40 @@ export const AiNotice: React.FC<{
         )}
     >
         {item.text}
+    </div>
+);
+
+export const AiMemoryItem: React.FC<{
+    sessionKey: string;
+    item: Extract<ChatItem, { kind: 'memory' }>;
+}> = ({ sessionKey, item }) => (
+    <div className="flex items-start gap-2 rounded-md border border-dashed px-2 py-1.5 text-xs">
+        <BookMarked className="mt-0.5 size-3.5 shrink-0 text-primary" />
+        <div
+            className={cn(
+                'min-w-0 flex-1',
+                item.withdrawn && 'text-muted-foreground line-through'
+            )}
+        >
+            <span className="text-muted-foreground">已记入项目记忆：</span>
+            {item.text}
+            {item.masked ? (
+                <span className="text-amber-600">（疑似密钥的内容已打码）</span>
+            ) : null}
+        </div>
+        {item.withdrawn ? (
+            <span className="shrink-0 text-muted-foreground">已撤回</span>
+        ) : (
+            <button
+                type="button"
+                className="shrink-0 text-primary hover:underline"
+                onClick={() => {
+                    removeMemory(item.memoryId);
+                    markMemoryWithdrawn(sessionKey, item.id);
+                }}
+            >
+                撤回
+            </button>
+        )}
     </div>
 );

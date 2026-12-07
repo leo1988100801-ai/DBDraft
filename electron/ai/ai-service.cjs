@@ -3,6 +3,8 @@ const { randomUUID } = require('node:crypto');
 const settings = require('./ai-settings.cjs');
 const { createMcpHost } = require('./mcp-host.cjs');
 const { locateRuntime, AiRuntimeProcess } = require('./ai-runtime.cjs');
+const { handleProjectFileTool } = require('./project-files.cjs');
+const { projectPathFor } = require('../projects.cjs');
 
 const TOOL_TIMEOUT_MS = 120000;
 const MAX_TEXT = 200000;
@@ -45,6 +47,14 @@ const mcpHost = createMcpHost({
             const run = activeRun;
             if (!run || run.webContents.isDestroyed()) {
                 resolve({ text: '当前没有打开的项目', isError: true });
+                return;
+            }
+            const fileResult = handleProjectFileTool(name, args, {
+                projectPath: projectPathFor(run.webContents),
+                allowed: run.allowProjectFiles,
+            });
+            if (fileResult) {
+                resolve(fileResult);
                 return;
             }
             const requestId = randomUUID();
@@ -157,6 +167,7 @@ async function send(webContents, request) {
         runId: randomUUID(),
         sessionKey,
         webContents,
+        allowProjectFiles: request?.allowProjectFiles === true,
     };
     activeRun = run;
     const current = proc;

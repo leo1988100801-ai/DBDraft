@@ -26,11 +26,48 @@ export interface ProjectUiState {
     }[];
 }
 
+export interface ProjectAiMemory {
+    id: string;
+    text: string;
+    source: 'ai' | 'user';
+    createdAt: string;
+}
+
 /** Travels with the project; keys and local model ids never do. */
 export interface ProjectAiSettings {
     enabled: boolean;
     preferredModel?: { vendor: string; model: string };
+    /** Team conventions written by the user, sent to the assistant. */
+    rules?: string;
+    memories?: ProjectAiMemory[];
+    /** Lets the assistant read text files next to the project file. */
+    allowProjectFiles?: boolean;
 }
+
+export const MAX_AI_RULES_LENGTH = 20000;
+export const MAX_AI_MEMORY_LENGTH = 500;
+export const MAX_AI_MEMORIES = 100;
+
+const parseMemories = (value: unknown): ProjectAiMemory[] =>
+    Array.isArray(value)
+        ? value
+              .filter(
+                  (m): m is Record<string, unknown> =>
+                      !!m &&
+                      typeof m === 'object' &&
+                      typeof (m as { text?: unknown }).text === 'string'
+              )
+              .slice(0, MAX_AI_MEMORIES)
+              .map((m) => ({
+                  id: typeof m.id === 'string' ? m.id : generateId(),
+                  text: String(m.text).slice(0, MAX_AI_MEMORY_LENGTH),
+                  source: m.source === 'ai' ? 'ai' : 'user',
+                  createdAt:
+                      typeof m.createdAt === 'string'
+                          ? m.createdAt
+                          : new Date().toISOString(),
+              }))
+        : [];
 
 export interface ProjectMeta {
     id: string;
@@ -52,8 +89,14 @@ const parseAiSettings = (value: unknown): ProjectAiSettings | undefined => {
     if (!value || typeof value !== 'object') return undefined;
     const v = value as Record<string, unknown>;
     const preferred = v.preferredModel as Record<string, unknown> | undefined;
+    const memories = parseMemories(v.memories);
     return {
         enabled: v.enabled === true,
+        ...(typeof v.rules === 'string' && v.rules.trim()
+            ? { rules: v.rules.slice(0, MAX_AI_RULES_LENGTH) }
+            : {}),
+        ...(memories.length ? { memories } : {}),
+        ...(v.allowProjectFiles === true ? { allowProjectFiles: true } : {}),
         ...(preferred &&
         typeof preferred.vendor === 'string' &&
         typeof preferred.model === 'string'
