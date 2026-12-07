@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Prepares ai-runtime/ for packaging: a standalone Node 24 plus the
-// DeepSeek Harness packages, without the optional office/voice/web UI
-// payloads. Usage: node scripts/prepare-ai-runtime.mjs [--skip-node]
+// DeepSeek Harness packages DBDraft actually loads (scripts/ai-runtime-keep.json).
+// Usage: node scripts/prepare-ai-runtime.mjs [--skip-node] [--no-prune]
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,8 +13,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'ai-runtime');
 const appDir = path.join(out, 'app');
 const skipNode = process.argv.includes('--skip-node');
+const noPrune = process.argv.includes('--no-prune');
+const keepFile = path.join(root, 'scripts', 'ai-runtime-keep.json');
 
-/** Packages pulled in transitively that DBDraft never loads. */
+/** Fallback when the whitelist was traced against another dsh version. */
 const PRUNE = [
     /^@deepseek-ai[\\/]libreoffice-kit/,
     /^@deepseek-ai[\\/]dsh-web-frontend$/,
@@ -79,15 +81,46 @@ function installHarness() {
                       .map((child) => path.join(name, child))
                 : [name]
         );
+    if (noPrune) return;
+    const keep = JSON.parse(fs.readFileSync(keepFile, 'utf8'));
+    const remove = (name) =>
+        fs.rmSync(path.join(modules, name), { recursive: true, force: true });
+    if (keep.dshVersion !== DSH_VERSION) {
+        console.warn(
+            `ai-runtime-keep.json 对应 dsh ${keep.dshVersion}，当前为 ${DSH_VERSION}，只做基础裁剪。` +
+                '请按 scripts/ai-runtime-keep.mjs 的说明重新生成白名单。'
+        );
+        for (const name of candidates) {
+            if (PRUNE.some((pattern) => pattern.test(name))) remove(name);
+        }
+        return;
+    }
+    const posix = (name) => name.replace(/\\/g, '/');
+    const kept = (name) =>
+        keep.packages.some((entry) =>
+            entry.endsWith('*')
+                ? posix(name).startsWith(entry.slice(0, -1))
+                : posix(name) === entry
+        );
+    let removed = 0;
     for (const name of candidates) {
-        if (PRUNE.some((pattern) => pattern.test(name))) {
-            fs.rmSync(path.join(modules, name), {
-                recursive: true,
-                force: true,
-            });
-            console.log(`已移除 ${name}`);
+        if (kept(name)) continue;
+        remove(name);
+        removed++;
+    }
+    for (const scope of fs.readdirSync(modules)) {
+        const dir = path.join(modules, scope);
+        if (scope.startsWith('@') && fs.readdirSync(dir).length === 0) {
+            fs.rmdirSync(dir);
         }
     }
+    const missing = keep.packages.filter(
+        (entry) =>
+            !entry.endsWith('*') &&
+            !fs.existsSync(path.join(modules, entry, 'package.json'))
+    );
+    console.log(`按白名单移除 ${removed} 个未使用的包`);
+    if (missing.length) console.warn(`白名单中未安装：${missing.join('、')}`);
 }
 
 async function downloadNode() {

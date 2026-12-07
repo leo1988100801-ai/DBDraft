@@ -2,6 +2,7 @@ const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, fork } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
 
 const MIN_NODE = [24, 9];
 const IS_WIN = process.platform === 'win32';
@@ -198,6 +199,17 @@ function runtimeEnv(extra) {
     const env = {};
     for (const key of keep) {
         if (process.env[key] !== undefined) env[key] = process.env[key];
+    }
+    if (!app.isPackaged && process.env.DBDRAFT_AI_TRACE) {
+        // Records loaded modules for scripts/ai-runtime-keep.mjs.
+        const tracer = path.join(
+            __dirname,
+            '..',
+            'scripts',
+            'ai-runtime-trace.mjs'
+        );
+        env.NODE_OPTIONS = `--import=${pathToFileURL(tracer).href}`;
+        env.DBDRAFT_AI_TRACE = process.env.DBDRAFT_AI_TRACE;
     }
     return { ...env, ...extra };
 }
