@@ -1,9 +1,33 @@
-export type AiVendor = 'deepseek' | 'bailian' | 'openai' | 'custom';
+export type AiVendor =
+    | 'deepseek'
+    | 'bailian'
+    | 'moonshot'
+    | 'zhipu'
+    | 'minimax'
+    | 'volcengine'
+    | 'hunyuan'
+    | 'openrouter'
+    | 'openai'
+    | 'anthropic'
+    | 'google'
+    | 'azure'
+    | 'custom';
+
+/** Wire protocol of a model route. */
+export type AiApi = 'openai' | 'anthropic' | 'google' | 'azure';
+
+export const AI_API_LABELS: Record<AiApi, string> = {
+    openai: '兼容 OpenAI',
+    anthropic: 'Anthropic（Claude）',
+    google: 'Google Gemini',
+    azure: 'Azure OpenAI',
+};
 
 export interface AiModelConfig {
     id: string;
     name: string;
     vendor: AiVendor;
+    api: AiApi;
     baseURL: string;
     model: string;
     contextWindow: number;
@@ -15,6 +39,7 @@ export interface AiModelDraft {
     id?: string;
     name: string;
     vendor: AiVendor;
+    api: AiApi;
     baseURL: string;
     model: string;
     contextWindow?: number;
@@ -208,9 +233,82 @@ export interface AiSkillsBridge {
     cancelImport: (token: string) => Promise<boolean>;
 }
 
-export interface AiAgentSettings {
-    cursor: { path: string; model: string };
+export type AiAgentId = 'cursor' | 'claude' | 'codex' | 'gemini' | 'qwen';
+
+export type AiAgentSettings = Record<
+    AiAgentId,
+    { path: string; model: string }
+>;
+
+export interface AiAgentInfo {
+    id: AiAgentId;
+    label: string;
+    /** Shown in the settings: how to sign in, in the user's own terminal. */
+    login: string;
+    pathHint: string;
+    modelHint: string;
+    /** What read-only means for this tool. */
+    readOnly: string;
+    account: string;
 }
+
+export const AI_AGENTS: AiAgentInfo[] = [
+    {
+        id: 'cursor',
+        label: 'Cursor CLI',
+        login: 'cursor-agent login',
+        pathHint:
+            '留空则自动检测，例如 %LOCALAPPDATA%\\cursor-agent 或 ~/.local/bin/cursor-agent',
+        modelHint:
+            '留空则使用 Cursor 账号的默认模型；可填 cursor-agent --list-models 列出的名称',
+        readOnly:
+            '以只读（ask）模式运行：不能改文件、不能执行命令。Windows 上没有沙箱，读取范围无法限制在指定目录内。',
+        account: 'Cursor 账号',
+    },
+    {
+        id: 'claude',
+        label: 'Claude Code',
+        login: 'claude',
+        pathHint: '留空则自动检测 PATH 中的 claude 或 ~/.local/bin/claude',
+        modelHint: '留空则使用默认模型，例如 sonnet、opus',
+        readOnly:
+            '禁用了执行命令、改写文件和联网工具，只保留读取、搜索类工具；读取范围无法限制在指定目录内。',
+        account: 'Claude 账号或 Anthropic API Key',
+    },
+    {
+        id: 'codex',
+        label: 'Codex CLI',
+        login: 'codex login',
+        pathHint: '留空则自动检测 PATH 中的 codex',
+        modelHint: '留空则使用 Codex 的默认模型',
+        readOnly:
+            '以只读沙箱（read-only）运行：可以执行只读命令查看文件，不能写入。Windows 上的沙箱仍是实验功能。',
+        account: 'ChatGPT 账号或 OpenAI API Key',
+    },
+    {
+        id: 'gemini',
+        label: 'Gemini CLI',
+        login: 'gemini',
+        pathHint: '留空则自动检测 PATH 中的 gemini',
+        modelHint: '留空则使用默认模型，例如 gemini-pro-latest',
+        readOnly:
+            '以只读的 plan 模式运行：只分析，不改文件、不执行命令；读取范围无法限制在指定目录内。',
+        account: 'Google 账号或 Gemini API Key',
+    },
+    {
+        id: 'qwen',
+        label: 'Qwen Code',
+        login: 'qwen',
+        pathHint: '留空则自动检测 PATH 中的 qwen',
+        modelHint: '留空则使用 Qwen Code 的默认模型',
+        readOnly:
+            '以只读的 plan 模式运行：只分析，不改文件、不执行命令；读取范围无法限制在指定目录内。',
+        account: 'Qwen Code 登录的账号或 API Key',
+    },
+];
+
+export const agentInfo = (id: string) =>
+    AI_AGENTS.find((agent) => agent.id === id) ?? AI_AGENTS[0];
 
 export interface AiAgentStatus {
     available: boolean;
@@ -232,10 +330,11 @@ export type AiAgentRunResult =
 export interface AiAgentsBridge {
     settings: () => Promise<AiAgentSettings>;
     saveSettings: (next: AiAgentSettings) => Promise<AiAgentSettings>;
-    detect: () => Promise<AiAgentStatus>;
+    detect: (agent: AiAgentId) => Promise<AiAgentStatus>;
     pickRepo: () => Promise<string | null>;
     run: (request: {
         id: string;
+        agent: AiAgentId;
         task: string;
         files: { name: string; content: string }[];
         repoDir?: string;
@@ -287,39 +386,141 @@ export interface AiBridge {
 export interface AiVendorPreset {
     vendor: AiVendor;
     label: string;
+    api: AiApi;
     baseURL: string;
     models: string[];
     keyHint: string;
+    baseURLHint?: string;
+    modelHint?: string;
 }
 
 export const AI_VENDOR_PRESETS: AiVendorPreset[] = [
     {
         vendor: 'deepseek',
         label: 'DeepSeek',
+        api: 'openai',
         baseURL: 'https://api.deepseek.com',
-        models: ['deepseek-chat', 'deepseek-reasoner'],
+        models: [
+            'deepseek-chat',
+            'deepseek-reasoner',
+            'deepseek-v4-pro',
+            'deepseek-flash',
+        ],
         keyHint: '在 platform.deepseek.com 的 API Keys 页面创建',
     },
     {
         vendor: 'bailian',
         label: '阿里云百炼（通义千问）',
+        api: 'openai',
         baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-        models: ['qwen-max', 'qwen-plus', 'qwen-turbo', 'qwen-vl-max'],
+        models: [
+            'qwen3-max',
+            'qwen-max',
+            'qwen-plus',
+            'qwen-turbo',
+            'qwen-vl-max',
+        ],
         keyHint: '在百炼控制台的「API-KEY 管理」创建',
+    },
+    {
+        vendor: 'moonshot',
+        label: '月之暗面 Kimi',
+        api: 'openai',
+        baseURL: 'https://api.moonshot.cn/v1',
+        models: ['kimi-k3.1-pro', 'kimi-k3', 'kimi-k2.6'],
+        keyHint: '在 platform.moonshot.cn 的 API Key 管理页面创建',
+    },
+    {
+        vendor: 'zhipu',
+        label: '智谱 GLM',
+        api: 'openai',
+        baseURL: 'https://open.bigmodel.cn/api/paas/v4',
+        models: ['glm-5.4', 'glm-5.3', 'glm-5.3-flash'],
+        keyHint: '在 bigmodel.cn 的 API Keys 页面创建',
+    },
+    {
+        vendor: 'minimax',
+        label: 'MiniMax',
+        api: 'anthropic',
+        baseURL: 'https://api.minimaxi.com/anthropic',
+        models: ['MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7'],
+        keyHint: '在 MiniMax 开放平台的「接口密钥」页面创建',
+    },
+    {
+        vendor: 'volcengine',
+        label: '火山方舟（豆包）',
+        api: 'openai',
+        baseURL: 'https://ark.cn-beijing.volces.com/api/v3',
+        models: [],
+        keyHint: '在火山方舟控制台的「API Key 管理」创建',
+        modelHint: '方舟控制台里的模型 ID 或推理接入点 ID（ep-…）',
+    },
+    {
+        vendor: 'hunyuan',
+        label: '腾讯混元',
+        api: 'openai',
+        baseURL: 'https://api.hunyuan.cloud.tencent.com/v1',
+        models: ['hunyuan-turbos-latest', 'hunyuan-t1-latest'],
+        keyHint: '在腾讯云混元控制台的「API KEY 管理」创建',
+    },
+    {
+        vendor: 'openrouter',
+        label: 'OpenRouter',
+        api: 'openai',
+        baseURL: 'https://openrouter.ai/api/v1',
+        models: [
+            'anthropic/claude-sonnet-5-5',
+            'google/gemini-pro-latest',
+            'openai/gpt-6.2-sol',
+        ],
+        keyHint: '在 openrouter.ai 的 Keys 页面创建',
     },
     {
         vendor: 'openai',
         label: 'OpenAI',
+        api: 'openai',
         baseURL: 'https://api.openai.com/v1',
-        models: ['gpt-4.1', 'gpt-4.1-mini'],
+        models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-5.5', 'gpt-4.1'],
         keyHint: '在 platform.openai.com 创建',
     },
     {
+        vendor: 'anthropic',
+        label: 'Anthropic（Claude）',
+        api: 'anthropic',
+        baseURL: 'https://api.anthropic.com',
+        models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
+        keyHint: '在 console.anthropic.com 的 API Keys 页面创建',
+    },
+    {
+        vendor: 'google',
+        label: 'Google Gemini',
+        api: 'google',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        models: [
+            'gemini-pro-latest',
+            'gemini-flash-latest',
+            'gemini-3.1-pro-preview',
+        ],
+        keyHint: '在 Google AI Studio（aistudio.google.com）创建',
+    },
+    {
+        vendor: 'azure',
+        label: 'Azure OpenAI',
+        api: 'azure',
+        baseURL: '',
+        models: [],
+        keyHint: 'Azure 门户中该资源的「密钥和终结点」页面里的密钥',
+        baseURLHint: 'https://<资源名>.openai.azure.com',
+        modelHint: '部署名称（Azure AI Foundry 里创建的部署）',
+    },
+    {
         vendor: 'custom',
-        label: '自定义（兼容 OpenAI 接口）',
+        label: '自定义',
+        api: 'openai',
         baseURL: '',
         models: [],
         keyHint: '填写网关提供的密钥',
+        baseURLHint: 'https://your-gateway/v1',
     },
 ];
 

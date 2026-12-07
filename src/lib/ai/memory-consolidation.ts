@@ -20,6 +20,7 @@ import type { AppliedTableSnapshot, ChatState } from './ai-chat-store';
 import { fieldTypeToString } from './proposal';
 import { findSimilarMemory, maskSecrets } from './project-memory';
 import { aiBridge } from './ai-settings-store';
+import { agentInfo } from './ai-bridge';
 
 /** Long-term memory above this size is merged or demoted on consolidation. */
 export const MEMORY_BUDGET_CHARS = 3000;
@@ -153,7 +154,7 @@ export const buildTranscript = (
                 break;
             case 'delegation':
                 lines.push(
-                    `委派 Cursor CLI：${item.summary}（${item.status === 'done' ? `结论：${clip(item.result ?? '')}` : '未完成'}）`
+                    `委派 ${agentInfo(item.agent).label}：${item.summary}（${item.status === 'done' ? `结论：${clip(item.result ?? '')}` : '未完成'}）`
                 );
                 break;
             case 'memory':

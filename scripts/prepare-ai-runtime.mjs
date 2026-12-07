@@ -27,6 +27,33 @@ const PRUNE = [
     /^sherpa-onnx/,
 ];
 
+/**
+ * Loaded only on demand, so a single traced run misses them: pi-ai loads each
+ * protocol's SDK when a route uses it, and attachments load sharp for images.
+ */
+const LAZY_PACKAGES = ['@anthropic-ai/sdk', '@google/genai', 'sharp'];
+
+/** The packages plus everything they depend on, as installed at the top level. */
+function lazyClosure(modules) {
+    const found = new Set();
+    const queue = [...LAZY_PACKAGES];
+    while (queue.length) {
+        const name = queue.shift();
+        if (found.has(name)) continue;
+        const manifest = path.join(modules, name, 'package.json');
+        if (!fs.existsSync(manifest)) continue;
+        found.add(name);
+        const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+        queue.push(
+            ...Object.keys({
+                ...pkg.dependencies,
+                ...pkg.optionalDependencies,
+            })
+        );
+    }
+    return found;
+}
+
 const run = (command, args, options = {}) => {
     const result = spawnSync(command, args, {
         stdio: 'inherit',
@@ -96,7 +123,9 @@ function installHarness() {
         return;
     }
     const posix = (name) => name.replace(/\\/g, '/');
+    const lazy = lazyClosure(modules);
     const kept = (name) =>
+        lazy.has(posix(name)) ||
         keep.packages.some((entry) =>
             entry.endsWith('*')
                 ? posix(name).startsWith(entry.slice(0, -1))

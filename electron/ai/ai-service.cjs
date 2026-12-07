@@ -358,12 +358,12 @@ function registerAiIpc(ipcMain, guard) {
     );
     handle('ai:agents:settings', () => agents.readSettings());
     handle('ai:agents:save-settings', (_e, next) => agents.saveSettings(next));
-    handle('ai:agents:detect', () => agents.detectCursor());
+    handle('ai:agents:detect', (_e, agent) => agents.detect(agent));
     handle('ai:agents:pick-repo', (event) =>
         agents.pickRepo(BrowserWindow.fromWebContents(event.sender))
     );
     handle('ai:agents:run', (event, request) =>
-        agents.runCursor(request, (progress) => {
+        agents.runAgent(request, (progress) => {
             if (!event.sender.isDestroyed()) {
                 event.sender.send('ai:agent-progress', progress);
             }

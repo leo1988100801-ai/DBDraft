@@ -14,6 +14,7 @@ import { useChartDB } from '@/hooks/use-chartdb';
 import { useFocusOn } from '@/hooks/use-focus-on';
 import { cn } from '@/lib/utils';
 import { findTable } from '@/lib/ai/proposal';
+import { agentInfo } from '@/lib/ai/ai-bridge';
 import {
     markConsolidationUndone,
     markMemoryWithdrawn,
@@ -62,7 +63,7 @@ const toolTitle = (name: string, args: string) => {
         case 'install_skill':
             return `安装 Skill：${String(a.name ?? '')}`;
         case 'delegate_to_agent':
-            return `委派 Cursor CLI：${String(a.summary ?? '')}`;
+            return `委派 ${agentInfo(String(a.agent)).label}：${String(a.summary ?? '')}`;
         default:
             return `调用工具 ${shortToolName(name)}`;
     }

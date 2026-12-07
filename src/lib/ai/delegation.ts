@@ -1,4 +1,5 @@
 import type { Diagram } from '@/lib/domain/diagram';
+import { AI_AGENTS, agentInfo } from './ai-bridge';
 import { aiBridge } from './ai-settings-store';
 import type { AiToolResult } from './ai-tools';
 import { tableDetails } from './ai-tools';
@@ -64,9 +65,10 @@ export const requestDelegation = async (
 ): Promise<AiToolResult> => {
     const bridge = aiBridge?.agents;
     if (!bridge) return { text: '当前环境不支持委派外部 Agent', isError: true };
-    if (input.agent !== 'cursor') {
+    const agent = AI_AGENTS.find((a) => a.id === input.agent);
+    if (!agent) {
         return {
-            text: '目前只支持委派给 Cursor CLI（agent: cursor）',
+            text: `不支持的 agent：${String(input.agent)}，可选 ${AI_AGENTS.map((a) => a.id).join('、')}`,
             isError: true,
         };
     }
@@ -76,10 +78,10 @@ export const requestDelegation = async (
         typeof input.summary === 'string' && input.summary.trim()
             ? input.summary.trim().slice(0, 200)
             : task.slice(0, 80);
-    const status = await bridge.detect();
+    const status = await bridge.detect(agent.id);
     if (!status.available) {
         return {
-            text: `Cursor CLI 不可用：${status.reason ?? '未知原因'}。请告诉用户到「AI 设置 → 外部 Agent」检查，不要再次委派。`,
+            text: `${agent.label} 不可用：${status.reason ?? '未知原因'}。请告诉用户到「AI 设置 → 外部 Agent」检查，不要再次委派。`,
             isError: true,
         };
     }
@@ -115,7 +117,7 @@ export const requestDelegation = async (
     ].join('\n');
 
     const itemId = appendDelegation(key, {
-        agent: 'cursor',
+        agent: agent.id,
         summary,
         task,
         tables: names,
@@ -154,6 +156,7 @@ export const approveDelegation = async (key: string, itemId: string) => {
     try {
         outcome = await bridge.run({
             id: itemId,
+            agent: item.agent,
             task: entry.task,
             files: entry.files,
             repoDir: item.repoDir,
@@ -175,7 +178,7 @@ export const approveDelegation = async (key: string, itemId: string) => {
             model: outcome.model,
         });
         settle(itemId, {
-            text: `Cursor CLI 的结论（用时 ${seconds} 秒）：\n\n${outcome.text}`,
+            text: `${agentInfo(item.agent).label} 的结论（用时 ${seconds} 秒）：\n\n${outcome.text}`,
         });
         return;
     }

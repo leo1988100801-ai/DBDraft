@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/button/button';
 import { cn } from '@/lib/utils';
 import { aiBridge } from '@/lib/ai/ai-settings-store';
+import { agentInfo } from '@/lib/ai/ai-bridge';
 import type { DelegationItem } from '@/lib/ai/ai-chat-store';
 import {
     approveDelegation,
@@ -49,6 +50,7 @@ export const AiDelegationCard: React.FC<{
     const [showSteps, setShowSteps] = useState(false);
     const [useRepo, setUseRepo] = useState(item.needRepo);
     const confirming = item.status === 'confirm';
+    const agent = agentInfo(item.agent);
 
     useEffect(() => {
         if (!confirming) setShowTask(false);
@@ -75,7 +77,7 @@ export const AiDelegationCard: React.FC<{
         >
             <div className="flex items-center gap-1.5">
                 <Bot className="size-3.5 shrink-0 text-primary" />
-                <span className="font-medium">委派给 Cursor CLI</span>
+                <span className="font-medium">委派给 {agent.label}</span>
                 <span
                     className={cn(
                         'ml-auto shrink-0 text-muted-foreground',
@@ -163,9 +165,7 @@ export const AiDelegationCard: React.FC<{
                         ) : null}
                     </div>
                     <div className="text-muted-foreground">
-                        Cursor CLI
-                        以只读模式运行，不会修改文件或执行命令；用量记在你自己的
-                        Cursor 账号上。
+                        {agent.readOnly}用量记在你自己的{agent.account}上。
                     </div>
                     <div className="flex gap-2">
                         <Button

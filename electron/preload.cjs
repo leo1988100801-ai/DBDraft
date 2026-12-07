@@ -110,7 +110,7 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
             settings: () => ipcRenderer.invoke('ai:agents:settings'),
             saveSettings: (next) =>
                 ipcRenderer.invoke('ai:agents:save-settings', next),
-            detect: () => ipcRenderer.invoke('ai:agents:detect'),
+            detect: (agent) => ipcRenderer.invoke('ai:agents:detect', agent),
             pickRepo: () => ipcRenderer.invoke('ai:agents:pick-repo'),
             run: (request) => ipcRenderer.invoke('ai:agents:run', request),
             cancel: (id) => ipcRenderer.invoke('ai:agents:cancel', id),

@@ -19,8 +19,10 @@ import {
 } from '@/components/select/select';
 import { cn } from '@/lib/utils';
 import {
+    AI_API_LABELS,
     AI_VENDOR_PRESETS,
     vendorPreset,
+    type AiApi,
     type AiModelConfig,
     type AiModelDraft,
     type AiTestResult,
@@ -47,6 +49,7 @@ const emptyDraft = (vendor: AiVendor = 'deepseek'): AiModelDraft => {
     return {
         name: '',
         vendor,
+        api: preset.api,
         baseURL: preset.baseURL,
         model: preset.models[0] ?? '',
         contextWindow: 128000,
@@ -59,6 +62,7 @@ const toDraft = (model: AiModelConfig): AiModelDraft => ({
     id: model.id,
     name: model.name,
     vendor: model.vendor,
+    api: model.api,
     baseURL: model.baseURL,
     model: model.model,
     contextWindow: model.contextWindow,
@@ -104,8 +108,9 @@ export const AiSettingsDialog: React.FC = () => {
         const preset = vendorPreset(vendor);
         patch({
             vendor,
-            baseURL: preset.baseURL || draft.baseURL,
-            model: preset.models[0] ?? draft.model,
+            api: preset.api,
+            baseURL: preset.baseURL,
+            model: preset.models[0] ?? '',
         });
     };
 
@@ -270,18 +275,52 @@ export const AiSettingsDialog: React.FC = () => {
                                         />
                                     </div>
                                 </div>
-                                <div className="flex flex-col gap-1.5">
-                                    <Label htmlFor="ai-base-url">
-                                        接口地址
-                                    </Label>
-                                    <Input
-                                        id="ai-base-url"
-                                        placeholder="https://your-gateway/v1"
-                                        value={draft.baseURL}
-                                        onChange={(e) =>
-                                            patch({ baseURL: e.target.value })
-                                        }
-                                    />
+                                <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+                                    <div className="flex flex-col gap-1.5">
+                                        <Label>接口协议</Label>
+                                        <Select
+                                            value={draft.api}
+                                            onValueChange={(v) =>
+                                                patch({ api: v as AiApi })
+                                            }
+                                        >
+                                            <SelectTrigger>
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {(
+                                                    Object.keys(
+                                                        AI_API_LABELS
+                                                    ) as AiApi[]
+                                                ).map((api) => (
+                                                    <SelectItem
+                                                        key={api}
+                                                        value={api}
+                                                    >
+                                                        {AI_API_LABELS[api]}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        <Label htmlFor="ai-base-url">
+                                            接口地址
+                                        </Label>
+                                        <Input
+                                            id="ai-base-url"
+                                            placeholder={
+                                                preset.baseURLHint ??
+                                                'https://your-gateway/v1'
+                                            }
+                                            value={draft.baseURL}
+                                            onChange={(e) =>
+                                                patch({
+                                                    baseURL: e.target.value,
+                                                })
+                                            }
+                                        />
+                                    </div>
                                 </div>
                                 <div className="grid grid-cols-2 gap-3">
                                     <div className="flex flex-col gap-1.5">
@@ -289,6 +328,7 @@ export const AiSettingsDialog: React.FC = () => {
                                         <Input
                                             id="ai-model"
                                             list="ai-model-suggestions"
+                                            placeholder={preset.modelHint}
                                             value={draft.model}
                                             onChange={(e) =>
                                                 patch({ model: e.target.value })

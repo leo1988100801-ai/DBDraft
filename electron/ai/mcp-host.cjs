@@ -1,5 +1,6 @@
 const http = require('node:http');
 const { randomBytes } = require('node:crypto');
+const { AGENT_IDS } = require('./external-agents.cjs');
 
 /**
  * A stateless MCP server (streamable HTTP, JSON responses) bound to
@@ -224,11 +225,14 @@ const TOOLS = [
     {
         name: 'delegate_to_agent',
         description:
-            '把任务委派给用户本机的 Cursor CLI（另一个 AI 编程助手，以只读模式运行）。适合需要第二意见或超出你能力的任务：深度审查一批表结构或 DDL、从用户的代码仓库（MyBatis、JPA、GORM 等）反推表结构、分析复杂业务。调用前系统会弹出确认，用户可能拒绝。它只返回文字结论，要改关系图仍需你整理成 propose_changes。不要为简单问题委派；每次委派是独立的，追问时需带上之前的结果。',
+            '把任务委派给用户本机安装的 AI 编程助手（以只读方式运行）：cursor = Cursor CLI，claude = Claude Code，codex = Codex CLI，gemini = Gemini CLI，qwen = Qwen Code。用户点名哪个就用哪个；没点名时用 cursor，不可用再换别的。适合需要第二意见或超出你能力的任务：深度审查一批表结构或 DDL、从用户的代码仓库（MyBatis、JPA、GORM 等）反推表结构、分析复杂业务。调用前系统会弹出确认，用户可能拒绝。它只返回文字结论，要改关系图仍需你整理成 propose_changes。不要为简单问题委派；每次委派是独立的，追问时需带上之前的结果。',
         inputSchema: {
             type: 'object',
             properties: {
-                agent: { type: 'string', enum: ['cursor'] },
+                agent: {
+                    type: 'string',
+                    enum: AGENT_IDS,
+                },
                 task: {
                     type: 'string',
                     description:

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { generateId } from '@/lib/utils';
-import type { AiEvent } from './ai-bridge';
+import type { AiAgentId, AiEvent } from './ai-bridge';
 import type { AiProposalItem } from './proposal';
 import type { MemoryChange } from './memory-consolidation';
 
@@ -72,7 +72,7 @@ export type DelegationStatus =
 export interface DelegationItem {
     kind: 'delegation';
     id: string;
-    agent: 'cursor';
+    agent: AiAgentId;
     summary: string;
     task: string;
     /** Table names sent as material; empty means the whole diagram. */

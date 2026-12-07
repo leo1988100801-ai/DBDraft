@@ -2,6 +2,7 @@ const { app, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { API_TYPES, HttpError, requestText } = require('./llm-request.cjs');
 
 /**
  * Model routes live in the user's profile, never in project files. API keys
@@ -17,7 +18,10 @@ function readSettings() {
     try {
         const data = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
         return {
-            models: Array.isArray(data.models) ? data.models : [],
+            // Models saved before protocols existed all spoke Chat Completions.
+            models: Array.isArray(data.models)
+                ? data.models.map((m) => ({ ...m, api: m.api ?? 'openai' }))
+                : [],
             defaultModelId:
                 typeof data.defaultModelId === 'string'
                     ? data.defaultModelId
@@ -49,6 +53,9 @@ function publicSettings(settings = readSettings()) {
 const cleanString = (value, max = 500) =>
     typeof value === 'string' ? value.trim().slice(0, max) : '';
 
+const apiOf = (input) =>
+    API_TYPES.includes(input?.api) ? input.api : 'openai';
+
 function saveModel(input) {
     const settings = readSettings();
     const id = cleanString(input?.id) || randomUUID();
@@ -57,6 +64,7 @@ function saveModel(input) {
         id,
         name: cleanString(input?.name, 100),
         vendor: cleanString(input?.vendor, 40) || 'custom',
+        api: apiOf(input),
         baseURL: cleanString(input?.baseURL).replace(/\/+$/, ''),
         model: cleanString(input?.model, 200),
         contextWindow:
@@ -132,8 +140,8 @@ function resolveModel(id) {
 }
 
 /**
- * Sends a one-token chat completion. A draft may carry its own key; otherwise
- * the stored key of the model with the same id is used.
+ * Sends a one-token request in the model's protocol. A draft may carry its
+ * own key; otherwise the stored key of the model with the same id is used.
  */
 async function testModel(draft) {
     const stored = draft?.id ? resolveModel(draft.id) : null;
@@ -145,32 +153,22 @@ async function testModel(draft) {
     if (!apiKey) return { ok: false, error: '请先填写 API Key' };
     const started = Date.now();
     try {
-        const response = await fetch(`${baseURL}/chat/completions`, {
-            method: 'POST',
-            headers: {
-                'content-type': 'application/json',
-                authorization: `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
+        await requestText(
+            {
+                api: apiOf(draft),
+                baseURL,
                 model,
-                max_tokens: 1,
-                messages: [{ role: 'user', content: 'ping' }],
-            }),
-            signal: AbortSignal.timeout(20000),
-        });
-        const ms = Date.now() - started;
-        if (!response.ok) {
-            const body = (await response.text()).slice(0, 300);
-            return {
-                ok: false,
-                ms,
-                error: `HTTP ${response.status}${body ? `：${body}` : ''}`,
-            };
-        }
-        return { ok: true, ms };
+                apiKey,
+                user: 'ping',
+                maxTokens: 1,
+            },
+            20000
+        );
+        return { ok: true, ms: Date.now() - started };
     } catch (error) {
         return {
             ok: false,
+            ...(error instanceof HttpError ? { ms: Date.now() - started } : {}),
             error:
                 error?.name === 'TimeoutError'
                     ? '连接超时（20 秒）'
@@ -181,7 +179,7 @@ async function testModel(draft) {
 
 const MAX_COMPLETE_INPUT = 120000;
 
-/** A single JSON-mode chat completion, used for background memory upkeep. */
+/** A single JSON-answer completion, used for background memory upkeep. */
 async function completeJson(request) {
     const model = resolveModel(request?.modelId);
     if (!model) return { ok: false, error: '还没有配置模型' };
@@ -189,44 +187,31 @@ async function completeJson(request) {
     const system = String(request?.system ?? '').slice(0, 20000);
     const user = String(request?.user ?? '').slice(0, MAX_COMPLETE_INPUT);
     if (!user) return { ok: false, error: '内容为空' };
-    const baseURL = String(model.baseURL).replace(/\/+$/, '');
     const call = (jsonMode) =>
-        fetch(`${baseURL}/chat/completions`, {
-            method: 'POST',
-            headers: {
-                'content-type': 'application/json',
-                authorization: `Bearer ${model.apiKey}`,
-            },
-            body: JSON.stringify({
+        requestText(
+            {
+                api: model.api,
+                baseURL: model.baseURL,
                 model: model.model,
+                apiKey: model.apiKey,
+                system,
+                user,
+                maxTokens: 4000,
                 temperature: 0.2,
-                max_tokens: 4000,
-                ...(jsonMode
-                    ? { response_format: { type: 'json_object' } }
-                    : {}),
-                messages: [
-                    { role: 'system', content: system },
-                    { role: 'user', content: user },
-                ],
-            }),
-            signal: AbortSignal.timeout(120000),
-        });
+                jsonMode,
+            },
+            120000
+        );
     try {
-        let response = await call(true);
-        // Some OpenAI-compatible routes reject response_format.
-        if (response.status === 400) response = await call(false);
-        if (!response.ok) {
-            const body = (await response.text()).slice(0, 300);
-            return {
-                ok: false,
-                error: `HTTP ${response.status}${body ? `：${body}` : ''}`,
-            };
+        let text;
+        try {
+            text = await call(true);
+        } catch (error) {
+            // Some compatible routes reject a JSON response format.
+            if (error?.status !== 400) throw error;
+            text = await call(false);
         }
-        const data = await response.json();
-        const text = data?.choices?.[0]?.message?.content;
-        if (typeof text !== 'string' || !text.trim()) {
-            return { ok: false, error: '模型没有返回内容' };
-        }
+        if (!text.trim()) return { ok: false, error: '模型没有返回内容' };
         return { ok: true, text };
     } catch (error) {
         return {
