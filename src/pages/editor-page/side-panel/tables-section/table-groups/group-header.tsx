@@ -7,14 +7,24 @@ import {
     Folder,
     FolderOpen,
     Plus,
+    Sparkles,
 } from 'lucide-react';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from '@/components/dropdown-menu/dropdown-menu';
+import {
+    aiTableActions,
+    askAiCreateTable,
+    groupTarget,
+    useAiEntryAvailable,
+} from '@/pages/editor-page/ai-panel/ai-entry';
 import { ListItemHeaderButton } from '@/pages/editor-page/side-panel/list-item-header-button/list-item-header-button';
 import { useChartDB } from '@/hooks/use-chartdb';
 import { useErViewActions } from '@/pages/editor-page/er-views/use-er-view-actions';
@@ -45,6 +55,7 @@ export const GroupHeader: React.FC<GroupHeaderProps> = ({
     const { tables } = useChartDB();
     const { showGroupEr: showGroupErView } = useErViewActions();
     const createTable = useCreateTable();
+    const aiAvailable = useAiEntryAvailable();
     const {
         renameGroup,
         dissolveGroup,
@@ -151,6 +162,35 @@ export const GroupHeader: React.FC<GroupHeaderProps> = ({
                             >
                                 {text.viewGroupEr}
                             </DropdownMenuItem>
+                            {aiAvailable && !readonly ? (
+                                <DropdownMenuSub>
+                                    <DropdownMenuSubTrigger className="flex items-center gap-4">
+                                        AI 助手
+                                        <Sparkles className="ml-auto size-3.5" />
+                                    </DropdownMenuSubTrigger>
+                                    <DropdownMenuSubContent className="min-w-32">
+                                        <DropdownMenuItem
+                                            onClick={() =>
+                                                askAiCreateTable(group)
+                                            }
+                                        >
+                                            在本组用 AI 建表
+                                        </DropdownMenuItem>
+                                        {groupTableIds.length
+                                            ? aiTableActions(
+                                                  groupTarget(group)
+                                              ).map((action) => (
+                                                  <DropdownMenuItem
+                                                      key={action.id}
+                                                      onClick={action.run}
+                                                  >
+                                                      {action.label}
+                                                  </DropdownMenuItem>
+                                              ))
+                                            : null}
+                                    </DropdownMenuSubContent>
+                                </DropdownMenuSub>
+                            ) : null}
                             {!readonly ? (
                                 <>
                                     <DropdownMenuSeparator />

@@ -1,6 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Maximize2, Minimize2, Plus } from 'lucide-react';
+import { Maximize2, Minimize2, Plus, Sparkles } from 'lucide-react';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/dropdown-menu/dropdown-menu';
+import {
+    aiTableActions,
+    tablesTarget,
+    useAiEntryAvailable,
+} from '@/pages/editor-page/ai-panel/ai-entry';
 import {
     closestCenter,
     DndContext,
@@ -161,6 +172,7 @@ export const TableEditorDialog: React.FC<TableEditorDialogProps> = ({
         updateCheckConstraint,
         removeCheckConstraint,
     } = useChartDB();
+    const aiAvailable = useAiEntryAvailable();
     const [maximized, setMaximized] = useState(false);
     const [tab, setTab] = useState<EditorTab>('fields');
     const sensors = useSensors(useSensor(PointerSensor));
@@ -255,8 +267,37 @@ export const TableEditorDialog: React.FC<TableEditorDialogProps> = ({
                         <Maximize2 className="size-4" />
                     )}
                 </Button>
+                {aiAvailable && table && !readonly ? (
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                className="absolute right-[4.75rem] top-[11px] h-7 gap-1 px-2 text-xs text-muted-foreground"
+                                title="让 AI 处理这张表"
+                            >
+                                <Sparkles className="size-3.5" />
+                                AI
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-32">
+                            {aiTableActions(tablesTarget([table])).map(
+                                (action) => (
+                                    <DropdownMenuItem
+                                        key={action.id}
+                                        onClick={() => {
+                                            closeTableEditorDialog();
+                                            action.run();
+                                        }}
+                                    >
+                                        {action.label}
+                                    </DropdownMenuItem>
+                                )
+                            )}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                ) : null}
                 <DialogHeader
-                    className="pr-16"
+                    className="pr-28"
                     onDoubleClick={() => setMaximized((v) => !v)}
                 >
                     <DialogTitle>

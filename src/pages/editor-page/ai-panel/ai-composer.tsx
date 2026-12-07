@@ -18,6 +18,7 @@ import {
 } from '@/lib/ai/ai-chat-store';
 import { projectMemoryText } from '@/lib/ai/project-memory';
 import { useProject } from '@/lib/desktop/project/project-store';
+import { takeAiRequest, usePendingAiRequest } from './ai-panel-store';
 
 type ImageMime = Extract<AiContentBlock, { type: 'image' }>['mimeType'];
 
@@ -141,6 +142,7 @@ export const AiComposer: React.FC<AiComposerProps> = ({
     const [showPayload, setShowPayload] = useState(false);
     const [error, setError] = useState<string>();
     const fileInput = useRef<HTMLInputElement>(null);
+    const inputRef = useRef<HTMLTextAreaElement>(null);
     const busy = status !== 'idle';
 
     useEffect(() => setRemovedChips([]), [selectedKey, activeView?.id]);
@@ -238,13 +240,12 @@ export const AiComposer: React.FC<AiComposerProps> = ({
         }
     };
 
-    const send = async () => {
-        const text = draft.trim();
+    const send = async (text = draft.trim(), files = textFiles) => {
         if (
             !aiBridge ||
             busy ||
             disabledReason ||
-            (!text && !attachments.length && !textFiles.length)
+            (!text && !attachments.length && !files.length)
         )
             return;
         const previousMemory = getChat(sessionKey).sentMemory ?? '';
@@ -255,9 +256,9 @@ export const AiComposer: React.FC<AiComposerProps> = ({
         const content: AiContentBlock[] = [
             {
                 type: 'text',
-                text: `${memoryBlock}【当前上下文】\n${contextText}\n\n【用户】\n${text || (textFiles.length ? '请看附件' : '请看图片')}`,
+                text: `${memoryBlock}【当前上下文】\n${contextText}\n\n【用户】\n${text || (files.length ? '请看附件' : '请看图片')}`,
             },
-            ...textFiles.map(
+            ...files.map(
                 (f): AiContentBlock => ({
                     type: 'text',
                     text: `【附件：${f.name}】\n${f.text}`,
@@ -274,9 +275,9 @@ export const AiComposer: React.FC<AiComposerProps> = ({
         ];
         appendUserMessage(
             sessionKey,
-            text || (textFiles.length ? '（附件）' : '（图片）'),
+            text || (files.length ? '（附件）' : '（图片）'),
             attachments.map((a) => ({ name: a.name, dataUrl: a.dataUrl })),
-            textFiles.map((f) => ({ name: f.name, size: f.size }))
+            files.map((f) => ({ name: f.name, size: f.size }))
         );
         onDraftChange('');
         setAttachments([]);
@@ -304,6 +305,33 @@ export const AiComposer: React.FC<AiComposerProps> = ({
             );
         }
     };
+
+    const request = usePendingAiRequest();
+    const sendRef = useRef(send);
+    sendRef.current = send;
+    useEffect(() => {
+        if (!request) return;
+        takeAiRequest();
+        const files = (request.files ?? []).map((f) => ({
+            id: `${f.name}-${Date.now()}`,
+            name: f.name,
+            size: new Blob([f.text]).size,
+            text: f.text,
+        }));
+        if (request.send && !busy && !disabledReason) {
+            void sendRef.current(request.text, files);
+            return;
+        }
+        onDraftChange(request.text);
+        if (files.length) setTextFiles(files);
+        // A closing dialog or menu restores focus to its trigger first.
+        setTimeout(() => {
+            const input = inputRef.current;
+            if (!input) return;
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
+        }, 300);
+    }, [request, busy, disabledReason, onDraftChange]);
 
     return (
         <div
@@ -401,6 +429,7 @@ export const AiComposer: React.FC<AiComposerProps> = ({
                 <div className="text-[11px] text-destructive">{error}</div>
             ) : null}
             <Textarea
+                ref={inputRef}
                 value={draft}
                 rows={3}
                 className="resize-none text-sm"
@@ -485,7 +514,7 @@ export const AiComposer: React.FC<AiComposerProps> = ({
                                 attachments.length === 0 &&
                                 textFiles.length === 0)
                         }
-                        onClick={send}
+                        onClick={() => send()}
                         data-testid="ai-send"
                     >
                         <Send className="size-3" />

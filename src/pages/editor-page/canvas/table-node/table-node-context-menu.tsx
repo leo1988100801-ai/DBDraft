@@ -20,11 +20,17 @@ import {
     Maximize2,
     Pencil,
     Plus,
+    Sparkles,
     SquareArrowOutUpRight,
     Trash2,
     Workflow,
 } from 'lucide-react';
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
+import {
+    aiTableActions,
+    tablesTarget,
+    useAiEntryAvailable,
+} from '../../ai-panel/ai-entry';
 import { useTranslation } from 'react-i18next';
 import { useCanvas } from '@/hooks/use-canvas';
 import { useReactFlow, useStore } from '@xyflow/react';
@@ -63,6 +69,14 @@ export const TableNodeContextMenu: React.FC<
     );
     const isMultiSelect =
         selectedTableIds.length > 1 && selectedTableIds.includes(table.id);
+
+    const aiAvailable = useAiEntryAvailable();
+    const aiActions = useMemo(() => {
+        const targets = isMultiSelect
+            ? tables.filter((t) => selectedTableIds.includes(t.id))
+            : [table];
+        return aiTableActions(tablesTarget(targets));
+    }, [isMultiSelect, tables, selectedTableIds, table]);
 
     const duplicateTableHandler: React.MouseEventHandler<HTMLDivElement> =
         useCallback(
@@ -265,6 +279,31 @@ export const TableNodeContextMenu: React.FC<
                     <span>{t('table_node_context_menu.add_relationship')}</span>
                     <Workflow className="size-3.5" />
                 </ContextMenuItem>
+                {aiAvailable ? (
+                    <ContextMenuSub>
+                        <ContextMenuSubTrigger className="flex items-center gap-3">
+                            <span>
+                                {isMultiSelect
+                                    ? `AI 助手 (${selectedTableIds.length})`
+                                    : 'AI 助手'}
+                            </span>
+                            <Sparkles className="ml-auto size-3.5" />
+                        </ContextMenuSubTrigger>
+                        <ContextMenuSubContent>
+                            {aiActions.map((action) => (
+                                <ContextMenuItem
+                                    key={action.id}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        action.run();
+                                    }}
+                                >
+                                    {action.label}
+                                </ContextMenuItem>
+                            ))}
+                        </ContextMenuSubContent>
+                    </ContextMenuSub>
+                ) : null}
                 <ContextMenuSeparator />
                 <ContextMenuSub>
                     <ContextMenuSubTrigger className="flex items-center gap-3">

@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { TableList } from './table-list/table-list';
 import { Button } from '@/components/button/button';
-import { Table, View, X, EyeOff, FolderTree } from 'lucide-react';
+import { Table, View, X, EyeOff, FolderTree, Sparkles } from 'lucide-react';
+import {
+    askAiCreateTable,
+    useAiEntryAvailable,
+} from '@/pages/editor-page/ai-panel/ai-entry';
 import { Input } from '@/components/input/input';
 import type { DBTable } from '@/lib/domain/db-table';
 import { useChartDB } from '@/hooks/use-chartdb';
@@ -38,6 +42,7 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
     const groupView = useGroupView();
     const groupText = useGroupText();
     const filterInputRef = React.useRef<HTMLInputElement>(null);
+    const aiAvailable = useAiEntryAvailable();
 
     // First, filter tables by the diagram filter (schemas/tables visibility)
     // This is computed once and reused for both filteredTables and allTablesHiddenByDiagramFilter
@@ -154,8 +159,8 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
                         onClick={() => handleCreateTable({ view: false })}
                         dropdownTriggerClassName="px-1"
                         chevronDownIconClassName="!size-3.5"
-                        alternatives={
-                            showDBViews
+                        alternatives={[
+                            ...(showDBViews
                                 ? [
                                       {
                                           label: t(
@@ -167,8 +172,19 @@ export const TablesSection: React.FC<TablesSectionProps> = () => {
                                           className: 'text-xs',
                                       },
                                   ]
-                                : []
-                        }
+                                : []),
+                            ...(aiAvailable
+                                ? [
+                                      {
+                                          label: '用 AI 建表',
+                                          onClick: () =>
+                                              askAiCreateTable(groupView),
+                                          icon: <Sparkles className="size-4" />,
+                                          className: 'text-xs',
+                                      },
+                                  ]
+                                : []),
+                        ]}
                     >
                         <Table className="h-4" />
                         {t('side_panel.tables_section.add_table')}

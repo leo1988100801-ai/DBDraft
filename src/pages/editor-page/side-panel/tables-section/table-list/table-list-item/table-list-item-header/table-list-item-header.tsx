@@ -11,7 +11,13 @@ import {
     Group,
     Copy,
     Maximize2,
+    Sparkles,
 } from 'lucide-react';
+import {
+    aiTableActions,
+    tablesTarget,
+    useAiEntryAvailable,
+} from '@/pages/editor-page/ai-panel/ai-entry';
 import { ListItemHeaderButton } from '@/pages/editor-page/side-panel/list-item-header-button/list-item-header-button';
 import type { DBTable } from '@/lib/domain/db-table';
 import { Input } from '@/components/input/input';
@@ -73,6 +79,7 @@ export const TableListItemHeader: React.FC<TableListItemHeaderProps> = ({
         ? '放大编辑'
         : 'Edit in large view';
     const { focusOnTable } = useFocusOn();
+    const aiAvailable = useAiEntryAvailable();
     const [editMode, setEditMode] = React.useState(false);
     const [tableName, setTableName] = React.useState(table.name);
     const inputRef = React.useRef<HTMLInputElement>(null);
@@ -182,6 +189,32 @@ export const TableListItemHeader: React.FC<TableListItemHeaderProps> = ({
                             {editInDialogLabel}
                             <Maximize2 className="size-3.5" />
                         </DropdownMenuItem>
+                        {aiAvailable ? (
+                            <DropdownMenuSub>
+                                <DropdownMenuSubTrigger
+                                    className="flex items-center gap-4"
+                                    onClick={(e) => e.stopPropagation()}
+                                >
+                                    AI 助手
+                                    <Sparkles className="ml-auto size-3.5" />
+                                </DropdownMenuSubTrigger>
+                                <DropdownMenuSubContent className="min-w-32">
+                                    {aiTableActions(tablesTarget([table])).map(
+                                        (action) => (
+                                            <DropdownMenuItem
+                                                key={action.id}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    action.run();
+                                                }}
+                                            >
+                                                {action.label}
+                                            </DropdownMenuItem>
+                                        )
+                                    )}
+                                </DropdownMenuSubContent>
+                            </DropdownMenuSub>
+                        ) : null}
                     </DropdownMenuGroup>
                     <DropdownMenuSeparator />
                     {schemas.length > 0 || defaultSchemas?.[databaseType] ? (
@@ -310,8 +343,8 @@ export const TableListItemHeader: React.FC<TableListItemHeaderProps> = ({
             </DropdownMenu>
         ),
         [
-            table.id,
-            table.isView,
+            table,
+            aiAvailable,
             createField,
             createIndex,
             deleteTableHandler,
@@ -324,7 +357,6 @@ export const TableListItemHeader: React.FC<TableListItemHeaderProps> = ({
             groupText,
             moveTablesToGroup,
             moveToNewGroup,
-            table.group,
             openTableEditorDialog,
             editInDialogLabel,
         ]

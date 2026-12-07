@@ -37,4 +37,28 @@ export const setAiPanelOpen = (next: boolean) => {
 
 export const toggleAiPanel = () => setAiPanelOpen(!open);
 
+export interface AiRequest {
+    text: string;
+    /** Send right away; otherwise only fill the composer for the user to finish. */
+    send: boolean;
+    files?: { name: string; text: string }[];
+}
+
+let pendingRequest: AiRequest | null = null;
+
+/** Opens the panel and hands a prompt to the composer. */
+export const askAi = (request: AiRequest) => {
+    pendingRequest = request;
+    setAiPanelOpen(true);
+};
+
+export const takeAiRequest = () => {
+    const request = pendingRequest;
+    pendingRequest = null;
+    return request;
+};
+
+export const usePendingAiRequest = () =>
+    useSyncExternalStore(subscribe, () => pendingRequest);
+
 export const useAiPanelOpen = () => useSyncExternalStore(subscribe, () => open);
