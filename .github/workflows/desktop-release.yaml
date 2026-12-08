@@ -24,18 +24,23 @@ jobs:
             builder: --win
             files: |
               release/*.exe
+              release/*.blockmap
+              release/latest.yml
           - name: macOS
             os: macos-latest
             builder: --mac
             files: |
               release/*.dmg
               release/*.zip
+              release/*.blockmap
+              release/latest-mac.yml
           - name: Linux
             os: ubuntu-latest
             builder: --linux
             files: |
               release/*.AppImage
               release/*.deb
+              release/latest-linux.yml
 
     steps:
       - name: Checkout repository
@@ -59,6 +64,11 @@ jobs:
           # The macOS runner has 7 GB of RAM; Node's default heap limit there
           # is too small for the Vite build.
           NODE_OPTIONS: --max-old-space-size=4096
+
+      # Standalone Node 24 and the AI harness, shipped in resources/ai-runtime.
+      # Without it the packaged AI assistant reports a missing runtime.
+      - name: Prepare AI runtime
+        run: npm run prepare:ai-runtime
 
       - name: Package
         run: npx electron-builder ${{ matrix.builder }} --publish never
@@ -88,9 +98,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Extract release notes
+        run: |
+          node -e "
+          const fs = require('fs');
+          const version = process.env.GITHUB_REF_NAME.replace(/^v/, '');
+          const text = fs.readFileSync('CHANGELOG.md', 'utf8').replace(/\r\n/g, '\n');
+          const start = text.indexOf('## [' + version + ']');
+          if (start < 0) throw new Error('CHANGELOG.md has no entry for ' + version);
+          const rest = text.slice(text.indexOf('\n', start) + 1);
+          const end = rest.search(/^## \[/m);
+          fs.writeFileSync('release-notes.md', (end < 0 ? rest : rest.slice(0, end)).trim() + '\n');
+          "
+
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: DBDraft ${{ github.ref_name }}
+          body_path: release-notes.md
           files: |
             LICENSE
             NOTICE.md
