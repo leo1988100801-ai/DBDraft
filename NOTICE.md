@@ -45,3 +45,11 @@ Copyright (C) 2026 DBDraft contributors
 8. **更名与去除原品牌**：产品更名为“DBDraft 库稿”，替换标志与图标；移除原项目的网站链接、社区链接、GitHub 星标组件、联系邮箱和推广图片。
 9. **新增“关于 DBDraft”窗口**：展示版本、来源、许可证全文和源代码地址（AGPL-3.0 第 5 条第 d 款要求的法律声明）。
 10. **移除不适用的上游文件**：贡献者许可协议（CLA）及其工作流、上游的发版与 Docker 镜像发布工作流、Web 版 Docker 部署文件。
+11. **AI 助手**（2.0.0，2026-12-08）：对话设计表结构与变更提案、多模型接入、项目规范与记忆、对话记录、Skill 管理与 Skill 市场、插件市场、委派外部 Agent、DDL 风险审查、Word 数据字典（`electron/ai/`、`src/lib/ai/`、`src/pages/editor-page/ai-panel/`、`src/dialogs/ai-settings-dialog/`）。
+
+## 随附组件
+
+安装包的 `resources/ai-runtime` 目录随附以下第三方组件，各自按其许可证分发：
+
+- **Node.js** 24（MIT 等，许可证见 `ai-runtime/node/LICENSE`）：<https://nodejs.org>
+- **DeepSeek Harness**（`@deepseek-ai/dsh` 等，MIT）及其依赖，许可证见 `ai-runtime/app/node_modules` 下各包。
