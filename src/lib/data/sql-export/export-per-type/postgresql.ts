@@ -381,6 +381,7 @@ export function exportPostgreSQL({
                     // Add indexes only for non-primary key fields or composite indexes
                     // This avoids duplicate indexes on primary key columns
                     (() => {
+                        const createdIndexIds = new Set<string>();
                         const validIndexes = table.indexes
                             .map((index) => {
                                 // Get the list of fields for this index
@@ -431,15 +432,19 @@ export function exportPostgreSQL({
                                     )
                                     .filter(Boolean);
 
-                                return indexFieldNames.length > 0
-                                    ? `CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX ${indexName} ON ${tableName}${index.type && index.type !== 'btree' ? ` USING ${index.type.toUpperCase()}` : ''} (${indexFieldNames.join(', ')});`
-                                    : '';
+                                if (indexFieldNames.length === 0) return '';
+                                createdIndexIds.add(index.id);
+                                return `CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX ${indexName} ON ${tableName}${index.type && index.type !== 'btree' ? ` USING ${index.type.toUpperCase()}` : ''} (${indexFieldNames.join(', ')});`;
                             })
                             .filter(Boolean)
                             .sort((a, b) => a.localeCompare(b)); // Sort for consistent output
 
                         const indexComments = table.indexes
-                            .filter((index) => index.comments)
+                            .filter(
+                                (index) =>
+                                    index.comments &&
+                                    createdIndexIds.has(index.id)
+                            )
                             .map((index) => {
                                 const combinedName = buildIndexName(
                                     table.name,
