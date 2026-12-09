@@ -6,7 +6,6 @@ const {
     nativeTheme,
     net,
     protocol,
-    safeStorage,
     shell,
 } = require('electron');
 const fs = require('node:fs');
@@ -20,6 +19,10 @@ const {
     installCloseFlush,
 } = require('./projects.cjs');
 const { registerAiIpc } = require('./ai/ai-service.cjs');
+const {
+    registerConnectionSecretsIpc,
+    withSavedPassword,
+} = require('./connection-secrets.cjs');
 
 const SCHEME = 'app';
 const ORIGIN = `${SCHEME}://dbdraft`;
@@ -253,41 +256,21 @@ if (!app.requestSingleInstanceLock()) {
             if (!isInternal(event.senderFrame?.url ?? '')) {
                 throw new Error('Forbidden');
             }
-            return fetchMetadata(request);
+            return fetchMetadata({
+                ...request,
+                connection: withSavedPassword(request?.connection),
+            });
         });
         ipcMain.handle('db:execute', async (event, request) => {
             if (!isInternal(event.senderFrame?.url ?? ''))
                 throw new Error('Forbidden');
-            return executeStatements(request);
+            return executeStatements({
+                ...request,
+                connection: withSavedPassword(request?.connection),
+            });
         });
 
-        // Saved connection passwords are encrypted with the OS keychain
-        // (DPAPI on Windows, Keychain on macOS, libsecret/kwallet on Linux);
-        // the renderer only ever stores the ciphertext.
-        ipcMain.handle('secret:available', (event) => {
-            if (!isInternal(event.senderFrame?.url ?? ''))
-                throw new Error('Forbidden');
-            return safeStorage.isEncryptionAvailable();
-        });
-        ipcMain.handle('secret:encrypt', (event, plain) => {
-            if (!isInternal(event.senderFrame?.url ?? ''))
-                throw new Error('Forbidden');
-            if (!safeStorage.isEncryptionAvailable()) return null;
-            return safeStorage.encryptString(String(plain)).toString('base64');
-        });
-        ipcMain.handle('secret:decrypt', (event, cipher) => {
-            if (!isInternal(event.senderFrame?.url ?? ''))
-                throw new Error('Forbidden');
-            if (!safeStorage.isEncryptionAvailable()) return null;
-            try {
-                return safeStorage.decryptString(
-                    Buffer.from(String(cipher), 'base64')
-                );
-            } catch {
-                return null;
-            }
-        });
-
+        registerConnectionSecretsIpc(ipcMain, guardInternal);
         registerProjectIpc(ipcMain, guardInternal);
         registerAiIpc(ipcMain, guardInternal);
 

@@ -13,24 +13,41 @@ import { Label } from '@/components/label/label';
 import { Checkbox } from '@/components/checkbox/checkbox';
 import { Spinner } from '@/components/spinner/spinner';
 import type { DatabaseType } from '@/lib/domain/database-type';
+import { databaseTypeToLabelMap } from '@/lib/databases';
+import { cn } from '@/lib/utils';
 import {
     desktopBridge,
     directConnectDefaults,
+    type ConnectionLocalStatus,
     type DatabaseConnection,
 } from '@/lib/desktop/desktop-bridge';
 import {
     cleanIpcError,
     loadProfiles,
-    looksLikeProduction,
+    profileToConnection,
+    saveGrants,
+    savePassword,
     saveProfile,
+    useCanEncrypt,
     type ConnectionProfile,
 } from '@/lib/desktop/connection-profiles';
+import {
+    CONNECTION_ENVS,
+    connectionEnvLabel,
+    connectionEnvStyle,
+    guessConnectionEnv,
+    type ConnectionEnv,
+} from '@/lib/desktop/connection-env';
+import { toProjectConnection } from '@/lib/desktop/project/project-file';
+import { useProject } from '@/lib/desktop/project/project-store';
 
 export interface ConnectionEditDialogProps {
     open: boolean;
     databaseType: DatabaseType;
     /** Undefined creates a new connection */
     profile?: ConnectionProfile;
+    /** Saved password and grants of the edited connection on this machine */
+    localStatus?: ConnectionLocalStatus;
     onOpenChange: (open: boolean) => void;
     onSaved?: (profile: ConnectionProfile) => void;
 }
@@ -51,52 +68,63 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
     open,
     databaseType,
     profile,
+    localStatus,
     onOpenChange,
     onSaved,
 }) => {
+    const inProject = !!useProject();
+    const hasPassword = !!localStatus?.hasPassword;
     const [connection, setConnection] = useState<DatabaseConnection>(() =>
         emptyConnection(databaseType)
     );
     const [password, setPassword] = useState('');
     const [remember, setRemember] = useState(false);
-    const [canEncrypt, setCanEncrypt] = useState(false);
+    // Until picked by hand, a new connection's environment follows its name.
+    const [env, setEnv] = useState<ConnectionEnv>();
+    const [readOnly, setReadOnly] = useState<boolean>();
+    const [allowAi, setAllowAi] = useState(false);
+    const [allowCli, setAllowCli] = useState(false);
+    const canEncrypt = useCanEncrypt();
     const [testing, setTesting] = useState(false);
     const [status, setStatus] = useState<{ ok: boolean; message: string }>();
 
     useEffect(() => {
         if (!open) return;
         setStatus(undefined);
-        desktopBridge
-            ?.canEncryptSecrets?.()
-            .then(setCanEncrypt)
-            .catch(() => setCanEncrypt(false));
+        setPassword('');
         if (!profile) {
             setConnection(emptyConnection(databaseType));
-            setPassword('');
             setRemember(false);
+            setEnv(undefined);
+            setReadOnly(undefined);
+            setAllowAi(false);
+            setAllowCli(false);
             return;
         }
+        const saved = toProjectConnection(profile);
         setConnection({
-            name: profile.name,
-            host: profile.host,
-            port: profile.port,
-            user: profile.user,
-            database: profile.database,
-            ssl: profile.ssl,
+            name: saved.name,
+            host: saved.host,
+            port: saved.port,
+            user: saved.user,
+            database: saved.database,
+            ssl: saved.ssl,
         });
-        setRemember(!!profile.encryptedPassword);
-        setPassword('');
-        if (profile.encryptedPassword && desktopBridge?.decryptSecret) {
-            desktopBridge
-                .decryptSecret(profile.encryptedPassword)
-                .then((plain) => setPassword(plain ?? ''));
-        }
+        setEnv(saved.env);
+        setReadOnly(saved.readOnly);
+        setRemember(hasPassword);
+        setAllowAi(!!localStatus?.ai);
+        setAllowCli(!!localStatus?.cli);
+        // Only re-initialise when the dialog opens or switches connection.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, profile, databaseType]);
 
     const update = (patch: Partial<DatabaseConnection>) =>
         setConnection((prev) => ({ ...prev, ...patch }));
 
     const name = connection.name?.trim() ?? '';
+    const effectiveEnv = env ?? guessConnectionEnv(name);
+    const effectiveReadOnly = readOnly ?? effectiveEnv === 'prod';
     const duplicate =
         !!name &&
         loadProfiles(databaseType).some(
@@ -106,6 +134,12 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
         );
     const canSave = !!name && !!connection.host?.trim() && !duplicate;
 
+    const pickEnv = (next: ConnectionEnv) => {
+        setEnv(next);
+        // Production starts read-only; leaving it keeps what was chosen.
+        if (next === 'prod') setReadOnly(true);
+    };
+
     const test = async () => {
         if (!desktopBridge) return;
         setTesting(true);
@@ -113,7 +147,16 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
         try {
             await desktopBridge.fetchMetadata({
                 databaseType,
-                connection: { ...connection, password },
+                connection: profile
+                    ? {
+                          ...profileToConnection(
+                              databaseType,
+                              profile,
+                              password
+                          ),
+                          ...connection,
+                      }
+                    : { ...connection, password },
                 query: 'SELECT 1',
             });
             setStatus({ ok: true, message: '连接成功' });
@@ -129,14 +172,6 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
 
     const save = async () => {
         if (!canSave) return;
-        let encryptedPassword: string | undefined;
-        if (remember && canEncrypt) {
-            encryptedPassword =
-                password && desktopBridge?.encryptSecret
-                    ? ((await desktopBridge.encryptSecret(password)) ??
-                      undefined)
-                    : profile?.encryptedPassword;
-        }
         const saved = saveProfile(databaseType, {
             id: profile?.id,
             name,
@@ -145,13 +180,23 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
             user: connection.user?.trim(),
             database: connection.database?.trim(),
             ssl: connection.ssl,
-            encryptedPassword,
+            env: effectiveEnv,
+            readOnly: effectiveReadOnly,
         });
+        if (!remember || !canEncrypt) {
+            if (hasPassword) await savePassword(databaseType, saved.id, '');
+        } else if (password) {
+            await savePassword(databaseType, saved.id, password);
+        }
+        if (inProject) {
+            await saveGrants(databaseType, saved, {
+                ai: allowAi,
+                cli: allowCli,
+            });
+        }
         onSaved?.(saved);
         onOpenChange(false);
     };
-
-    const isProd = looksLikeProduction(name);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -159,18 +204,30 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         {profile ? '编辑连接' : '新建连接'}
-                        {isProd ? (
-                            <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                                生产环境
-                            </span>
-                        ) : null}
+                        <span
+                            className={cn(
+                                'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                                connectionEnvStyle[effectiveEnv].badge
+                            )}
+                        >
+                            {connectionEnvLabel[effectiveEnv]}
+                        </span>
                     </DialogTitle>
                     <DialogDescription>
-                        连接信息保存在项目文件里，密码不会写进项目文件。
+                        连接信息保存在项目文件里，密码和授权只保存在本机。
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="grid grid-cols-[5rem_1fr] items-center gap-x-3 gap-y-2.5">
+                    <span className="text-sm font-medium">数据库类型</span>
+                    <span
+                        className="text-sm text-muted-foreground"
+                        data-testid="conn-database-type"
+                    >
+                        {databaseTypeToLabelMap[databaseType]}
+                        {inProject ? '（与项目一致）' : ''}
+                    </span>
+
                     <Label htmlFor="conn-name">连接名称</Label>
                     <div>
                         <Input
@@ -185,6 +242,28 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                                 已有同名连接
                             </div>
                         ) : null}
+                    </div>
+
+                    <span className="text-sm font-medium">环境</span>
+                    <div className="flex gap-1.5" role="radiogroup">
+                        {CONNECTION_ENVS.map((value) => (
+                            <button
+                                key={value}
+                                type="button"
+                                role="radio"
+                                aria-checked={effectiveEnv === value}
+                                data-env={value}
+                                className={cn(
+                                    'h-7 rounded-md border px-3 text-xs',
+                                    effectiveEnv === value
+                                        ? connectionEnvStyle[value].badge
+                                        : 'bg-background text-muted-foreground hover:bg-accent'
+                                )}
+                                onClick={() => pickEnv(value)}
+                            >
+                                {connectionEnvLabel[value]}
+                            </button>
+                        ))}
                     </div>
 
                     <Label htmlFor="conn-host">主机</Label>
@@ -214,6 +293,11 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                     <Input
                         id="conn-password"
                         type="password"
+                        placeholder={
+                            hasPassword && remember
+                                ? '已保存，留空则不修改'
+                                : undefined
+                        }
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                     />
@@ -226,7 +310,7 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                     />
 
                     <span />
-                    <div className="flex items-center gap-5 text-sm">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
                         <label className="flex items-center gap-2">
                             <Checkbox
                                 checked={!!connection.ssl}
@@ -251,7 +335,61 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                             />
                             记住密码（仅保存在本机）
                         </label>
+                        <label
+                            className="flex items-center gap-2"
+                            title="只读连接上只能执行查询，写语句和 DDL 会被拦截"
+                        >
+                            <Checkbox
+                                data-testid="conn-read-only"
+                                checked={effectiveReadOnly}
+                                onCheckedChange={(v) => setReadOnly(v === true)}
+                            />
+                            只读
+                        </label>
                     </div>
+
+                    {inProject ? (
+                        <>
+                            <span className="self-start pt-0.5 text-sm font-medium">
+                                本机授权
+                            </span>
+                            <div className="flex flex-col gap-1.5 text-sm">
+                                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                                    <label className="flex items-center gap-2">
+                                        <Checkbox
+                                            data-testid="conn-allow-ai"
+                                            checked={allowAi}
+                                            onCheckedChange={(v) =>
+                                                setAllowAi(v === true)
+                                            }
+                                        />
+                                        允许 AI 使用
+                                    </label>
+                                    <label className="flex items-center gap-2">
+                                        <Checkbox
+                                            data-testid="conn-allow-cli"
+                                            checked={allowCli}
+                                            onCheckedChange={(v) =>
+                                                setAllowCli(v === true)
+                                            }
+                                        />
+                                        允许命令行使用
+                                    </label>
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                    只保存在本机，不写进项目文件，别人打开项目需要自己授权。
+                                    {effectiveEnv === 'prod'
+                                        ? '生产连接即使授权，也只能执行只读查询。'
+                                        : ''}
+                                </div>
+                                {localStatus?.stale ? (
+                                    <div className="text-xs text-amber-600">
+                                        项目文件里的连接地址、环境或只读设置被改过，之前的授权已失效，需要重新勾选。
+                                    </div>
+                                ) : null}
+                            </div>
+                        </>
+                    ) : null}
                 </div>
 
                 {status ? (

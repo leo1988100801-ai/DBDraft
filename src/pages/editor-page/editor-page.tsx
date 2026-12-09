@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect } from 'react';
+import React, { Suspense, useEffect, useRef } from 'react';
 import { useChartDB } from '@/hooks/use-chartdb';
 import { useDialog } from '@/hooks/use-dialog';
 import { Toaster } from '@/components/toast/toaster';
@@ -32,6 +32,7 @@ import {
     useProject,
 } from '@/lib/desktop/project/project-store';
 import { ProjectSync } from './project/project-sync';
+import { LocalConnectionsOffer } from './side-panel/connections-section/local-connections-offer';
 
 export const EditorDesktopLayoutLazy = React.lazy(
     () => import('./editor-desktop-layout')
@@ -50,6 +51,8 @@ const EditorPageComponent: React.FC = () => {
     const [searchParams, setSearchParams] = useSearchParams();
 
     const wantsImport = searchParams.get('import') === '1';
+    // A project created to import a database does not need the offer.
+    const openedForImport = useRef(wantsImport).current;
     useEffect(() => {
         if (!wantsImport || !currentDiagram?.id) return;
         setSearchParams({}, { replace: true });
@@ -78,6 +81,7 @@ const EditorPageComponent: React.FC = () => {
                 </title>
             </Helmet>
             {project ? <ProjectSync /> : null}
+            {project && !openedForImport ? <LocalConnectionsOffer /> : null}
             <section
                 className={`bg-background ${isDesktop ? 'h-screen w-screen' : 'h-dvh w-dvw'} flex select-none flex-col overflow-x-hidden`}
             >

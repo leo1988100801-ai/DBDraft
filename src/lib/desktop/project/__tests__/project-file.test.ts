@@ -121,7 +121,37 @@ describe('project file', () => {
                 user: 'root',
                 database: 'app',
                 ssl: undefined,
+                env: 'dev',
+                readOnly: false,
             },
+        ]);
+    });
+
+    it('fills in environment and read-only for connections saved before 3.0', () => {
+        const file = JSON.parse(
+            serializeProject(
+                createProjectFile({
+                    name: 'p',
+                    databaseType: DatabaseType.POSTGRESQL,
+                })
+            )
+        );
+        file.connections = [
+            { id: 'a', name: '生产', host: 'h' },
+            { id: 'b', name: 'uat', host: 'h' },
+            { id: 'c', name: 'test-01', host: 'h' },
+            { id: 'd', name: '本地', host: 'h' },
+            { id: 'e', name: 'prod', host: 'h', env: 'dev', readOnly: false },
+            { id: 'f', name: 'x', host: 'h', env: 'evil', readOnly: 'yes' },
+        ];
+        const connections = parseProject(JSON.stringify(file)).connections;
+        expect(connections.map((c) => [c.env, c.readOnly])).toEqual([
+            ['prod', true],
+            ['staging', false],
+            ['test', false],
+            ['dev', false],
+            ['dev', false],
+            ['dev', false],
         ]);
     });
 

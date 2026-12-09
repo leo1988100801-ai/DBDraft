@@ -10,6 +10,57 @@ export interface DatabaseConnection {
     password?: string;
     database?: string;
     ssl?: boolean;
+    /** A saved connection; main fills in its password when none is given */
+    ref?: ConnectionRef;
+}
+
+export interface ConnectionRef {
+    scope: string;
+    id: string;
+}
+
+export interface ConnectionGrants {
+    ai: boolean;
+    cli: boolean;
+}
+
+/** Where a connection points and how strict it is, as a grant was given. */
+export interface ConnectionGuard {
+    env: string;
+    readOnly: boolean;
+    host: string;
+    port?: number | string;
+    user?: string;
+    database?: string;
+}
+
+export interface ConnectionLocalStatus extends ConnectionGrants {
+    hasPassword: boolean;
+    /** The project file changed since the grants were given; they are off */
+    stale: boolean;
+}
+
+export interface ConnectionSecretsBridge {
+    canEncrypt: () => Promise<boolean>;
+    /** An empty password clears the saved one */
+    setPassword: (scope: string, id: string, plain: string) => Promise<boolean>;
+    copyPassword: (from: ConnectionRef, to: ConnectionRef) => Promise<boolean>;
+    /** Forgets the password and the grants */
+    remove: (scope: string, id: string) => Promise<boolean>;
+    setGrants: (
+        scope: string,
+        id: string,
+        grants: ConnectionGrants,
+        guard: ConnectionGuard
+    ) => Promise<boolean>;
+    status: (
+        scope: string,
+        connections: (ConnectionGuard & { id: string })[]
+    ) => Promise<Record<string, ConnectionLocalStatus>>;
+    /** Resolves to the `scope/id` keys the store now holds */
+    importLegacy: (
+        entries: { scope: string; id: string; cipher: string }[]
+    ) => Promise<string[]>;
 }
 
 export interface StatementResult {
@@ -33,10 +84,7 @@ export interface DesktopBridge {
         failed: boolean;
         rolledBack?: boolean;
     }>;
-    canEncryptSecrets?: () => Promise<boolean>;
-    /** Returns base64 ciphertext, or null when OS encryption is unavailable */
-    encryptSecret?: (plain: string) => Promise<string | null>;
-    decryptSecret?: (cipher: string) => Promise<string | null>;
+    connections?: ConnectionSecretsBridge;
     projects?: ProjectFilesBridge;
     ai?: AiBridge;
 }

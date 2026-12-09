@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { FilePlus2, FolderOpen, FolderSearch, X } from 'lucide-react';
+import { Database, FilePlus2, FolderOpen, FolderSearch, X } from 'lucide-react';
 import LogoLight from '@/assets/logo-light.png';
 import LogoDark from '@/assets/logo-dark.png';
 import {
@@ -30,7 +30,11 @@ import {
     getProjectState,
 } from '@/lib/desktop/project/project-store';
 import { cn } from '@/lib/utils';
-import { NewProjectDialog, type NewProjectValues } from './new-project-dialog';
+import {
+    NewProjectDialog,
+    type NewProjectValues,
+    type ProjectSource,
+} from './new-project-dialog';
 import { isAiSupported } from '@/lib/ai/ai-settings-store';
 import { AiSettingsDialog } from '@/dialogs/ai-settings-dialog/ai-settings-dialog';
 import { useProjectActions } from './use-project-actions';
@@ -49,6 +53,11 @@ const ProjectsPageComponent: React.FC = () => {
     const [busy, setBusy] = useState<string>();
     const [error, setError] = useState<string>();
     const [newOpen, setNewOpen] = useState(false);
+    const [newSource, setNewSource] = useState<ProjectSource>('blank');
+    const openNew = (source: ProjectSource) => {
+        setNewSource(source);
+        setNewOpen(true);
+    };
     const bridge = desktopBridge?.projects;
 
     const refreshRecent = useCallback(async () => {
@@ -147,14 +156,14 @@ const ProjectsPageComponent: React.FC = () => {
             </header>
 
             <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 overflow-hidden px-6 py-8">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-3 gap-4">
                     <button
                         type="button"
                         data-action="new-project"
-                        onClick={() => setNewOpen(true)}
+                        onClick={() => openNew('blank')}
                         className="flex items-center gap-4 rounded-lg border bg-background p-5 text-left transition-colors hover:border-primary hover:bg-brand-soft"
                     >
-                        <FilePlus2 className="size-8 text-primary" />
+                        <FilePlus2 className="size-8 shrink-0 text-primary" />
                         <div>
                             <div className="font-medium">新建项目</div>
                             <div className="text-sm text-muted-foreground">
@@ -165,11 +174,25 @@ const ProjectsPageComponent: React.FC = () => {
                     </button>
                     <button
                         type="button"
+                        data-action="new-from-connection"
+                        onClick={() => openNew('database')}
+                        className="flex items-center gap-4 rounded-lg border bg-background p-5 text-left transition-colors hover:border-primary hover:bg-brand-soft"
+                    >
+                        <Database className="size-8 shrink-0 text-primary" />
+                        <div>
+                            <div className="font-medium">从连接新建项目</div>
+                            <div className="text-sm text-muted-foreground">
+                                选择或填写数据库连接，读取库的表结构生成项目
+                            </div>
+                        </div>
+                    </button>
+                    <button
+                        type="button"
                         data-action="open-project"
                         onClick={browse}
                         className="flex items-center gap-4 rounded-lg border bg-background p-5 text-left transition-colors hover:border-primary hover:bg-brand-soft"
                     >
-                        <FolderOpen className="size-8 text-primary" />
+                        <FolderOpen className="size-8 shrink-0 text-primary" />
                         <div>
                             <div className="font-medium">打开项目</div>
                             <div className="text-sm text-muted-foreground">
@@ -301,6 +324,7 @@ const ProjectsPageComponent: React.FC = () => {
 
             <NewProjectDialog
                 open={newOpen}
+                initialSource={newSource}
                 onOpenChange={setNewOpen}
                 onCreate={create}
             />

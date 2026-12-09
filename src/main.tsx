@@ -11,6 +11,9 @@ import { applyStoredPalette } from './lib/palette';
 applyStoredPalette();
 import { App } from './app';
 import './i18n/i18n';
+import { migrateLegacyConnectionSecrets } from './lib/desktop/connection-profiles';
+
+migrateLegacyConnectionSecrets().catch(() => undefined);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

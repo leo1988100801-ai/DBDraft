@@ -4,13 +4,24 @@ import { INDEX_TYPES } from '@/lib/domain/db-index';
 import { generateDiagramId, generateId } from '@/lib/utils';
 import type { ConnectionProfile } from '../connection-profiles';
 import { APP_NAME, PROJECT_EXT } from '@/lib/brand';
+import {
+    guessConnectionEnv,
+    isConnectionEnv,
+    type ConnectionEnv,
+} from '../connection-env';
 
 export const PROJECT_FORMAT = 'dbdraft-project';
 const LEGACY_PROJECT_FORMATS = ['biaomo-project', 'chartdb-project'];
 export const PROJECT_VERSION = 1;
 
 /** A connection as stored in the project file: never contains a password. */
-export type ProjectConnection = Omit<ConnectionProfile, 'encryptedPassword'>;
+export type ProjectConnection = Omit<
+    ConnectionProfile,
+    'encryptedPassword' | 'env' | 'readOnly'
+> & {
+    env: ConnectionEnv;
+    readOnly: boolean;
+};
 
 export interface ProjectUiState {
     tableGroups?: {
@@ -189,18 +200,22 @@ const parseAiSettings = (value: unknown): ProjectAiSettings | undefined => {
     };
 };
 
-const stripPassword = (connection: ProjectConnection): ProjectConnection => {
-    const {
-        id,
-        name,
-        host,
-        port,
-        user,
-        database,
-        ssl,
-    }: ProjectConnection & { password?: string; encryptedPassword?: string } =
-        connection;
-    return { id, name, host, port, user, database, ssl };
+/** Keeps only the shareable fields; files before 3.0 get env and read-only. */
+export const toProjectConnection = (
+    connection: Omit<ProjectConnection, 'env' | 'readOnly'> & {
+        env?: unknown;
+        readOnly?: unknown;
+    }
+): ProjectConnection => {
+    const { id, name, host, port, user, database, ssl } = connection;
+    const env = isConnectionEnv(connection.env)
+        ? connection.env
+        : guessConnectionEnv(name);
+    const readOnly =
+        typeof connection.readOnly === 'boolean'
+            ? connection.readOnly
+            : env === 'prod';
+    return { id, name, host, port, user, database, ssl, env, readOnly };
 };
 
 export const createProjectFile = ({
@@ -247,7 +262,7 @@ export const serializeProject = (project: ProjectFile): string =>
             name: project.name,
             createdAt: project.createdAt,
             updatedAt: project.updatedAt,
-            connections: project.connections.map(stripPassword),
+            connections: project.connections.map(toProjectConnection),
             ui: project.ui,
             ai: parseAiSettings(project.ai),
             diagram: project.diagram,
@@ -312,7 +327,7 @@ export const parseProject = (content: string): ProjectFile => {
     const connections = Array.isArray(data.connections)
         ? (data.connections as ProjectConnection[])
               .filter((c) => c && typeof c.id === 'string' && c.host)
-              .map(stripPassword)
+              .map(toProjectConnection)
         : [];
     const now = new Date().toISOString();
     return {

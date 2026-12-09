@@ -9,7 +9,15 @@ import {
     serializeProject,
     type ProjectAiSettings,
     type ProjectFile,
+    toProjectConnection,
 } from '@/lib/desktop/project/project-file';
+import {
+    loadLocalProfiles,
+    localConnectionRef,
+    requestAutoConnect,
+    setLastUsedProfileId,
+} from '@/lib/desktop/connection-profiles';
+import { generateId } from '@/lib/utils';
 import {
     closeCurrentProject,
     setCurrentProject,
@@ -52,7 +60,12 @@ export const useProjectActions = () => {
         async (
             path: string,
             project: ProjectFile,
-            options?: { importFromDatabase?: boolean }
+            options?: {
+                importFromDatabase?: boolean;
+                /** Preselected in the import dialog, read without a click */
+                connectionId?: string;
+                autoConnect?: boolean;
+            }
         ) => {
             await closeCurrentProject();
             const existing = await storage.listDiagrams();
@@ -75,6 +88,15 @@ export const useProjectActions = () => {
                 defaultDiagramId: project.diagram.id,
             });
             setCurrentProject(path, project);
+            if (options?.connectionId) {
+                setLastUsedProfileId(
+                    project.diagram.databaseType,
+                    options.connectionId
+                );
+                requestAutoConnect(
+                    options.autoConnect ? options.connectionId : undefined
+                );
+            }
             navigate(
                 `/diagrams/${project.diagram.id}${options?.importFromDatabase ? '?import=1' : ''}`
             );
@@ -100,6 +122,7 @@ export const useProjectActions = () => {
             source,
             sqlContent,
             ai,
+            localConnectionId,
         }: {
             name: string;
             databaseType: DatabaseType;
@@ -107,6 +130,8 @@ export const useProjectActions = () => {
             source: 'blank' | 'sql' | 'database';
             sqlContent?: string;
             ai?: ProjectAiSettings;
+            /** A connection saved on this machine to start the project from */
+            localConnectionId?: string;
         }) => {
             const bridge = desktopBridge?.projects;
             if (!bridge) throw new Error('当前环境不支持项目文件');
@@ -121,9 +146,30 @@ export const useProjectActions = () => {
                     customTypes: imported.customTypes ?? [],
                 };
             }
+            const local =
+                source === 'database' && localConnectionId
+                    ? loadLocalProfiles(databaseType).find(
+                          (p) => p.id === localConnectionId
+                      )
+                    : undefined;
+            if (local) {
+                project.connections = [
+                    toProjectConnection({ ...local, id: generateId() }),
+                ];
+            }
             const saved = await bridge.write(path, serializeProject(project));
+            const connectionId = project.connections[0]?.id;
+            const copied =
+                !!local &&
+                !!connectionId &&
+                !!(await desktopBridge?.connections?.copyPassword(
+                    localConnectionRef(databaseType, local.id),
+                    { scope: `project-${project.id}`, id: connectionId }
+                ));
             await loadIntoWorkspace(saved.path, project, {
                 importFromDatabase: source === 'database',
+                connectionId: local ? connectionId : undefined,
+                autoConnect: copied,
             });
         },
         [loadIntoWorkspace]

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Dialog,
     DialogContent,
@@ -29,7 +29,18 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/select/select';
-import type { ProjectAiSettings } from '@/lib/desktop/project/project-file';
+import {
+    toProjectConnection,
+    type ProjectAiSettings,
+} from '@/lib/desktop/project/project-file';
+import {
+    loadLocalProfiles,
+    useConnectionStatus,
+} from '@/lib/desktop/connection-profiles';
+import {
+    connectionEnvLabel,
+    connectionEnvStyle,
+} from '@/lib/desktop/connection-env';
 import {
     isAiSupported,
     openAiSettingsDialog,
@@ -70,11 +81,13 @@ const sources: {
     },
     {
         value: 'database',
-        title: '从数据库导入',
-        description: '新建连接，读取现有库的表结构',
+        title: '从连接新建',
+        description: '选择或新建数据库连接，读取库的表结构',
         icon: Database,
     },
 ];
+
+const NEW_CONNECTION = '__new__';
 
 export interface NewProjectValues {
     name: string;
@@ -83,16 +96,20 @@ export interface NewProjectValues {
     source: ProjectSource;
     sqlContent?: string;
     ai?: ProjectAiSettings;
+    localConnectionId?: string;
 }
 
 export interface NewProjectDialogProps {
     open: boolean;
+    /** Creation method selected when the dialog opens */
+    initialSource?: ProjectSource;
     onOpenChange: (open: boolean) => void;
     onCreate: (values: NewProjectValues) => Promise<void>;
 }
 
 export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
     open,
+    initialSource = 'blank',
     onOpenChange,
     onCreate,
 }) => {
@@ -103,6 +120,7 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
     );
     const [source, setSource] = useState<ProjectSource>('blank');
     const [sqlFile, setSqlFile] = useState<{ name: string; content: string }>();
+    const [localId, setLocalId] = useState(NEW_CONNECTION);
     const [path, setPath] = useState<string>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string>();
@@ -128,16 +146,34 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
         if (!open) return;
         setName('');
         setPath(undefined);
-        setSource('blank');
+        setSource(initialSource);
         setSqlFile(undefined);
+        setLocalId(NEW_CONNECTION);
         setError(undefined);
         setBusy(false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
     const canConnect = supportsDirectConnect(databaseType);
     useEffect(() => {
         if (source === 'database' && !canConnect) setSource('blank');
     }, [source, canConnect]);
+
+    const localProfiles = useMemo(
+        () => (open && canConnect ? loadLocalProfiles(databaseType) : []),
+        [open, canConnect, databaseType]
+    );
+    const localStatus = useConnectionStatus(databaseType, localProfiles);
+    const local = localProfiles.find((p) => p.id === localId);
+    useEffect(() => {
+        if (localId !== NEW_CONNECTION && !local) setLocalId(NEW_CONNECTION);
+    }, [localId, local]);
+
+    const pickLocal = (id: string) => {
+        setLocalId(id);
+        const picked = localProfiles.find((p) => p.id === id);
+        if (picked && !name.trim()) setName(picked.database || picked.name);
+    };
 
     const trimmedName = name.trim();
     const ready =
@@ -176,6 +212,8 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
                 path: target,
                 source,
                 sqlContent: source === 'sql' ? sqlFile?.content : undefined,
+                localConnectionId:
+                    source === 'database' && local ? local.id : undefined,
                 ai: isAiSupported()
                     ? {
                           enabled: aiEnabled,
@@ -318,8 +356,71 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
                                 />
                             </div>
                         ) : source === 'database' ? (
-                            <div className="text-xs text-muted-foreground">
-                                创建后会弹出连接窗口，填写数据库地址、账号后读取表结构，连接会保存到项目里。
+                            <div className="flex flex-col gap-1.5">
+                                <div className="flex items-center gap-2 text-sm">
+                                    <span className="shrink-0 text-muted-foreground">
+                                        使用连接
+                                    </span>
+                                    <Select
+                                        value={localId}
+                                        onValueChange={pickLocal}
+                                    >
+                                        <SelectTrigger
+                                            className="h-8"
+                                            data-testid="new-project-connection"
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value={NEW_CONNECTION}>
+                                                创建后新建连接
+                                            </SelectItem>
+                                            {localProfiles.map((p) => {
+                                                const env =
+                                                    toProjectConnection(p).env;
+                                                return (
+                                                    <SelectItem
+                                                        key={p.id}
+                                                        value={p.id}
+                                                    >
+                                                        <span className="flex items-center gap-2">
+                                                            {p.name}
+                                                            <span
+                                                                className={cn(
+                                                                    'rounded px-1 text-[10px]',
+                                                                    connectionEnvStyle[
+                                                                        env
+                                                                    ].badge
+                                                                )}
+                                                            >
+                                                                {
+                                                                    connectionEnvLabel[
+                                                                        env
+                                                                    ]
+                                                                }
+                                                            </span>
+                                                            <span className="text-xs text-muted-foreground">
+                                                                {p.host}
+                                                                {p.database
+                                                                    ? `/${p.database}`
+                                                                    : ''}
+                                                            </span>
+                                                        </span>
+                                                    </SelectItem>
+                                                );
+                                            })}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                    {!local
+                                        ? localProfiles.length
+                                            ? '可以选择本机保存过的连接；或创建后在弹出的窗口里填写地址、账号，连接会保存到项目里。'
+                                            : '创建后会弹出连接窗口，填写数据库地址、账号后读取表结构，连接会保存到项目里。'
+                                        : localStatus[local.id]?.hasPassword
+                                          ? '创建后自动读取这个库的表结构，确认后点“导入”。连接和已保存的密码会一起加入项目。'
+                                          : '这个连接没有保存密码，创建后在弹出的窗口里填写密码再读取。'}
+                                </div>
                             </div>
                         ) : null}
                     </div>

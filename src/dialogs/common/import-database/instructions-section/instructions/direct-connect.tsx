@@ -21,10 +21,17 @@ import {
 import {
     deleteProfile,
     getLastUsedProfileId,
+    hasSavedPassword,
+    isProductionProfile,
     loadProfiles,
     looksLikeProduction,
+    profileToConnection,
+    savePassword,
     saveProfile,
     setLastUsedProfileId,
+    takeAutoConnect,
+    useCanEncrypt,
+    useConnectionStatus,
     type ConnectionProfile,
 } from '@/lib/desktop/connection-profiles';
 import {
@@ -56,6 +63,7 @@ const labels = {
         hint: '密码不会保存。',
         hintRemember:
             '密码用系统加密（Windows DPAPI）保存在本机，只有当前用户能解密。',
+        savedPassword: '已保存，留空则不修改',
         nameRequired: '请先填写连接名称',
         saved: (name: string) => `已保存连接「${name}」`,
         removed: (name: string) => `已删除连接「${name}」`,
@@ -83,6 +91,7 @@ const labels = {
         hint: 'The password is never saved.',
         hintRemember:
             'The password is encrypted with the OS keychain and stored on this machine only.',
+        savedPassword: 'Saved; leave empty to keep it',
         nameRequired: 'Enter a connection name first',
         saved: (name: string) => `Saved "${name}"`,
         removed: (name: string) => `Deleted "${name}"`,
@@ -110,17 +119,6 @@ const defaultConnection = (databaseType: DatabaseType): DatabaseConnection => {
         return initial;
     }
 };
-
-const profileToConnection = (
-    profile: ConnectionProfile
-): DatabaseConnection => ({
-    name: profile.name,
-    host: profile.host,
-    port: profile.port,
-    user: profile.user,
-    database: profile.database,
-    ssl: profile.ssl,
-});
 
 export interface DirectConnectProps {
     databaseType: DatabaseType;
@@ -153,9 +151,12 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
     );
     const [password, setPassword] = useState('');
     const [remember, setRemember] = useState(false);
-    const [canEncrypt, setCanEncrypt] = useState(false);
+    const canEncrypt = useCanEncrypt();
     const [loading, setLoading] = useState(false);
     const [status, setStatus] = useState<{ ok: boolean; message: string }>();
+    const saved = useConnectionStatus(databaseType, profiles);
+    const selected = profiles.find((p) => p.id === selectedId);
+    const hasPassword = !!selected && !!saved[selected.id]?.hasPassword;
 
     const update = useCallback(
         (patch: Partial<DatabaseConnection>) =>
@@ -174,29 +175,30 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
                 setRemember(false);
                 return;
             }
-            setConnection(profileToConnection(profile));
-            setRemember(!!profile.encryptedPassword);
-            setPassword(
-                profile.encryptedPassword && desktopBridge?.decryptSecret
-                    ? ((await desktopBridge.decryptSecret(
-                          profile.encryptedPassword
-                      )) ?? '')
-                    : ''
-            );
+            setConnection({
+                name: profile.name,
+                host: profile.host,
+                port: profile.port,
+                user: profile.user,
+                database: profile.database,
+                ssl: profile.ssl,
+            });
+            setPassword('');
+            setRemember(await hasSavedPassword(databaseType, profile));
         },
         [databaseType, update]
     );
 
+    const [autoConnect, setAutoConnect] = useState<string>();
+
     useEffect(() => {
-        desktopBridge
-            ?.canEncryptSecrets?.()
-            .then(setCanEncrypt)
-            .catch(() => setCanEncrypt(false));
         const list = loadProfiles(databaseType);
         setProfiles(list);
         const last = getLastUsedProfileId(databaseType);
         if (last && list.some((p) => p.id === last)) {
-            selectProfile(last);
+            selectProfile(last).then(() => {
+                if (takeAutoConnect(last)) setAutoConnect(last);
+            });
         } else {
             setSelectedId(NEW_PROFILE);
             setConnection(defaultConnection(databaseType));
@@ -208,10 +210,6 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
     const persistProfile = useCallback(async () => {
         const name = connection.name?.trim();
         if (!name) return null;
-        const encryptedPassword =
-            remember && canEncrypt && password && desktopBridge?.encryptSecret
-                ? ((await desktopBridge.encryptSecret(password)) ?? undefined)
-                : undefined;
         const saved = saveProfile(databaseType, {
             id: selectedId === NEW_PROFILE ? undefined : selectedId,
             name,
@@ -220,13 +218,25 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
             user: connection.user,
             database: connection.database,
             ssl: connection.ssl,
-            encryptedPassword,
         });
+        if (!remember || !canEncrypt) {
+            if (hasPassword) await savePassword(databaseType, saved.id, '');
+        } else if (password) {
+            await savePassword(databaseType, saved.id, password);
+        }
         setProfiles(loadProfiles(databaseType));
         setSelectedId(saved.id);
         setLastUsedProfileId(databaseType, saved.id);
         return saved;
-    }, [connection, remember, canEncrypt, password, databaseType, selectedId]);
+    }, [
+        connection,
+        remember,
+        canEncrypt,
+        hasPassword,
+        password,
+        databaseType,
+        selectedId,
+    ]);
 
     const save = useCallback(async () => {
         if (!connection.name?.trim()) {
@@ -240,7 +250,7 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
     const remove = useCallback(() => {
         const profile = profiles.find((p) => p.id === selectedId);
         if (!profile) return;
-        deleteProfile(databaseType, profile.id);
+        void deleteProfile(databaseType, profile.id);
         setProfiles(loadProfiles(databaseType));
         setSelectedId(NEW_PROFILE);
         setRemember(false);
@@ -252,15 +262,18 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
         setLoading(true);
         setStatus(undefined);
         try {
+            let profile: ConnectionProfile | null = null;
             if (selectedId !== NEW_PROFILE || connection.name?.trim()) {
-                await persistProfile();
+                profile = await persistProfile();
             } else {
                 localStorage.setItem(
                     legacyKey(databaseType),
                     JSON.stringify({ ...connection, name: undefined })
                 );
             }
-            const target = { ...connection, password };
+            const target = profile
+                ? profileToConnection(databaseType, profile, password)
+                : { ...connection, password };
             const raw = await desktopBridge.fetchMetadata({
                 databaseType,
                 connection: target,
@@ -297,7 +310,17 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
         persistProfile,
     ]);
 
-    const isProd = looksLikeProduction(connection.name);
+    // A project just created from a saved connection reads it right away.
+    useEffect(() => {
+        if (!autoConnect || !query || loading) return;
+        if (selectedId !== autoConnect || !connection.host) return;
+        setAutoConnect(undefined);
+        void connect();
+    }, [autoConnect, query, loading, selectedId, connection.host, connect]);
+
+    const isProd = selected
+        ? isProductionProfile(selected)
+        : looksLikeProduction(connection.name);
 
     return (
         <div
@@ -393,7 +416,11 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
                 <Input
                     className="h-8"
                     type="password"
-                    placeholder={text.password}
+                    placeholder={
+                        hasPassword && remember
+                            ? text.savedPassword
+                            : text.password
+                    }
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                 />

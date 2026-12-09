@@ -37,9 +37,12 @@ import {
 import {
     cleanIpcError,
     getLastUsedProfileId,
+    isProductionProfile,
     looksLikeProduction,
+    profileToConnection,
     setLastUsedProfileId,
     useConnectionProfiles,
+    useConnectionStatus,
     type ConnectionProfile,
 } from '@/lib/desktop/connection-profiles';
 import {
@@ -116,6 +119,7 @@ export const CompareDatabaseDialog: React.FC<CompareDatabaseDialogProps> = ({
     const { showAlert } = useAlert();
     const aiAvailable = useAiEntryAvailable();
     const profiles = useConnectionProfiles(databaseType);
+    const connectionStatus = useConnectionStatus(databaseType, profiles);
 
     const [scripts, setScripts] = useState<ImportMetadataScripts | null>(null);
     const [profileId, setProfileId] = useState<string>();
@@ -285,23 +289,12 @@ export const CompareDatabaseDialog: React.FC<CompareDatabaseDialogProps> = ({
     const resolveConnection =
         useCallback(async (): Promise<DatabaseConnection | null> => {
             if (!profile) return null;
-            let password = passwords[profile.id] ?? '';
-            if (profile.encryptedPassword && desktopBridge?.decryptSecret) {
-                password =
-                    (await desktopBridge.decryptSecret(
-                        profile.encryptedPassword
-                    )) ?? password;
-            }
-            return {
-                name: profile.name,
-                host: profile.host,
-                port: profile.port,
-                user: profile.user,
-                password,
-                database: profile.database,
-                ssl: profile.ssl,
-            };
-        }, [profile, passwords]);
+            return profileToConnection(
+                databaseType,
+                profile,
+                passwords[profile.id]
+            );
+        }, [databaseType, profile, passwords]);
 
     const runScan = useCallback(async () => {
         if (!desktopBridge || !query) return;
@@ -537,8 +530,14 @@ export const CompareDatabaseDialog: React.FC<CompareDatabaseDialogProps> = ({
               connection.port ? `:${connection.port}` : ''
           }${connection.database ? `/${connection.database}` : ''}`
         : '';
-    const isProd = looksLikeProduction(connection?.name ?? profile?.name);
-    const needsPassword = !!profile && !profile.encryptedPassword;
+    const scannedProfile = connection?.ref
+        ? profiles.find((p) => p.id === connection.ref?.id)
+        : profile;
+    const isProd = scannedProfile
+        ? isProductionProfile(scannedProfile)
+        : looksLikeProduction(connection?.name);
+    const needsPassword =
+        !!profile && !connectionStatus[profile.id]?.hasPassword;
     const diffTotal = counts.changed + counts.designOnly + counts.dbOnly;
 
     const manageConnections = () => {
@@ -1226,6 +1225,11 @@ export const CompareDatabaseDialog: React.FC<CompareDatabaseDialogProps> = ({
             <ConnectionEditDialog
                 open={editingConnection.open}
                 profile={editingConnection.profile}
+                localStatus={
+                    editingConnection.profile
+                        ? connectionStatus[editingConnection.profile.id]
+                        : undefined
+                }
                 databaseType={databaseType}
                 onOpenChange={(open) =>
                     setEditingConnection((prev) => ({ ...prev, open }))

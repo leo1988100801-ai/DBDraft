@@ -1,14 +1,24 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
     ArrowDownToLine,
+    Bot,
     Database,
     GitCompareArrows,
     KeyRound,
+    MonitorDown,
     MoreHorizontal,
     Pencil,
     Plus,
+    SquareTerminal,
     Trash2,
+    TriangleAlert,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import {
+    connectionEnvLabel,
+    connectionEnvStyle,
+} from '@/lib/desktop/connection-env';
+import { toProjectConnection } from '@/lib/desktop/project/project-file';
 import { Button } from '@/components/button/button';
 import { ScrollArea } from '@/components/scroll-area/scroll-area';
 import {
@@ -25,12 +35,14 @@ import { supportsDirectConnect } from '@/lib/desktop/desktop-bridge';
 import { databaseTypeToLabelMap } from '@/lib/databases';
 import {
     deleteProfile,
-    looksLikeProduction,
+    listJoinableLocalProfiles,
     setLastUsedProfileId,
     useConnectionProfiles,
+    useConnectionStatus,
     type ConnectionProfile,
 } from '@/lib/desktop/connection-profiles';
 import { ConnectionEditDialog } from './connection-edit-dialog';
+import { LocalConnectionsDialog } from './local-connections-dialog';
 
 const describe = (profile: ConnectionProfile) =>
     `${profile.host}${profile.port ? `:${profile.port}` : ''}${
@@ -42,10 +54,17 @@ export const ConnectionsSection: React.FC = () => {
     const { openImportDatabaseDialog, openCompareDatabaseDialog } = useDialog();
     const { showAlert } = useAlert();
     const profiles = useConnectionProfiles(databaseType);
+    const status = useConnectionStatus(databaseType, profiles);
     const [editing, setEditing] = useState<{
         open: boolean;
         profile?: ConnectionProfile;
     }>({ open: false });
+    const [joining, setJoining] = useState(false);
+    const joinable = useMemo(
+        () => listJoinableLocalProfiles(databaseType),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [databaseType, profiles, joining]
+    );
 
     const supported = supportsDirectConnect(databaseType);
 
@@ -66,7 +85,7 @@ export const ConnectionsSection: React.FC = () => {
     const remove = (profile: ConnectionProfile) =>
         showAlert({
             title: '删除连接',
-            description: `确定删除连接「${profile.name}」吗？只删除项目里保存的连接信息，不会影响数据库。`,
+            description: `确定删除连接「${profile.name}」吗？会删除项目里的连接信息和本机保存的密码，不会影响数据库。`,
             actionLabel: '删除',
             closeLabel: '取消',
             onAction: () => deleteProfile(databaseType, profile.id),
@@ -79,15 +98,28 @@ export const ConnectionsSection: React.FC = () => {
         >
             <div className="flex items-center justify-between gap-2 py-1">
                 <span className="text-sm font-semibold">数据库连接</span>
-                <Button
-                    variant="secondary"
-                    className="h-8 gap-1 p-2 text-xs"
-                    disabled={!supported}
-                    onClick={() => setEditing({ open: true })}
-                >
-                    <Plus className="size-4" />
-                    新建连接
-                </Button>
+                <div className="flex gap-1.5">
+                    {supported && joinable.length ? (
+                        <Button
+                            variant="outline"
+                            className="h-8 gap-1 p-2 text-xs"
+                            title="把本机保存过的同类型连接加入项目"
+                            onClick={() => setJoining(true)}
+                        >
+                            <MonitorDown className="size-4" />
+                            本机连接（{joinable.length}）
+                        </Button>
+                    ) : null}
+                    <Button
+                        variant="secondary"
+                        className="h-8 gap-1 p-2 text-xs"
+                        disabled={!supported}
+                        onClick={() => setEditing({ open: true })}
+                    >
+                        <Plus className="size-4" />
+                        新建连接
+                    </Button>
+                </div>
             </div>
 
             {!supported ? (
@@ -113,30 +145,55 @@ export const ConnectionsSection: React.FC = () => {
                 <ScrollArea className="h-full">
                     <div className="flex flex-col gap-1.5 pb-2">
                         {profiles.map((profile) => {
-                            const prod = looksLikeProduction(profile.name);
+                            const saved = toProjectConnection(profile);
+                            const local = status[profile.id];
                             return (
                                 <div
                                     key={profile.id}
                                     data-connection={profile.name}
-                                    className={
-                                        prod
-                                            ? 'rounded-md border border-red-300 p-2'
-                                            : 'rounded-md border p-2'
-                                    }
+                                    data-env={saved.env}
+                                    className={cn(
+                                        'rounded-md border p-2',
+                                        connectionEnvStyle[saved.env].border
+                                    )}
                                 >
                                     <div className="flex items-center gap-2">
                                         <Database className="size-4 shrink-0 text-muted-foreground" />
                                         <span className="truncate text-sm font-medium">
                                             {profile.name}
                                         </span>
-                                        {prod ? (
-                                            <span className="shrink-0 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                                                生产环境
+                                        <span
+                                            className={cn(
+                                                'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium',
+                                                connectionEnvStyle[saved.env]
+                                                    .badge
+                                            )}
+                                        >
+                                            {connectionEnvLabel[saved.env]}
+                                        </span>
+                                        {saved.readOnly ? (
+                                            <span className="shrink-0 rounded border px-1 py-0.5 text-[10px] text-muted-foreground">
+                                                只读
                                             </span>
                                         ) : null}
-                                        {profile.encryptedPassword ? (
+                                        {local?.hasPassword ? (
                                             <span title="已在本机记住密码">
                                                 <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
+                                            </span>
+                                        ) : null}
+                                        {local?.ai ? (
+                                            <span title="已允许 AI 使用">
+                                                <Bot className="size-3.5 shrink-0 text-muted-foreground" />
+                                            </span>
+                                        ) : null}
+                                        {local?.cli ? (
+                                            <span title="已允许命令行使用">
+                                                <SquareTerminal className="size-3.5 shrink-0 text-muted-foreground" />
+                                            </span>
+                                        ) : null}
+                                        {local?.stale ? (
+                                            <span title="连接信息被改过，之前的授权已失效，请在编辑里重新授权">
+                                                <TriangleAlert className="size-3.5 shrink-0 text-amber-600" />
                                             </span>
                                         ) : null}
                                         <div className="flex-1" />
@@ -209,11 +266,22 @@ export const ConnectionsSection: React.FC = () => {
             <ConnectionEditDialog
                 open={editing.open}
                 profile={editing.profile}
+                localStatus={
+                    editing.profile ? status[editing.profile.id] : undefined
+                }
                 databaseType={databaseType}
                 onOpenChange={(open) =>
                     setEditing((prev) => ({ ...prev, open }))
                 }
             />
+            {joining ? (
+                <LocalConnectionsDialog
+                    open
+                    databaseType={databaseType}
+                    candidates={joinable}
+                    onOpenChange={setJoining}
+                />
+            ) : null}
         </section>
     );
 };

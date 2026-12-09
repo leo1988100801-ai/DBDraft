@@ -31,9 +31,20 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
     fetchMetadata: (request) =>
         ipcRenderer.invoke('db:fetch-metadata', request),
     executeStatements: (request) => ipcRenderer.invoke('db:execute', request),
-    canEncryptSecrets: () => ipcRenderer.invoke('secret:available'),
-    encryptSecret: (plain) => ipcRenderer.invoke('secret:encrypt', plain),
-    decryptSecret: (cipher) => ipcRenderer.invoke('secret:decrypt', cipher),
+    connections: {
+        canEncrypt: () => ipcRenderer.invoke('conn:can-encrypt'),
+        setPassword: (scope, id, plain) =>
+            ipcRenderer.invoke('conn:set-password', scope, id, plain),
+        copyPassword: (from, to) =>
+            ipcRenderer.invoke('conn:copy-password', from, to),
+        remove: (scope, id) => ipcRenderer.invoke('conn:remove', scope, id),
+        setGrants: (scope, id, grants, guard) =>
+            ipcRenderer.invoke('conn:set-grants', scope, id, grants, guard),
+        status: (scope, connections) =>
+            ipcRenderer.invoke('conn:status', scope, connections),
+        importLegacy: (entries) =>
+            ipcRenderer.invoke('conn:import-legacy', entries),
+    },
     projects: {
         chooseNewPath: (suggestedName) =>
             ipcRenderer.invoke('project:choose-new-path', suggestedName),
