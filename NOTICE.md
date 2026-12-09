@@ -36,7 +36,7 @@ Copyright (C) 2026 DBDraft contributors
 相对于 ChartDB 1.21.0 的主要修改：
 
 1. **改为 Windows 桌面程序**：新增 `electron/` 目录（主进程、预加载脚本、项目文件读写），使用 electron-builder 打包。
-2. **数据库直连**：新增 PostgreSQL、CockroachDB、MySQL、MariaDB、ClickHouse 的表结构读取与 SQL 执行（`electron/db-metadata.cjs`）。
+2. **数据库直连**：新增 PostgreSQL、CockroachDB、MySQL、MariaDB、ClickHouse 的表结构读取与 SQL 执行（`electron/db/`）。
 3. **项目文件**：新增 `.dbm` 项目格式、自动保存、最近项目列表、项目列表页与新建项目向导（`src/lib/desktop/project/`、`src/pages/projects-page/`）；兼容旧的 `.chartdb` 项目文件。
 4. **连接管理**：侧边栏连接列表，密码使用系统加密存储。
 5. **结构对比与同步**：新增“与数据库比较”窗口、字段/索引/SQL 差异明细、增量 DDL 生成、同步到数据库与同步到模型（`src/lib/desktop/schema-compare.ts`、`src/dialogs/compare-database-dialog/`）。

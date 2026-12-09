@@ -12,6 +12,85 @@ export interface DatabaseConnection {
     ssl?: boolean;
     /** A saved connection; main fills in its password when none is given */
     ref?: ConnectionRef;
+    /** 只读连接：查询标签里只能执行查询，数据库端会话也设为只读 */
+    readOnly?: boolean;
+}
+
+/** 结果列的大类，供结果网格决定对齐和显示方式 */
+export type QueryColumnKind =
+    | 'number'
+    | 'text'
+    | 'bool'
+    | 'time'
+    | 'json'
+    | 'array'
+    | 'binary';
+
+export interface QueryColumn {
+    name: string;
+    kind?: QueryColumnKind;
+}
+
+export type QueryCell = string | number | boolean | null | object;
+
+export interface QueryStatementResult {
+    index: number;
+    statement: string;
+    columns?: QueryColumn[];
+    rows?: QueryCell[][];
+    /** 已取到的行数 */
+    fetched?: number;
+    /** 结果已全部取完（或只保留了第一批） */
+    done?: boolean;
+    /** 读到上限后停止 */
+    limited?: boolean;
+    /** 脚本中间的语句只保留第一批结果 */
+    truncated?: boolean;
+    affectedRows?: number;
+    error?: string;
+    cancelled?: boolean;
+    ms: number;
+}
+
+export interface QueryExecuteResult {
+    queryId: string;
+    statementCount: number;
+    results: QueryStatementResult[];
+    /** 上次的连接已断开，这次是重新连接的：之前的事务和会话设置已丢失 */
+    reconnected?: boolean;
+}
+
+export interface QueryBatch {
+    rows: QueryCell[][];
+    fetched: number;
+    done: boolean;
+    limited: boolean;
+}
+
+export interface QueryTabRequest {
+    tabId: string;
+}
+
+export interface QueryBridge {
+    execute: (
+        request: QueryTabRequest & {
+            databaseType: DatabaseType;
+            connection: DatabaseConnection;
+            sql: string;
+        }
+    ) => Promise<QueryExecuteResult>;
+    /** 取最后一条语句的下一批结果 */
+    fetchMore: (
+        request: QueryTabRequest & { queryId: string }
+    ) => Promise<QueryBatch>;
+    cancel: (
+        request: QueryTabRequest
+    ) => Promise<{ status: 'idle' | 'cancelled' | 'forced' }>;
+    closeResult: (
+        request: QueryTabRequest & { queryId: string }
+    ) => Promise<void>;
+    /** 关闭标签时释放它的数据库会话 */
+    closeTab: (request: QueryTabRequest) => Promise<void>;
 }
 
 export interface ConnectionRef {
@@ -85,6 +164,7 @@ export interface DesktopBridge {
         rolledBack?: boolean;
     }>;
     connections?: ConnectionSecretsBridge;
+    query?: QueryBridge;
     projects?: ProjectFilesBridge;
     ai?: AiBridge;
 }

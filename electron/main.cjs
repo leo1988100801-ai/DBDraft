@@ -11,7 +11,12 @@ const {
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { fetchMetadata, executeStatements } = require('./db-metadata.cjs');
+const { fetchMetadata, executeStatements } = require('./db/index.cjs');
+const {
+    closeOwner: closeOwnerSessions,
+    closeAll: closeAllSessions,
+} = require('./db/sessions.cjs');
+const { registerQueryIpc } = require('./db/ipc.cjs');
 const {
     registerProjectIpc,
     handleSecondInstance,
@@ -208,8 +213,14 @@ function createWindow({ splash = null } = {}) {
     });
 
     mainWindow = win;
+    // 页面重新加载后标签都没了，它们的数据库会话也一起释放。
+    const sessionOwner = win.webContents.id;
+    win.webContents.on('did-navigate', () => {
+        closeOwnerSessions(sessionOwner).catch(() => {});
+    });
     win.on('closed', () => {
         if (mainWindow === win) mainWindow = null;
+        closeOwnerSessions(sessionOwner).catch(() => {});
     });
     if (splash) revealAfterSplash(win, splash);
 
@@ -271,6 +282,7 @@ if (!app.requestSingleInstanceLock()) {
         });
 
         registerConnectionSecretsIpc(ipcMain, guardInternal);
+        registerQueryIpc(ipcMain, guardInternal, { withSavedPassword });
         registerProjectIpc(ipcMain, guardInternal);
         registerAiIpc(ipcMain, guardInternal);
 
@@ -283,5 +295,9 @@ if (!app.requestSingleInstanceLock()) {
 
     app.on('window-all-closed', () => {
         if (process.platform !== 'darwin') app.quit();
+    });
+
+    app.on('will-quit', () => {
+        closeAllSessions().catch(() => {});
     });
 }

@@ -45,6 +45,14 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         importLegacy: (entries) =>
             ipcRenderer.invoke('conn:import-legacy', entries),
     },
+    query: {
+        execute: (request) => ipcRenderer.invoke('query:execute', request),
+        fetchMore: (request) => ipcRenderer.invoke('query:fetch-more', request),
+        cancel: (request) => ipcRenderer.invoke('query:cancel', request),
+        closeResult: (request) =>
+            ipcRenderer.invoke('query:close-result', request),
+        closeTab: (request) => ipcRenderer.invoke('query:close-tab', request),
+    },
     projects: {
         chooseNewPath: (suggestedName) =>
             ipcRenderer.invoke('project:choose-new-path', suggestedName),

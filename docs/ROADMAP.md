@@ -56,7 +56,7 @@
 | 结果网格           | 虚拟滚动，默认先取 1000 行、滚动时继续取；多条语句显示多个结果；排序、筛选、复制为 TSV / Markdown；长文本和 JSON 单元格展开查看；显示耗时和影响行数                                                                                                                  |
 | 导出               | 当前结果或整条查询导出为 CSV、Excel（.xlsx）、JSON、Markdown、INSERT 语句；整条查询导出时流式写文件，不全部读进内存；Excel 超过 104 万行时提示分表                                                                                                                   |
 | 对话生成并执行 SQL | AI 结合项目设计（备注、关系、规范和记忆）和连接的真实结构生成 SQL，以“SQL 卡片”显示（语句、作用的连接和库、只读或写入）；点“执行”后结果显示在卡片里，可“在查询标签中打开”或“导出”；执行出错时 AI 读报错并给出修改后的语句                                            |
-| 只读保护           | 只读查询在只读事务里执行（PostgreSQL `READ ONLY` 事务、MySQL `START TRANSACTION READ ONLY`、ClickHouse `readonly=1`），自动加行数上限，再用 `node-sql-parser` 判断语句类型做第二道检查                                                                               |
+| 只读保护           | 只读连接先用 `node-sql-parser` 检查语句类型，有一条不是查询整段脚本都不执行；数据库端再设只读（PostgreSQL 每条语句放在 `READ ONLY` 事务里、MySQL 会话只读、ClickHouse `readonly=2`）；结果最多读 50 万行                                                             |
 
 支持的数据库：第一期沿用现有驱动，即 PostgreSQL、CockroachDB、MySQL、MariaDB、ClickHouse。
 
@@ -148,11 +148,15 @@
 
 - **连接的密码和授权**（步骤 3 已实现）：`.dbm` 里的连接有环境（开发、测试、预发、生产）和只读两个字段，3.0 之前的项目按连接名推断。密码和“允许 AI 使用”“允许命令行使用”由主进程保管在应用数据目录的 `connection-secrets.json`，按“项目 + 连接”索引，密码用 `safeStorage` 加密；界面只能设置、清除、复制密码和查询是否已保存，读不到明文，数据库请求只带连接标识，由主进程填入密码。2.x 存在界面本地存储里的密码密文在启动时自动迁移。
     - 授权时一并记下连接的环境、只读、地址、端口、库名、用户名；之后 `.dbm` 被改得更宽松（如生产改开发、取消只读）或指向别处，授权自动失效，需要在界面里重新勾选。这样其他 Agent 改项目文件也给不了自己权限。
-- **主进程新增 `electron/db/`**：每种数据库一个驱动适配，统一接口（连接、元数据、执行、流式读取、取消）。按标签保持会话，事务和会话变量在同一标签内有效。取消查询分别用 `pg_cancel_backend`、`KILL QUERY`、ClickHouse 按 `query_id` 取消。现有 `db-metadata.cjs` 的读结构和执行 DDL 并入这里。
-- **结果分批传给界面**：主进程用游标或流读取（`pg-cursor`、`mysql2` 流、ClickHouse `JSONEachRow`），每批几百行通过 IPC 发给界面，避免一次传大结果卡住。
+- **主进程新增 `electron/db/`**（步骤 4 已实现）：每种数据库一个驱动适配，统一接口（打开会话、执行、游标分批读取、取消、关闭）。原来 `db-metadata.cjs` 的读结构和执行 DDL 已并入，行为不变。
+    - 会话按“窗口 + 查询标签”保持，事务和会话变量在同一标签内有效；空闲 30 分钟、关闭标签或窗口时释放。连接设置或密码变了就换新会话。连接被服务端断开时丢弃会话，下次执行自动重连并告诉界面“之前的事务和会话设置已丢失”；断开时不自动重试，避免写语句执行两遍。ClickHouse 走 HTTP，用会话编号保留会话，服务端的保留时间比本地多 5 分钟。
+    - 取消：PostgreSQL 用 `pg_cancel_backend`（CockroachDB 用 `CANCEL QUERIES`），MySQL 用 `KILL QUERY`，ClickHouse 中断请求后按 `query_id` 执行 `KILL QUERY ... SYNC`。5 秒内没停下就强制断开连接。PostgreSQL 经过读写分离代理时，取消用的临时连接可能落到别的节点，所以用 `pg_backend_pid()` 取真实进程号、同时开几条连接去取消。
+    - 值的转换：大整数、numeric、Decimal 按文字返回不丢精度；PostgreSQL 的日期时间按数据库原样显示，不按本机时区换算；二进制显示为十六进制（前 64 字节）和总字节数。
+- **结果分批传给界面**（步骤 4 已实现）：主进程用游标或流读取（`pg-cursor`、`mysql2` 流、ClickHouse `JSONCompactEachRowWithNamesAndTypes`），每批 1000 行，界面要下一批时再取，最多 50 万行。脚本里中间语句的结果只保留第一批，最后一条可以继续取。PostgreSQL 每取一批要一次往返，远程库上逐批读很慢（实测约 450 毫秒一批），步骤 5 的网格可以提前取下一批。
 - **只读保护的语句检查**：先用 `node-sql-parser` 解析（PostgreSQL、CockroachDB 用 PostgreSQL 语法，MySQL、MariaDB 用各自语法），每条语句都是查询、CTE 里没有写操作、没有 `INTO`、`FOR UPDATE` 等才放行；解析失败时用词法检查兜底（去掉注释和字符串后只能有一条语句，以查询类关键字开头，不含写操作关键字）。`EXPLAIN` 不带 `ANALYZE` 且内层是查询时放行。验证结果：五种数据库的只读查询全部放行（`node-sql-parser` 没有 ClickHouse 语法，单用解析器时 ClickHouse 有 41% 误拦），写语句和 12 种绕过写法全部拦截。
     - MySQL 执行 DDL 时会先隐式提交事务，`START TRANSACTION READ ONLY` 挡不住 `DROP TABLE`，所以 MySQL 上语句检查是必需的一道，不只是第二道防线。
-    - ClickHouse 的 `SETTINGS readonly = 0` 这类语句检查判断不了，靠服务端只读设置拦截；会话级只读能否挡住 DDL、`readonly` 取 1 还是 2，在步骤 4 用测试库实测。
+    - ClickHouse 的 `SETTINGS readonly = 0` 这类语句检查判断不了，靠服务端只读设置拦截。会话用 `readonly = 2`：只能读数据，可以改普通设置，但不能改 `readonly` 本身，实测 `SETTINGS readonly = 0` 被服务端拒绝；取 1 时连输出格式的设置都不能带，客户端没法用。
+    - 数据库端的只读（步骤 4 实测）：PostgreSQL 会话设 `default_transaction_read_only`，并且每条语句单独放在 `READ ONLY` 事务里，因为 `SELECT set_config(...)` 能把会话默认值改成可写，但改不了已经开始的只读事务；`dblink` 等连到其他库的函数在语句检查里拦下。MySQL 会话设 `TRANSACTION READ ONLY`（挡不住 DDL，见上）和 `sql_select_limit`。
 - **结果网格**：用 `@tanstack/react-virtual`（MIT）自建，选区、复制、键盘移动、列宽拖动、固定表头和首列、长文本和 JSON 展开都自己实现；网格最多保留 50 万行，更多时提示导出。技术验证时和 `@glideapps/glide-data-grid` 对比：两者 10 万行滚动都在 60 fps 左右，复制 1000 行都不到 1 ms；`glide-data-grid` 略稳但最近的正式版是 2024 年 2 月、只支持到 React 18、画布渲染需另做主题，所以不用。
 - **导出 Excel**：自己写 xlsx 流式写入（工作表 XML 逐行生成，字符串内联，不用共享字符串表），用 `archiver`（MIT，打包后约 264 KB）压缩并按输出流背压写盘。验证结果：100 万行 × 8 列 10.7 秒、文件 53 MB，内存不随行数增长（堆外内存稳定在 6–8 MB）；`exceljs` 的流式写入每行多占约 350 字节且无法回收，100 万行进程占用 557 MB，不用。日期先按文本导出。
 - **AI 工具**（走现有 MCP 服务）：
@@ -200,6 +204,11 @@
 - 打包后自动输出各部分大小，写进发布说明的附录（`scripts/report-size.mjs`）；
 - GitHub Actions 里设体积上限：安装版超过上限时打包失败，需要说明原因并调整上限才能发布。上限按平台写在 `scripts/size-limits.json`，在 2.0.3 的大小上各留约 23 MB：Windows 安装版 180 MB、便携版 165 MB，macOS dmg 190 MB、zip 205 MB，Linux 175 MB；
 - 3.0 新增的依赖（查询驱动、结果网格、`archiver` 等）统一由 esbuild 打进主进程或界面的代码包，不整体复制 `node_modules`；3.1 的 SQL Server、Oracle 驱动按需加载。
+
+**按需安装的评估**（2026-12-09，结论是都不做）：
+
+- 现有五种数据库的驱动继续打在包里：PostgreSQL 驱动（含分批读取）约 102 KB、MySQL / MariaDB 驱动约 1 MB、ClickHouse 驱动约 82 KB、只读检查用的 SQL 解析器约 2.5 MB（压缩成最小代码后、未经安装包压缩），合计在安装包里约 1 MB，按需安装省不了多少，还要承担下载源、防篡改和内网装不上的问题。
+- AI 运行环境（Node 89 MB、依赖包 62 MB）也继续放在安装包里。改成首次使用时下载，安装版估计能小三分之一左右，但下载来的运行环境一旦和程序对不上，AI 就不可用；随安装包走能保证每个版本都是一起测过的组合。
 
 ### 开发与测试
 
