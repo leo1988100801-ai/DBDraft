@@ -187,6 +187,23 @@ function createWindow({ splash = null } = {}) {
         shell.openExternal(url);
     });
 
+    win.webContents.on('context-menu', (_event, params) => {
+        const hasSelection = params.selectionText.trim().length > 0;
+        if (params.isEditable) {
+            Menu.buildFromTemplate([
+                { role: 'cut', label: '剪切', enabled: hasSelection },
+                { role: 'copy', label: '复制', enabled: hasSelection },
+                { role: 'paste', label: '粘贴' },
+                { type: 'separator' },
+                { role: 'selectAll', label: '全选' },
+            ]).popup({ window: win });
+        } else if (hasSelection) {
+            Menu.buildFromTemplate([{ role: 'copy', label: '复制' }]).popup({
+                window: win,
+            });
+        }
+    });
+
     mainWindow = win;
     win.on('closed', () => {
         if (mainWindow === win) mainWindow = null;

@@ -270,7 +270,7 @@ export const AiPanel: React.FC = () => {
             {setup ?? (
                 <div
                     ref={scrollRef}
-                    className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3"
+                    className="flex min-h-0 flex-1 select-text flex-col gap-2.5 overflow-y-auto p-3"
                 >
                     {chat.items.length === 0 ? (
                         <div className="flex flex-col gap-2">

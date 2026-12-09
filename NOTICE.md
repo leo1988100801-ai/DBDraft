@@ -2,7 +2,7 @@
 
 ## 本作品
 
-DBDraft 库稿 2.0.0
+DBDraft 库稿 2.0.1
 Copyright (C) 2026 DBDraft contributors
 
 本程序是自由软件：你可以依据自由软件基金会发布的 GNU Affero 通用公共许可证第 3 版（GNU AGPL-3.0）重新分发和/或修改它。
