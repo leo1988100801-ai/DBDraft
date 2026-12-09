@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/leo1988100801-ai/DBDraft/releases">下载</a> ·
+  <a href="./docs/help/README.md">帮助文档</a> ·
   <a href="./CHANGELOG.md">更新日志</a> ·
   <a href="./docs/ROADMAP.md">版本计划</a> ·
   <a href="#从源码构建">从源码构建</a> ·
@@ -89,7 +90,7 @@
 - 发给你配置的模型服务：对话内容、助手按需读取的表结构、项目规范与记忆、你附带的截图和文件，以及你允许时助手读取的项目文件夹里的文件。**不会读取数据库里的数据。**
 - 发送前可以点“查看将发送的内容”核对。
 
-完整的设计说明见 [版本计划](./docs/ROADMAP.md)。
+详细用法见 [帮助文档](./docs/help/README.md)，设计说明见 [版本计划](./docs/ROADMAP.md)。
 
 ## 下载与安装
 
