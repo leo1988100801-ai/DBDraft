@@ -34,26 +34,20 @@ export default defineConfig({
         }),
     ],
     resolve: {
-        alias: {
-            '@': path.resolve(__dirname, './src'),
-        },
+        alias: [
+            { find: '@', replacement: path.resolve(__dirname, './src') },
+            {
+                find: /^monaco-editor$/,
+                replacement: path.resolve(
+                    __dirname,
+                    './src/components/code-snippet/monaco.ts'
+                ),
+            },
+        ],
     },
     build: {
         rollupOptions: {
             external: (id) => /__test__/.test(id),
-            output: {
-                assetFileNames: (assetInfo) => {
-                    if (
-                        assetInfo.names &&
-                        assetInfo.originalFileNames.some((name) =>
-                            name.startsWith('src/assets/templates/')
-                        )
-                    ) {
-                        return 'assets/[name][extname]';
-                    }
-                    return 'assets/[name]-[hash][extname]';
-                },
-            },
         },
     },
 });

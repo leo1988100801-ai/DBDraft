@@ -94,13 +94,13 @@ export interface IndexTypeConfig {
 }
 
 export const INDEX_TYPE_CONFIGS: IndexTypeConfig[] = [
-    { label: 'B-tree (default)', value: 'btree' },
+    { label: 'B-tree（默认）', value: 'btree' },
     { label: 'Hash', value: 'hash' },
     {
         label: 'GIN',
         value: 'gin',
         disabledTooltip:
-            'GIN indexes require array, jsonb, json, tsvector, or hstore types',
+            'GIN 索引只能用于 array、jsonb、json、tsvector 或 hstore 类型的字段',
     },
 ];
 

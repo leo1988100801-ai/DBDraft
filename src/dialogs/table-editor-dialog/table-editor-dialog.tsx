@@ -44,13 +44,14 @@ import { useChartDB } from '@/hooks/use-chartdb';
 import { useDialog } from '@/hooks/use-dialog';
 import { cn, getOperatingSystem } from '@/lib/utils';
 import type { DBField } from '@/lib/domain/db-field';
-import type { DBIndex } from '@/lib/domain/db-index';
+import { databaseIndexTypes, type DBIndex } from '@/lib/domain/db-index';
 import type { DBCheckConstraint } from '@/lib/domain/db-check-constraint';
-import { TableIndex } from '@/pages/editor-page/side-panel/tables-section/table-list/table-list-item/table-list-item-content/table-index/table-index';
 import { TableCheckConstraint } from '@/pages/editor-page/side-panel/tables-section/table-list/table-list-item/table-list-item-content/table-check-constraint/table-check-constraint';
 import type { BaseDialogProps } from '../common/base-dialog-props';
 import { CommitInput } from './commit-input';
 import { EditorFieldRow, fieldGridColumns } from './editor-field-row';
+import { EditorIndexRow } from './editor-index-row';
+import { indexGridColumns } from './index-grid';
 import { TableGroupSelect } from './table-group-select';
 
 const undoKey = getOperatingSystem() === 'mac' ? '⌘Z' : 'Ctrl+Z';
@@ -95,6 +96,21 @@ const labels = {
             commentPlaceholder: '',
             deleteField: '删除字段',
         },
+        indexColumns: {
+            name: '索引名',
+            fields: '字段',
+            type: '类型',
+            unique: '唯一',
+            comment: '备注',
+        },
+        indexRow: {
+            indexName: '索引名',
+            selectFields: '选择字段',
+            noFields: '没有匹配的字段',
+            primaryKey: '主键',
+            commentPlaceholder: '',
+            deleteIndex: '删除索引',
+        },
         emptyIndexes: '还没有索引。',
         emptyChecks: '还没有检查约束。',
     },
@@ -136,6 +152,21 @@ const labels = {
             defaultPlaceholder: 'None',
             commentPlaceholder: '',
             deleteField: 'Delete field',
+        },
+        indexColumns: {
+            name: 'Name',
+            fields: 'Fields',
+            type: 'Type',
+            unique: 'Unique',
+            comment: 'Comment',
+        },
+        indexRow: {
+            indexName: 'Name',
+            selectFields: 'Select fields',
+            noFields: 'No fields found',
+            primaryKey: 'Primary key',
+            commentPlaceholder: '',
+            deleteIndex: 'Delete index',
         },
         emptyIndexes: 'No indexes yet.',
         emptyChecks: 'No check constraints yet.',
@@ -485,32 +516,63 @@ export const TableEditorDialog: React.FC<TableEditorDialogProps> = ({
                             {!table.isView ? (
                                 <TabsContent
                                     value="indexes"
-                                    className="mt-2 min-h-0 flex-1 overflow-auto rounded-md border p-2 data-[state=inactive]:hidden"
+                                    className="mt-2 min-h-0 flex-1 overflow-auto rounded-md border data-[state=inactive]:hidden"
                                 >
                                     {sortedIndexes.length ? (
-                                        <div className="flex max-w-3xl flex-col gap-1">
-                                            {sortedIndexes.map((index) => (
-                                                <TableIndex
-                                                    key={index.id}
-                                                    index={index}
-                                                    fields={table.fields}
-                                                    removeIndex={() =>
-                                                        removeIndex(
-                                                            table.id,
-                                                            index.id
-                                                        )
-                                                    }
-                                                    updateIndex={(
-                                                        attrs: Partial<DBIndex>
-                                                    ) =>
-                                                        updateIndex(
-                                                            table.id,
-                                                            index.id,
-                                                            attrs
-                                                        )
-                                                    }
-                                                />
-                                            ))}
+                                        <div className="min-w-[760px]">
+                                            <div
+                                                className={`${indexGridColumns(databaseType)} sticky top-0 z-10 border-b bg-background px-1 py-1.5 text-xs font-medium text-muted-foreground`}
+                                            >
+                                                <span>
+                                                    {text.indexColumns.name}
+                                                </span>
+                                                <span>
+                                                    {text.indexColumns.fields}
+                                                </span>
+                                                {databaseIndexTypes[
+                                                    databaseType
+                                                ] ? (
+                                                    <span>
+                                                        {text.indexColumns.type}
+                                                    </span>
+                                                ) : null}
+                                                <span className="text-center">
+                                                    {text.indexColumns.unique}
+                                                </span>
+                                                <span>
+                                                    {text.indexColumns.comment}
+                                                </span>
+                                                <span />
+                                            </div>
+                                            <div className="flex flex-col py-1">
+                                                {sortedIndexes.map((index) => (
+                                                    <EditorIndexRow
+                                                        key={index.id}
+                                                        index={index}
+                                                        fields={table.fields}
+                                                        databaseType={
+                                                            databaseType
+                                                        }
+                                                        readonly={!!readonly}
+                                                        labels={text.indexRow}
+                                                        removeIndex={() =>
+                                                            removeIndex(
+                                                                table.id,
+                                                                index.id
+                                                            )
+                                                        }
+                                                        updateIndex={(
+                                                            attrs: Partial<DBIndex>
+                                                        ) =>
+                                                            updateIndex(
+                                                                table.id,
+                                                                index.id,
+                                                                attrs
+                                                            )
+                                                        }
+                                                    />
+                                                ))}
+                                            </div>
                                         </div>
                                     ) : (
                                         <p className="p-2 text-sm text-muted-foreground">

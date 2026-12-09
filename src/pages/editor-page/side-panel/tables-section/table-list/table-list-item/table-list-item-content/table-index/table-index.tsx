@@ -1,13 +1,7 @@
-import React, { useCallback, useMemo } from 'react';
+import React from 'react';
 import { Ellipsis, Trash2, KeyRound } from 'lucide-react';
 import { Button } from '@/components/button/button';
-import {
-    canFieldsUseGinIndex,
-    databaseIndexTypes,
-    INDEX_TYPE_CONFIGS,
-    type DBIndex,
-    type IndexType,
-} from '@/lib/domain/db-index';
+import type { DBIndex } from '@/lib/domain/db-index';
 import type { DBField } from '@/lib/domain/db-field';
 import {
     Popover,
@@ -29,6 +23,7 @@ import {
 } from '@/components/tooltip/tooltip';
 import { useChartDB } from '@/hooks/use-chartdb';
 import { IndexTypeSelector } from './index-type-selector';
+import { useIndexEditing } from './use-index-editing';
 
 export interface TableIndexProps {
     index: DBIndex;
@@ -46,81 +41,14 @@ export const TableIndex: React.FC<TableIndexProps> = ({
     const { t } = useTranslation();
     const { databaseType, readonly } = useChartDB();
 
-    const fieldOptions = useMemo(
-        () =>
-            fields.map((field) => ({
-                label: field.name,
-                value: field.id,
-            })),
-        [fields]
-    );
-
-    const selectedFields = useMemo(
-        () => fields.filter((f) => index.fieldIds.includes(f.id)),
-        [fields, index.fieldIds]
-    );
-
-    const canUseGin = useMemo(
-        () => canFieldsUseGinIndex(selectedFields),
-        [selectedFields]
-    );
-
-    const availableIndexTypes = databaseIndexTypes[databaseType];
-
-    const indexTypeOptions = useMemo(() => {
-        if (!availableIndexTypes) return [];
-
-        return INDEX_TYPE_CONFIGS.filter((config) =>
-            availableIndexTypes.includes(config.value)
-        ).map((config) => ({
-            ...config,
-            disabled: config.value === 'gin' && !canUseGin,
-        }));
-    }, [availableIndexTypes, canUseGin]);
-
-    const updateIndexFields = useCallback(
-        (fieldIds: string | string[]) => {
-            const ids = Array.isArray(fieldIds) ? fieldIds : [fieldIds];
-
-            // For hash indexes, only keep the last selected field
-            if (index.type === 'hash' && ids.length > 0) {
-                updateIndex({ fieldIds: [ids[ids.length - 1]] });
-                return;
-            }
-
-            // Check if GIN is still valid with new field selection
-            const newSelectedFields = fields.filter((f) => ids.includes(f.id));
-            const ginStillValid = canFieldsUseGinIndex(newSelectedFields);
-
-            if (index.type === 'gin' && !ginStillValid) {
-                // Reset to btree if GIN is no longer valid
-                updateIndex({ fieldIds: ids, type: 'btree' });
-            } else {
-                updateIndex({ fieldIds: ids });
-            }
-        },
-        [index.type, updateIndex, fields]
-    );
-
-    const updateIndexType = useCallback(
-        (newType: IndexType) => {
-            // If switching to hash and multiple fields are selected, keep only the first
-            if (newType === 'hash' && index.fieldIds.length > 1) {
-                updateIndex({
-                    type: newType,
-                    fieldIds: [index.fieldIds[0]],
-                });
-            } else {
-                updateIndex({ type: newType });
-            }
-        },
-        [updateIndex, index.fieldIds]
-    );
-
-    const currentIndexType = index.type || 'btree';
-    const currentTypeLabel =
-        indexTypeOptions.find((opt) => opt.value === currentIndexType)?.label ||
-        'Select type';
+    const {
+        fieldOptions,
+        indexTypeOptions,
+        currentIndexType,
+        currentTypeLabel,
+        updateIndexFields,
+        updateIndexType,
+    } = useIndexEditing({ index, fields, databaseType, updateIndex });
 
     return (
         <div className="relative flex flex-1 flex-row justify-between gap-2 p-1">
@@ -132,7 +60,7 @@ export const TableIndex: React.FC<TableIndexProps> = ({
                     <TooltipContent className="max-w-xs">
                         <div>
                             <div className="font-normal text-white/70 dark:text-black/70">
-                                Comment:
+                                备注：
                             </div>
                             <div className="whitespace-pre-wrap break-words">
                                 {index.comments}
@@ -268,7 +196,7 @@ export const TableIndex: React.FC<TableIndexProps> = ({
                                         htmlFor="width"
                                         className="text-subtitle"
                                     >
-                                        Comments
+                                        备注
                                     </Label>
                                     <Textarea
                                         value={index.comments ?? ''}
@@ -278,7 +206,7 @@ export const TableIndex: React.FC<TableIndexProps> = ({
                                                     e.target.value || null,
                                             })
                                         }
-                                        placeholder="No comments"
+                                        placeholder="没有备注"
                                         className="w-full rounded-md bg-muted text-sm"
                                         readOnly={readonly}
                                     />

@@ -115,9 +115,12 @@ const packages = [
 ].sort();
 
 const dshVersion = manifest('@deepseek-ai/dsh').version;
+const { overrides } = fs.existsSync(target)
+    ? JSON.parse(fs.readFileSync(target, 'utf8'))
+    : {};
 fs.writeFileSync(
     target,
-    `${JSON.stringify({ dshVersion, packages }, null, 4)}\n`
+    `${JSON.stringify({ dshVersion, overrides, packages }, null, 4)}\n`
 );
 console.log(
     `已写入 ${target}：dsh ${dshVersion}，保留 ${packages.length} 个包`

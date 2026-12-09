@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-2.0.1-blue" alt="版本 2.0.1" />
+  <img src="https://img.shields.io/badge/版本-2.0.2-blue" alt="版本 2.0.2" />
   <img src="https://img.shields.io/badge/许可证-AGPL--3.0-green" alt="AGPL-3.0" />
   <img src="https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="Windows | macOS | Linux" />
 </p>

@@ -2,7 +2,7 @@
     "name": "dbdraft",
     "productName": "DBDraft",
     "private": true,
-    "version": "2.0.1",
+    "version": "2.0.2",
     "description": "DBDraft 库稿：数据库表结构设计、导入、对比与同步桌面工具（基于 ChartDB 修改）",
     "author": "DBDraft contributors",
     "license": "AGPL-3.0-only",
@@ -142,6 +142,11 @@
     "build": {
         "appId": "com.dbdraft.desktop",
         "productName": "DBDraft",
+        "electronLanguages": [
+            "zh-CN",
+            "en-US"
+        ],
+        "compression": "maximum",
         "directories": {
             "output": "release",
             "buildResources": "build"

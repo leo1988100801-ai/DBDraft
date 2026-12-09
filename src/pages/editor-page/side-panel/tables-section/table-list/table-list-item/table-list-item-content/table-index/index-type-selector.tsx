@@ -22,6 +22,8 @@ export interface IndexTypeSelectorProps {
     onChange: (value: IndexType) => void;
     readonly?: boolean;
     t: (key: string) => string;
+    /** Without the label, sized to fit a table row. */
+    compact?: boolean;
 }
 
 export const IndexTypeSelector: React.FC<IndexTypeSelectorProps> = ({
@@ -31,16 +33,22 @@ export const IndexTypeSelector: React.FC<IndexTypeSelectorProps> = ({
     onChange,
     readonly,
     t,
+    compact,
 }) => (
-    <div className="mt-2 flex flex-col gap-2">
-        <Label htmlFor="indexType" className="text-subtitle">
-            {t('side_panel.tables_section.table.index_actions.index_type')}
-        </Label>
+    <div className={compact ? 'flex' : 'mt-2 flex flex-col gap-2'}>
+        {compact ? null : (
+            <Label htmlFor="indexType" className="text-subtitle">
+                {t('side_panel.tables_section.table.index_actions.index_type')}
+            </Label>
+        )}
         <Popover>
             <PopoverTrigger asChild>
                 <Button
                     variant="outline"
-                    className="w-full justify-between font-normal"
+                    className={cn(
+                        'w-full justify-between font-normal',
+                        compact && 'h-8 px-2 text-xs'
+                    )}
                     disabled={readonly}
                 >
                     {label}

@@ -77,8 +77,31 @@ const dirSize = (dir) => {
     return total;
 };
 
+/**
+ * Never loaded at runtime: Node does not strip types inside node_modules.
+ * Markdown other than READMEs and changelogs stays, since skills and prompts
+ * are shipped as .md.
+ */
+const STRIP_FILE =
+    /(\.d\.[cm]?ts|\.[cm]?ts|\.map|^(readme|changelog|history)(\.[a-z]+)?)$/i;
+
+function stripFiles(dir) {
+    let removed = 0;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+            removed += stripFiles(full);
+        } else if (entry.isFile() && STRIP_FILE.test(entry.name)) {
+            removed += fs.statSync(full).size;
+            fs.rmSync(full);
+        }
+    }
+    return removed;
+}
+
 function installHarness() {
     fs.mkdirSync(appDir, { recursive: true });
+    const keep = JSON.parse(fs.readFileSync(keepFile, 'utf8'));
     fs.writeFileSync(
         path.join(appDir, 'package.json'),
         JSON.stringify(
@@ -90,6 +113,9 @@ function installHarness() {
                     '@deepseek-ai/dsh': DSH_VERSION,
                     '@deepseek-ai/dsh-sdk-client': DSH_VERSION,
                 },
+                ...(keep.dshVersion === DSH_VERSION && keep.overrides
+                    ? { overrides: keep.overrides }
+                    : {}),
             },
             null,
             2
@@ -109,7 +135,10 @@ function installHarness() {
                 : [name]
         );
     if (noPrune) return;
-    const keep = JSON.parse(fs.readFileSync(keepFile, 'utf8'));
+    const stripped = stripFiles(modules);
+    console.log(
+        `移除类型声明、源码映射和说明文件 ${(stripped / 1024 / 1024).toFixed(0)} MB`
+    );
     const remove = (name) =>
         fs.rmSync(path.join(modules, name), { recursive: true, force: true });
     if (keep.dshVersion !== DSH_VERSION) {
