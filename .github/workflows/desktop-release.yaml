@@ -76,6 +76,19 @@ jobs:
           # No Apple Developer ID yet, so macOS builds are unsigned.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
+      # Fails the job before anything is published when an installer is over
+      # its limit in scripts/size-limits.json.
+      - name: Report package size
+        run: node scripts/report-size.mjs --platform ${{ matrix.name }}
+
+      - name: Upload size report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: size-report-${{ matrix.name }}
+          path: release/size-report-*.md
+          if-no-files-found: ignore
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -109,6 +122,23 @@ jobs:
           const rest = text.slice(text.indexOf('\n', start) + 1);
           const end = rest.search(/^## \[/m);
           fs.writeFileSync('release-notes.md', (end < 0 ? rest : rest.slice(0, end)).trim() + '\n');
+          "
+
+      - name: Download size reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: size-report-*
+          path: size-reports
+          merge-multiple: true
+
+      - name: Append size reports
+        run: |
+          node -e "
+          const fs = require('fs');
+          const files = fs.existsSync('size-reports') ? fs.readdirSync('size-reports').filter((f) => f.endsWith('.md')).sort() : [];
+          if (!files.length) process.exit(0);
+          const body = files.map((f) => fs.readFileSync('size-reports/' + f, 'utf8').replace(/^## /m, '### ').replace(/^### 解压后/gm, '#### 解压后').trim()).join('\n\n');
+          fs.appendFileSync('release-notes.md', '\n## 附录：安装包体积\n\n' + body + '\n');
           "
 
       - name: Upload to GitHub Release

@@ -195,8 +195,8 @@
 
 **防止回涨**：
 
-- 打包后自动输出各部分大小，写进发布说明的附录；
-- GitHub Actions 里设体积上限：安装版超过上限时打包失败，需要说明原因并调整上限才能发布；
+- 打包后自动输出各部分大小，写进发布说明的附录（`scripts/report-size.mjs`）；
+- GitHub Actions 里设体积上限：安装版超过上限时打包失败，需要说明原因并调整上限才能发布。上限按平台写在 `scripts/size-limits.json`，在 2.0.3 的大小上各留约 23 MB：Windows 安装版 180 MB、便携版 165 MB，macOS dmg 190 MB、zip 205 MB，Linux 175 MB；
 - 3.0 新增的依赖（查询驱动、结果网格、`archiver` 等）统一由 esbuild 打进主进程或界面的代码包，不整体复制 `node_modules`；3.1 的 SQL Server、Oracle 驱动按需加载。
 
 ### 开发与测试

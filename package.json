@@ -28,7 +28,8 @@
         "prepare:ai-runtime": "node scripts/prepare-ai-runtime.mjs",
         "build:desktop": "vite build --mode desktop && npm run build:electron",
         "desktop": "npm run build:desktop && electron .",
-        "dist:desktop": "npm run build:desktop && electron-builder --win",
+        "dist:desktop": "npm run build:desktop && electron-builder --win && node scripts/report-size.mjs --platform Windows",
+        "report:size": "node scripts/report-size.mjs",
         "dist:mac": "npm run build:desktop && electron-builder --mac",
         "dist:linux": "npm run build:desktop && electron-builder --linux"
     },

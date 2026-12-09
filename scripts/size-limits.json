@@ -1,0 +1,27 @@
+{
+    "note": "安装包体积上限（MB）。超出时打包失败；确需调高，先在发布说明里写明原因。",
+    "limits": [
+        {
+            "name": "Windows 安装版",
+            "pattern": "^DBDraft-Setup-.*\\.exe$",
+            "maxMB": 180
+        },
+        {
+            "name": "Windows 便携版",
+            "pattern": "^DBDraft-.*-portable\\.exe$",
+            "maxMB": 165
+        },
+        { "name": "macOS dmg", "pattern": "^DBDraft-.*\\.dmg$", "maxMB": 190 },
+        {
+            "name": "macOS zip",
+            "pattern": "^DBDraft-.*-mac-.*\\.zip$",
+            "maxMB": 205
+        },
+        {
+            "name": "Linux AppImage",
+            "pattern": "^DBDraft-.*\\.AppImage$",
+            "maxMB": 175
+        },
+        { "name": "Linux deb", "pattern": "^DBDraft-.*\\.deb$", "maxMB": 175 }
+    ]
+}
