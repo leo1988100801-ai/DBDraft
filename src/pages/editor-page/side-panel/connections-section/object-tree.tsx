@@ -32,6 +32,11 @@ import {
     useCatalogEntry,
 } from '@/lib/desktop/query/catalog-store';
 import {
+    ensurePassword,
+    isAuthFailure,
+    requestPassword,
+} from '@/lib/desktop/password-prompt';
+import {
     ContextMenu,
     ContextMenuContent,
     ContextMenuItem,
@@ -155,7 +160,7 @@ const Status: React.FC<{
             <span className="text-red-600">
                 {error}{' '}
                 <button type="button" className="underline" onClick={onRetry}>
-                    重试
+                    {isAuthFailure(error) ? '填写密码' : '重试'}
                 </button>
             </span>
         )}
@@ -168,11 +173,22 @@ const useChildren = (node: CatalogRef, open: boolean) => {
     const entry = useCatalogEntry(profile.id, node);
     const key = JSON.stringify(node);
     useEffect(() => {
-        if (open) loadCatalog(databaseType, profile, node);
+        if (!open) return;
+        // 取消填写密码也照常读取，失败后在节点下给出“填写密码”。
+        void ensurePassword(databaseType, profile).then(() =>
+            loadCatalog(databaseType, profile, node)
+        );
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, key, databaseType, profile]);
-    const retry = () =>
-        loadCatalog(databaseType, profile, node, { force: true });
+    const retry = () => {
+        if (!isAuthFailure(entry.error)) {
+            loadCatalog(databaseType, profile, node, { force: true });
+            return;
+        }
+        void requestPassword(databaseType, profile, true).then((ok) => {
+            if (ok) loadCatalog(databaseType, profile, node, { force: true });
+        });
+    };
     return { entry, retry };
 };
 

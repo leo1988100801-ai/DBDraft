@@ -20,7 +20,39 @@ function normalizeConnection(connection) {
     };
 }
 
+// 各数据库表示“用户名或密码不对”的错误码和提示各不相同；pg_hba 之类的拒绝不算。
+const AUTH_FAILED = '用户名或密码错误';
+const authCodes = new Set([
+    '28P01',
+    'ER_ACCESS_DENIED_ERROR',
+    'ER_ACCESS_DENIED_NO_PASSWORD_ERROR',
+    '516',
+    '194',
+]);
+const authTypes = new Set(['AUTHENTICATION_FAILED', 'REQUIRED_PASSWORD']);
+const authMessages =
+    /password authentication failed|client password must be a string|access denied for user|authentication failed|password is incorrect|no password supplied/i;
+
+function isAuthFailure(error) {
+    return (
+        authCodes.has(String(error?.code ?? '')) ||
+        authTypes.has(error?.type) ||
+        authMessages.test(String(error?.message ?? ''))
+    );
+}
+
+// 界面按开头的“用户名或密码错误”识别，弹出填写密码。
+function explainAuthError(error) {
+    if (!isAuthFailure(error) || error?.code === 'DB_AUTH_FAILED') return error;
+    const wrapped = new Error(
+        `${AUTH_FAILED}，请重新填写密码。\n（原始错误：${error.message}）`
+    );
+    wrapped.code = 'DB_AUTH_FAILED';
+    return wrapped;
+}
+
 function explainNetworkError(error, connection) {
+    if (isAuthFailure(error)) return explainAuthError(error);
     const target = `${connection.host}${connection.port ? ':' + connection.port : ''}`;
     const hints = {
         ENOTFOUND: `找不到主机 ${connection.host}（域名解析失败）。请检查地址是否写错；如果是内网地址，需要先连上 VPN 或公司网络。`,
@@ -42,4 +74,6 @@ module.exports = {
     MAX_RESULT_ROWS,
     normalizeConnection,
     explainNetworkError,
+    explainAuthError,
+    isAuthFailure,
 };

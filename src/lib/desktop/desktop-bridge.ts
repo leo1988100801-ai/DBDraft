@@ -287,6 +287,8 @@ export interface ConnectionGuard {
 
 export interface ConnectionLocalStatus extends ConnectionGrants {
     hasPassword: boolean;
+    /** Typed in without "remember", kept by main until the app quits */
+    hasSessionPassword?: boolean;
     /** The project file changed since the grants were given; they are off */
     stale: boolean;
 }
@@ -295,6 +297,12 @@ export interface ConnectionSecretsBridge {
     canEncrypt: () => Promise<boolean>;
     /** An empty password clears the saved one */
     setPassword: (scope: string, id: string, plain: string) => Promise<boolean>;
+    /** Kept in memory by main only; an empty password clears it */
+    setSessionPassword?: (
+        scope: string,
+        id: string,
+        plain: string
+    ) => Promise<boolean>;
     copyPassword: (from: ConnectionRef, to: ConnectionRef) => Promise<boolean>;
     /** Forgets the password and the grants */
     remove: (scope: string, id: string) => Promise<boolean>;

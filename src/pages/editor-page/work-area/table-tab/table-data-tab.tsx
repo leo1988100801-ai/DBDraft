@@ -18,10 +18,12 @@ import {
 } from '@/lib/desktop/query/query-tabs-store';
 import {
     cancelRun,
+    getRun,
     runQuery,
     useQueryRun,
 } from '@/lib/desktop/query/query-run-store';
 import { queryConnection } from '@/lib/desktop/query/query-connection';
+import { withPassword } from '@/lib/desktop/password-prompt';
 import { qualifiedName } from '@/lib/desktop/query/sql-ident';
 import {
     browseSql,
@@ -64,17 +66,20 @@ export const TableDataTab: React.FC<TableDataTabProps> = ({ tab }) => {
             setProblem(error);
             if (error) return;
             updateTab(tab.id, { where: w, orderBy: o });
-            runQuery({
-                tabId: tab.id,
-                databaseType,
-                // 浏览数据一律按只读执行，条件里写了修改语句也会被拦下。
-                connection: {
-                    ...queryConnection(databaseType, profile, tab.database),
-                    readOnly: true,
-                },
-                sql,
-                scope: 'all',
-                offset: 0,
+            void withPassword(databaseType, profile, async () => {
+                await runQuery({
+                    tabId: tab.id,
+                    databaseType,
+                    // 浏览数据一律按只读执行，条件里写了修改语句也会被拦下。
+                    connection: {
+                        ...queryConnection(databaseType, profile, tab.database),
+                        readOnly: true,
+                    },
+                    sql,
+                    scope: 'all',
+                    offset: 0,
+                });
+                return getRun(tab.id)?.error;
             });
         },
         [
@@ -248,6 +253,7 @@ export const TableDataTab: React.FC<TableDataTabProps> = ({ tab }) => {
                                   readOnly: true,
                               }
                             : undefined,
+                        profile,
                         name: table.name,
                         table: name,
                     }}

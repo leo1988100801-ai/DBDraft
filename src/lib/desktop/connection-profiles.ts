@@ -234,6 +234,36 @@ export const hasSavedPassword = async (
     return !!status?.[profile.id]?.hasPassword;
 };
 
+/** 本机保存过密码，或本次运行里填过（没勾记住）。 */
+export const hasUsablePassword = async (
+    databaseType: DatabaseType,
+    profile: ConnectionProfile
+) => {
+    const bridge = desktopBridge?.connections;
+    if (!bridge) return true;
+    const ref = connectionRef(databaseType, profile.id);
+    const status = await bridge
+        .status(ref.scope, [{ id: profile.id, ...connectionGuard(profile) }])
+        .catch(() => undefined);
+    const own = status?.[profile.id];
+    return !!(own?.hasPassword || own?.hasSessionPassword);
+};
+
+/** 只在主进程内存里保留到程序退出，不写进本机的密码存储。 */
+export const saveSessionPassword = async (
+    databaseType: DatabaseType,
+    id: string,
+    plain: string
+) => {
+    const ref = connectionRef(databaseType, id);
+    await desktopBridge?.connections?.setSessionPassword?.(
+        ref.scope,
+        ref.id,
+        plain
+    );
+    notifyConnectionStatus();
+};
+
 let statusVersion = 0;
 const statusListeners = new Set<() => void>();
 export const notifyConnectionStatus = () => {

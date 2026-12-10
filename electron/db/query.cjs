@@ -10,7 +10,11 @@ const {
 const { splitStatements } = require('./sql-split.cjs');
 const { convertRows } = require('./convert.cjs');
 const { assertReadOnly } = require('./readonly.cjs');
-const { MAX_RESULT_ROWS: MAX_ROWS } = require('./connection.cjs');
+const {
+    MAX_RESULT_ROWS: MAX_ROWS,
+    isAuthFailure,
+    explainAuthError,
+} = require('./connection.cjs');
 
 const FORCED_MESSAGE =
     '查询没有及时停下，已强制断开连接，未提交的事务已丢失。再执行一次会自动重连。';
@@ -90,6 +94,8 @@ async function executeQuery({ sql, ...tab }) {
                 if (cursor) await cursor.close().catch(() => {});
                 const cancelled = session.cancelRequested;
                 if (isDisconnect(error) && !cancelled) throw error;
+                // ClickHouse 走 HTTP，密码不对要到第一条语句才报出来。
+                if (isAuthFailure(error)) throw explainAuthError(error);
                 const offset =
                     cancelled || session.forcedClose
                         ? undefined

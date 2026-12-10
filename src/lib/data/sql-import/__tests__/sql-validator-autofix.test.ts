@@ -75,7 +75,7 @@ CREATE TABLE potions (
         // Should have warning about auto-fix
         expect(
             result.warnings.some((w) =>
-                w.message.includes('Auto-fixed split DECIMAL/NUMERIC')
+                w.message.includes('已自动修正拆成多行的 DECIMAL/NUMERIC')
             )
         ).toBe(true);
     });
@@ -106,12 +106,12 @@ SELECT AVG(power_level): :DECIMAL(3,
         // Should have warnings for both fixes
         expect(
             result.warnings.some((w) =>
-                w.message.includes('Auto-fixed cast operator')
+                w.message.includes('已自动修正类型转换运算符')
             )
         ).toBe(true);
         expect(
             result.warnings.some((w) =>
-                w.message.includes('Auto-fixed split DECIMAL/NUMERIC')
+                w.message.includes('已自动修正拆成多行的 DECIMAL/NUMERIC')
             )
         ).toBe(true);
     });

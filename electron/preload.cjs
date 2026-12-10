@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         canEncrypt: () => ipcRenderer.invoke('conn:can-encrypt'),
         setPassword: (scope, id, plain) =>
             ipcRenderer.invoke('conn:set-password', scope, id, plain),
+        setSessionPassword: (scope, id, plain) =>
+            ipcRenderer.invoke('conn:set-session-password', scope, id, plain),
         copyPassword: (from, to) =>
             ipcRenderer.invoke('conn:copy-password', from, to),
         remove: (scope, id) => ipcRenderer.invoke('conn:remove', scope, id),

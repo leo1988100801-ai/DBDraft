@@ -9,6 +9,7 @@ const { runInTab, cancelTab, closeTab } = require('../sessions.cjs');
 const { splitStatements } = require('../sql-split.cjs');
 const { assertReadOnly } = require('../readonly.cjs');
 const { createExportWriter } = require('./writer.cjs');
+const { explainAuthError } = require('../connection.cjs');
 
 const QUERY_BATCH_ROWS = 10000;
 const PROGRESS_MS = 300;
@@ -171,7 +172,7 @@ async function exportQuery({
     } catch (error) {
         await job.writer?.abort();
         if (job.cancelled) throw new Error('导出已取消');
-        throw error;
+        throw explainAuthError(error);
     } finally {
         jobs.delete(key);
         await closeTab(owner, tab.tabId).catch(() => {});

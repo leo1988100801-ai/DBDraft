@@ -22,9 +22,9 @@ export function validateOracleDialect(sql: string): ValidationResult {
     if (!sql || !sql.trim()) {
         errors.push({
             line: 1,
-            message: 'SQL script is empty',
+            message: 'SQL 脚本是空的',
             type: 'syntax',
-            suggestion: 'Add CREATE TABLE statements to import',
+            suggestion: '请粘贴要导入的 CREATE TABLE 语句',
         });
         return {
             isValid: false,
@@ -49,21 +49,21 @@ export function validateOracleDialect(sql: string): ValidationResult {
         // Check for syntax from other databases that won't work in Oracle
         if (trimmedLine.includes('AUTO_INCREMENT')) {
             warnings.push({
-                message: `Line ${index + 1}: AUTO_INCREMENT is MySQL syntax. Use GENERATED AS IDENTITY in Oracle.`,
+                message: `第 ${index + 1} 行：AUTO_INCREMENT 是 MySQL 语法，Oracle 请用 GENERATED AS IDENTITY。`,
                 type: 'compatibility',
             });
         }
 
         if (trimmedLine.includes('SERIAL')) {
             warnings.push({
-                message: `Line ${index + 1}: SERIAL is PostgreSQL syntax. Use GENERATED AS IDENTITY in Oracle.`,
+                message: `第 ${index + 1} 行：SERIAL 是 PostgreSQL 语法，Oracle 请用 GENERATED AS IDENTITY。`,
                 type: 'compatibility',
             });
         }
 
         if (trimmedLine.match(/\bIDENTITY\s*\(\s*\d+\s*,\s*\d+\s*\)/i)) {
             warnings.push({
-                message: `Line ${index + 1}: IDENTITY(seed, increment) is SQL Server syntax. Use GENERATED AS IDENTITY in Oracle.`,
+                message: `第 ${index + 1} 行：IDENTITY(seed, increment) 是 SQL Server 语法，Oracle 请用 GENERATED AS IDENTITY。`,
                 type: 'compatibility',
             });
         }
@@ -71,14 +71,14 @@ export function validateOracleDialect(sql: string): ValidationResult {
         // Check for MySQL-specific types
         if (trimmedLine.match(/\bTINYINT\b/i)) {
             warnings.push({
-                message: `Line ${index + 1}: TINYINT is not an Oracle type. Consider using NUMBER(3) instead.`,
+                message: `第 ${index + 1} 行：TINYINT 不是 Oracle 的类型，可改用 NUMBER(3)。`,
                 type: 'compatibility',
             });
         }
 
         if (trimmedLine.match(/\bMEDIUMINT\b/i)) {
             warnings.push({
-                message: `Line ${index + 1}: MEDIUMINT is not an Oracle type. Consider using NUMBER(7) instead.`,
+                message: `第 ${index + 1} 行：MEDIUMINT 不是 Oracle 的类型，可改用 NUMBER(7)。`,
                 type: 'compatibility',
             });
         }
@@ -86,28 +86,28 @@ export function validateOracleDialect(sql: string): ValidationResult {
         // Check for SQL Server-specific types
         if (trimmedLine.match(/\bNVARCHAR\s*\(\s*max\s*\)/i)) {
             warnings.push({
-                message: `Line ${index + 1}: NVARCHAR(max) is SQL Server syntax. Use NCLOB in Oracle.`,
+                message: `第 ${index + 1} 行：NVARCHAR(max) 是 SQL Server 语法，Oracle 请用 NCLOB。`,
                 type: 'compatibility',
             });
         }
 
         if (trimmedLine.match(/\bVARCHAR\s*\(\s*max\s*\)/i)) {
             warnings.push({
-                message: `Line ${index + 1}: VARCHAR(max) is SQL Server syntax. Use CLOB in Oracle.`,
+                message: `第 ${index + 1} 行：VARCHAR(max) 是 SQL Server 语法，Oracle 请用 CLOB。`,
                 type: 'compatibility',
             });
         }
 
         if (trimmedLine.match(/\bUNIQUEIDENTIFIER\b/i)) {
             warnings.push({
-                message: `Line ${index + 1}: UNIQUEIDENTIFIER is SQL Server syntax. Use RAW(16) or SYS_GUID() in Oracle.`,
+                message: `第 ${index + 1} 行：UNIQUEIDENTIFIER 是 SQL Server 语法，Oracle 请用 RAW(16) 或 SYS_GUID()。`,
                 type: 'compatibility',
             });
         }
 
         if (trimmedLine.match(/\bDATETIME2\b/i)) {
             warnings.push({
-                message: `Line ${index + 1}: DATETIME2 is SQL Server syntax. Use TIMESTAMP in Oracle.`,
+                message: `第 ${index + 1} 行：DATETIME2 是 SQL Server 语法，Oracle 请用 TIMESTAMP。`,
                 type: 'compatibility',
             });
         }
@@ -115,14 +115,14 @@ export function validateOracleDialect(sql: string): ValidationResult {
         // Check for PostgreSQL-specific syntax
         if (trimmedLine.match(/\bJSONB\b/i)) {
             warnings.push({
-                message: `Line ${index + 1}: JSONB is PostgreSQL syntax. Use JSON in Oracle 21c+ or CLOB for older versions.`,
+                message: `第 ${index + 1} 行：JSONB 是 PostgreSQL 语法，Oracle 21c 及以上请用 JSON，更早的版本用 CLOB。`,
                 type: 'compatibility',
             });
         }
 
         if (trimmedLine.match(/::/)) {
             warnings.push({
-                message: `Line ${index + 1}: :: cast syntax is PostgreSQL specific. Use CAST() in Oracle.`,
+                message: `第 ${index + 1} 行：:: 类型转换是 PostgreSQL 专有写法，Oracle 请用 CAST()。`,
                 type: 'compatibility',
             });
         }

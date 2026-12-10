@@ -32,7 +32,7 @@ export const SQLValidationStatus: React.FC<SQLValidationStatusProps> = ({
     const wasAutoFixed = useMemo(
         () =>
             validation?.warnings?.some((w) =>
-                w.message.includes('Auto-fixed')
+                w.message.includes('已自动修正')
             ) || false,
         [validation?.warnings]
     );
@@ -48,7 +48,7 @@ export const SQLValidationStatus: React.FC<SQLValidationStatusProps> = ({
                         <div className="flex items-start gap-2">
                             <Spinner className="mt-0.5 size-4 shrink-0 text-sky-700 dark:text-sky-300" />
                             <div className="flex-1 text-sm text-sky-700 dark:text-sky-300">
-                                Auto-fixing SQL syntax errors...
+                                正在自动修正 SQL 语法错误…
                             </div>
                         </div>
                     </div>
@@ -93,9 +93,9 @@ export const SQLValidationStatus: React.FC<SQLValidationStatusProps> = ({
                                                 className="rounded font-medium underline hover:text-red-600 focus:outline-none focus:ring-1 focus:ring-red-500 dark:hover:text-red-200"
                                                 type="button"
                                             >
-                                                Line {error.line}
+                                                第 {error.line} 行
                                             </button>
-                                            <span className="mx-1">:</span>
+                                            <span>：</span>
                                             <span className="text-xs">
                                                 {error.message}
                                             </span>
@@ -114,11 +114,8 @@ export const SQLValidationStatus: React.FC<SQLValidationStatusProps> = ({
                                 <div className="flex items-center gap-2">
                                     <MessageCircleWarning className="mt-0.5 size-4 shrink-0 text-red-700 dark:text-red-300" />
                                     <span className="text-xs font-medium">
-                                        {validation.errors.length - 3} more
-                                        error
-                                        {validation.errors.length - 3 > 1
-                                            ? 's'
-                                            : ''}
+                                        还有 {validation.errors.length - 3}{' '}
+                                        个错误
                                     </span>
                                 </div>
                             ) : null}
@@ -131,8 +128,7 @@ export const SQLValidationStatus: React.FC<SQLValidationStatusProps> = ({
                 <Alert className="border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950">
                     <CheckCircle className="size-4 text-green-600 dark:text-green-400" />
                     <AlertDescription className="text-sm text-green-700 dark:text-green-300">
-                        SQL syntax errors were automatically fixed. Your SQL is
-                        now ready to import.
+                        SQL 语法错误已自动修正，可以导入了。
                     </AlertDescription>
                 </Alert>
             ) : null}
@@ -145,7 +141,7 @@ export const SQLValidationStatus: React.FC<SQLValidationStatusProps> = ({
                                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-sky-700 dark:text-sky-300" />
                                 <div className="flex-1 text-sm text-sky-700 dark:text-sky-300">
                                     <div className="mb-1 font-medium">
-                                        Import Info:
+                                        导入信息：
                                     </div>
                                     {validation?.warnings.map(
                                         (warning, idx) => (
@@ -172,8 +168,8 @@ export const SQLValidationStatus: React.FC<SQLValidationStatusProps> = ({
                             <div className="flex-1 text-sm text-green-700 dark:text-green-300">
                                 <div>
                                     {importMethod === 'dbml'
-                                        ? 'DBML syntax validated successfully'
-                                        : 'SQL syntax validated successfully'}
+                                        ? 'DBML 语法检查通过'
+                                        : 'SQL 语法检查通过'}
                                 </div>
                                 {(validation.tableCount !== undefined ||
                                     validation.relationshipCount !==
@@ -185,10 +181,7 @@ export const SQLValidationStatus: React.FC<SQLValidationStatusProps> = ({
                                                     <span className="font-semibold">
                                                         {validation.tableCount}
                                                     </span>{' '}
-                                                    table
-                                                    {validation.tableCount !== 1
-                                                        ? 's'
-                                                        : ''}
+                                                    张表
                                                 </span>
                                             )}
                                         {validation.relationshipCount !==
@@ -201,11 +194,7 @@ export const SQLValidationStatus: React.FC<SQLValidationStatusProps> = ({
                                                             validation.relationshipCount
                                                         }
                                                     </span>{' '}
-                                                    relationship
-                                                    {validation.relationshipCount !==
-                                                    1
-                                                        ? 's'
-                                                        : ''}
+                                                    个关系
                                                 </span>
                                             )}
                                     </div>

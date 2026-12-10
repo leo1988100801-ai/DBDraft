@@ -66,7 +66,7 @@ CREATE TABLE market_data (
         expect(validationResult.warnings).toBeDefined();
         expect(
             validationResult.warnings?.some((w) =>
-                w.message.includes('Auto-fixed split DECIMAL/NUMERIC')
+                w.message.includes('已自动修正拆成多行的 DECIMAL/NUMERIC')
             )
         ).toBe(true);
     });
@@ -114,12 +114,12 @@ CREATE TABLE transactions (
         expect(validationResult?.warnings).toBeDefined();
         expect(
             validationResult?.warnings?.some((w) =>
-                w.message.includes('Auto-fixed cast operator')
+                w.message.includes('已自动修正类型转换运算符')
             )
         ).toBe(true);
         expect(
             validationResult?.warnings?.some((w) =>
-                w.message.includes('Auto-fixed split DECIMAL/NUMERIC')
+                w.message.includes('已自动修正拆成多行的 DECIMAL/NUMERIC')
             )
         ).toBe(true);
 

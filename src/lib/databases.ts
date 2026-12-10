@@ -66,9 +66,11 @@ export const getDatabaseLogo = (
     databaseType: DatabaseType,
     theme: EffectiveTheme
 ) =>
-    theme === 'dark'
+    (theme === 'dark'
         ? databaseDarkLogoMap[databaseType]
-        : databaseLogoMap[databaseType];
+        : databaseLogoMap[databaseType]) ||
+    // “通用”没有专门的标志，用通用的数据库图标，避免显示成损坏的图片。
+    databaseSecondaryLogoMap[databaseType];
 
 export const databaseSecondaryLogoMap: Record<DatabaseType, string> = {
     [DatabaseType.MYSQL]: MysqlLogo2,

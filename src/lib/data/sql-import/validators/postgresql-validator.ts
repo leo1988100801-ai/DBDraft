@@ -39,9 +39,9 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
     if (!sql || !sql.trim()) {
         errors.push({
             line: 1,
-            message: 'SQL script is empty',
+            message: 'SQL 脚本是空的',
             type: 'syntax',
-            suggestion: 'Add CREATE TABLE statements to import',
+            suggestion: '请粘贴要导入的 CREATE TABLE 语句',
         });
         return {
             isValid: false,
@@ -57,10 +57,9 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
     if (!sqlKeywords.test(sql)) {
         errors.push({
             line: 1,
-            message: 'No valid SQL statements found',
+            message: '没有找到有效的 SQL 语句',
             type: 'syntax',
-            suggestion:
-                'Ensure your SQL contains valid statements like CREATE TABLE',
+            suggestion: '请确认内容里有 CREATE TABLE 等有效语句',
         });
         return {
             isValid: false,
@@ -88,7 +87,7 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
             /;\s*($|\n|--)/m.test(sql) || sql.trim().endsWith(';');
         if (!hasCompleteStatements && !sql.match(/^\s*--/)) {
             warnings.push({
-                message: 'SQL statements should end with semicolons (;)',
+                message: 'SQL 语句应以分号（;）结尾',
                 type: 'compatibility',
             });
         }
@@ -102,9 +101,9 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
             errors.push({
                 line: index + 1,
                 column: match.index,
-                message: `Invalid cast operator ": :" found. PostgreSQL uses "::" for type casting.`,
+                message: `类型转换运算符写错了：发现 ": :"，PostgreSQL 的类型转换写作 "::"。`,
                 type: 'syntax',
-                suggestion: 'Replace ": :" with "::"',
+                suggestion: '把 ": :" 改成 "::"',
             });
         }
     });
@@ -117,10 +116,9 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
             if (/^\d+\s*\)/.test(nextLine)) {
                 errors.push({
                     line: index + 1,
-                    message: `DECIMAL type declaration is split across lines. This may cause parsing errors.`,
+                    message: `DECIMAL 类型声明被拆成了多行，可能导致解析出错。`,
                     type: 'syntax',
-                    suggestion:
-                        'Keep DECIMAL(precision, scale) on a single line',
+                    suggestion: '把 DECIMAL(精度, 小数位) 写在同一行',
                 });
             }
         }
@@ -132,7 +130,7 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
     const extensionMatches = sql.match(extensionRegex);
     if (extensionMatches) {
         warnings.push({
-            message: `CREATE EXTENSION statements found. These will be skipped during import.`,
+            message: `发现 CREATE EXTENSION 语句，导入时会跳过。`,
             type: 'compatibility',
         });
     }
@@ -140,14 +138,14 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
     // 4. Check for functions and triggers
     if (/CREATE\s+(OR\s+REPLACE\s+)?FUNCTION/i.test(sql)) {
         warnings.push({
-            message: `Function definitions found. These will not be imported.`,
+            message: `发现函数定义，不会导入。`,
             type: 'compatibility',
         });
     }
 
     if (/CREATE\s+TRIGGER/i.test(sql)) {
         warnings.push({
-            message: `Trigger definitions found. These will not be imported.`,
+            message: `发现触发器定义，不会导入。`,
             type: 'compatibility',
         });
     }
@@ -162,16 +160,14 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
         fixedSQL = fixedSQL.replace(/:\s+:/g, '::');
         hasAutoFixes = true;
         warnings.push({
-            message: 'Auto-fixed cast operator syntax errors (": :" → "::").',
+            message: '已自动修正类型转换运算符的写法（": :" → "::"）。',
             type: 'compatibility',
         });
     }
 
     // Fix split DECIMAL declarations
     if (
-        errors.some((e) =>
-            e.message.includes('DECIMAL type declaration is split')
-        )
+        errors.some((e) => e.message.includes('DECIMAL 类型声明被拆成了多行'))
     ) {
         // Fix DECIMAL(precision,\nscale) pattern
         fixedSQL = fixedSQL.replace(
@@ -185,7 +181,7 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
         );
         hasAutoFixes = true;
         warnings.push({
-            message: 'Auto-fixed split DECIMAL/NUMERIC type declarations.',
+            message: '已自动修正拆成多行的 DECIMAL/NUMERIC 类型声明。',
             type: 'compatibility',
         });
     }
@@ -194,7 +190,7 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
     const statementCount = (sql.match(/;\s*$/gm) || []).length;
     if (statementCount > 100) {
         warnings.push({
-            message: `Large SQL file detected (${statementCount} statements). Import may take some time.`,
+            message: `SQL 文件较大（${statementCount} 条语句），导入可能需要一些时间。`,
             type: 'performance',
         });
     }
@@ -202,8 +198,7 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
     // 8. Check for PostGIS-specific types that might not render properly
     if (/GEOGRAPHY\s*\(/i.test(sql) || /GEOMETRY\s*\(/i.test(sql)) {
         warnings.push({
-            message:
-                'PostGIS geographic types detected. These will be imported but may not display geometric data.',
+            message: '发现 PostGIS 地理类型，会照常导入，但不会显示几何数据。',
             type: 'data_loss',
         });
     }
@@ -230,13 +225,13 @@ export function validatePostgreSQLDialect(sql: string): ValidationResult {
     if (tableCount > 0 || viewCount > 0) {
         const parts: string[] = [];
         if (tableCount > 0) {
-            parts.push(`${tableCount} table${tableCount !== 1 ? 's' : ''}`);
+            parts.push(`${tableCount} 张表`);
         }
         if (viewCount > 0) {
-            parts.push(`${viewCount} view${viewCount !== 1 ? 's' : ''}`);
+            parts.push(`${viewCount} 个视图`);
         }
         warnings.unshift({
-            message: `Found ${parts.join(' and ')} to import.`,
+            message: `找到 ${parts.join('、')}，可以导入。`,
             type: 'compatibility',
         });
     }

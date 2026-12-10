@@ -7,6 +7,7 @@ const { splitStatements, firstKeyword } = require('./sql-split.cjs');
 const { isReadOnlyStatement } = require('./readonly.cjs');
 const { closeActive, errorOffset, FORCED_MESSAGE } = require('./query.cjs');
 const { parsePlan } = require('./explain-parse.cjs');
+const { isAuthFailure, explainAuthError } = require('./connection.cjs');
 
 const isPg = (type) => type === 'postgresql' || type === 'cockroachdb';
 const isMy = (type) => type === 'mysql' || type === 'mariadb';
@@ -119,6 +120,7 @@ async function explainQuery({ sql, analyze = false, ...tab }) {
                 await session.command('ROLLBACK').catch(() => {});
             }
             if (isDisconnect(error) && !session.cancelRequested) throw error;
+            if (isAuthFailure(error)) throw explainAuthError(error);
             const offset = errorOffset(error, wrapped.sql);
             const skip = wrapped.before.length + prefix.length;
             return {

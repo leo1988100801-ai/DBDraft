@@ -59,8 +59,19 @@ function decrypt(cipher) {
     }
 }
 
+// 填写时没勾“记住密码”的，只放在内存里，程序退出就没了。
+const sessionPasswords = new Map();
+
+function setSessionPassword(scope, id, plain) {
+    const key = keyOf(scope, id);
+    if (typeof plain === 'string' && plain) sessionPasswords.set(key, plain);
+    else sessionPasswords.delete(key);
+    return true;
+}
+
 function setPassword(scope, id, plain) {
     const key = keyOf(scope, id);
+    sessionPasswords.delete(key);
     const store = readStore();
     if (typeof plain === 'string' && plain) {
         if (!canEncrypt()) throw new Error('系统加密不可用，无法保存密码');
@@ -89,6 +100,7 @@ function copyPassword(from, to) {
 
 function removeConnection(scope, id) {
     const key = keyOf(scope, id);
+    sessionPasswords.delete(key);
     const store = readStore();
     delete store.passwords[key];
     delete store.grants[key];
@@ -139,6 +151,7 @@ function connectionStatus(scope, connections) {
         const key = keyOf(scope, connection?.id);
         result[connection.id] = {
             hasPassword: !!store.passwords[key],
+            hasSessionPassword: sessionPasswords.has(key),
             ...grantsFor(store, key, connection),
         };
     });
@@ -172,7 +185,7 @@ function importLegacy(entries) {
     return held;
 }
 
-/** Fills in the saved password when the request names a saved connection. */
+/** Fills in the saved (or this-run-only) password for a saved connection. */
 function withSavedPassword(connection) {
     const ref = connection?.ref;
     if (
@@ -180,7 +193,12 @@ function withSavedPassword(connection) {
         (typeof connection.password === 'string' && connection.password)
     )
         return connection;
-    return { ...connection, password: getPassword(ref.scope, ref.id) ?? '' };
+    // 刚填的（没勾记住）比之前保存的新，优先用。
+    const password =
+        sessionPasswords.get(keyOf(ref.scope, ref.id)) ??
+        getPassword(ref.scope, ref.id) ??
+        '';
+    return { ...connection, password };
 }
 
 function registerConnectionSecretsIpc(ipcMain, guardInternal) {
@@ -191,6 +209,7 @@ function registerConnectionSecretsIpc(ipcMain, guardInternal) {
         });
     handle('conn:can-encrypt', canEncrypt);
     handle('conn:set-password', setPassword);
+    handle('conn:set-session-password', setSessionPassword);
     handle('conn:copy-password', copyPassword);
     handle('conn:remove', removeConnection);
     handle('conn:set-grants', setGrants);

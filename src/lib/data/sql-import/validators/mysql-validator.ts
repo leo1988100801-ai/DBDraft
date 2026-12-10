@@ -22,9 +22,9 @@ export function validateMySQLDialect(sql: string): ValidationResult {
     if (!sql || !sql.trim()) {
         errors.push({
             line: 1,
-            message: 'SQL script is empty',
+            message: 'SQL 脚本是空的',
             type: 'syntax',
-            suggestion: 'Add CREATE TABLE statements to import',
+            suggestion: '请粘贴要导入的 CREATE TABLE 语句',
         });
         return {
             isValid: false,
@@ -58,14 +58,14 @@ export function validateMySQLDialect(sql: string): ValidationResult {
         // Check for PostgreSQL-specific syntax that won't work in MySQL
         if (trimmedLine.includes('SERIAL')) {
             warnings.push({
-                message: `Line ${index + 1}: SERIAL is PostgreSQL syntax. Use AUTO_INCREMENT in MySQL.`,
+                message: `第 ${index + 1} 行：SERIAL 是 PostgreSQL 语法，MySQL 请用 AUTO_INCREMENT。`,
                 type: 'compatibility',
             });
         }
 
         if (trimmedLine.match(/\[\w+\]/)) {
             warnings.push({
-                message: `Line ${index + 1}: Square brackets are SQL Server syntax. Use backticks (\`) in MySQL.`,
+                message: `第 ${index + 1} 行：方括号是 SQL Server 语法，MySQL 请用反引号（\`）。`,
                 type: 'compatibility',
             });
         }
@@ -75,13 +75,13 @@ export function validateMySQLDialect(sql: string): ValidationResult {
     if (tableCount > 0 || viewCount > 0) {
         const parts: string[] = [];
         if (tableCount > 0) {
-            parts.push(`${tableCount} table${tableCount !== 1 ? 's' : ''}`);
+            parts.push(`${tableCount} 张表`);
         }
         if (viewCount > 0) {
-            parts.push(`${viewCount} view${viewCount !== 1 ? 's' : ''}`);
+            parts.push(`${viewCount} 个视图`);
         }
         warnings.unshift({
-            message: `Found ${parts.join(' and ')} to import.`,
+            message: `找到 ${parts.join('、')}，可以导入。`,
             type: 'compatibility',
         });
     }

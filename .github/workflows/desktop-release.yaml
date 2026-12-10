@@ -101,6 +101,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ matrix.files }}
+          # v3.0.0-beta.1 这类带连字符的标签是测试版：标为预发布，
+          # 不能成为 Releases 页上的“最新版”，以免 2.0 用户误下载。
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
 
   release-docs:
     name: Attach license files
@@ -146,6 +150,8 @@ jobs:
         with:
           name: DBDraft ${{ github.ref_name }}
           body_path: release-notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
           files: |
             LICENSE
             NOTICE.md

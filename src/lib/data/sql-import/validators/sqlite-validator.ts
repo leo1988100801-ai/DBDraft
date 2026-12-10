@@ -22,9 +22,9 @@ export function validateSQLiteDialect(sql: string): ValidationResult {
     if (!sql || !sql.trim()) {
         errors.push({
             line: 1,
-            message: 'SQL script is empty',
+            message: 'SQL 脚本是空的',
             type: 'syntax',
-            suggestion: 'Add CREATE TABLE statements to import',
+            suggestion: '请粘贴要导入的 CREATE TABLE 语句',
         });
         return {
             isValid: false,
@@ -53,15 +53,15 @@ export function validateSQLiteDialect(sql: string): ValidationResult {
         if (trimmedLine.match(/CREATE\s+SCHEMA/i)) {
             errors.push({
                 line: index + 1,
-                message: 'CREATE SCHEMA is not supported in SQLite',
+                message: 'SQLite 不支持 CREATE SCHEMA',
                 type: 'unsupported',
-                suggestion: 'Remove schema creation statements for SQLite',
+                suggestion: '请删掉创建 schema 的语句',
             });
         }
 
         if (trimmedLine.includes('ENUM(')) {
             warnings.push({
-                message: `Line ${index + 1}: ENUM type is not supported in SQLite. Use CHECK constraints instead.`,
+                message: `第 ${index + 1} 行：SQLite 不支持 ENUM 类型，请改用 CHECK 约束。`,
                 type: 'compatibility',
             });
         }

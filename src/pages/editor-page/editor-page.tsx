@@ -33,6 +33,7 @@ import {
 } from '@/lib/desktop/project/project-store';
 import { ProjectSync } from './project/project-sync';
 import { LocalConnectionsOffer } from './side-panel/connections-section/local-connections-offer';
+import { PasswordPromptDialog } from './side-panel/connections-section/password-prompt-dialog';
 
 export const EditorDesktopLayoutLazy = React.lazy(
     () => import('./editor-desktop-layout')
@@ -82,6 +83,7 @@ const EditorPageComponent: React.FC = () => {
             </Helmet>
             {project ? <ProjectSync /> : null}
             {project && !openedForImport ? <LocalConnectionsOffer /> : null}
+            {project ? <PasswordPromptDialog /> : null}
             <section
                 className={`bg-background ${isDesktop ? 'h-screen w-screen' : 'h-dvh w-dvw'} flex select-none flex-col overflow-x-hidden`}
             >

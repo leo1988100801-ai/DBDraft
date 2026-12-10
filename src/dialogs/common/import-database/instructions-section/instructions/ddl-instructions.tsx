@@ -13,82 +13,82 @@ const DDLInstructionsMap: Record<DatabaseType, DDLInstruction[]> = {
     [DatabaseType.GENERIC]: [],
     [DatabaseType.MYSQL]: [
         {
-            text: 'Install mysqldump.',
+            text: '安装 mysqldump。',
         },
         {
-            text: 'Execute the following command in your terminal (prefix with sudo on Linux if needed):',
+            text: '在终端中执行以下命令（Linux 上如有需要请加 sudo）：',
             code: `mysqldump -h <host> -u <username>\n-P <port> -p --no-data\n<database_name> > <output_path>`,
             example: `mysqldump -h localhost -u root -P\n3306 -p --no-data my_db >\nschema_export.sql`,
         },
         {
-            text: 'Open the exported SQL file, copy its contents, and paste them here.',
+            text: '打开导出的 SQL 文件，复制全部内容并粘贴到这里。',
         },
     ],
     [DatabaseType.POSTGRESQL]: [
         {
-            text: 'Install pg_dump.',
+            text: '安装 pg_dump。',
         },
         {
-            text: 'Execute the following command in your terminal (prefix with sudo on Linux if needed):',
+            text: '在终端中执行以下命令（Linux 上如有需要请加 sudo）：',
             code: `pg_dump -h <host> -p <port> -d <database_name> \n  -U <username> -s -F p -E UTF-8 \n  -f <output_file_path>`,
             example: `pg_dump -h localhost -p 5432 -d my_db \n  -U postgres -s -F p -E UTF-8 \n  -f schema_export.sql`,
         },
         {
-            text: 'Open the exported SQL file, copy its contents, and paste them here.',
+            text: '打开导出的 SQL 文件，复制全部内容并粘贴到这里。',
         },
     ],
     [DatabaseType.SQLITE]: [
         {
-            text: 'Install sqlite3.',
+            text: '安装 sqlite3。',
         },
         {
-            text: 'Execute the following command in your terminal:',
+            text: '在终端中执行以下命令：',
             code: `sqlite3 <database_file_path>\n".schema" > <output_file_path>`,
             example: `sqlite3 my_db.db\n".schema" > schema_export.sql`,
         },
         {
-            text: 'Open the exported SQL file, copy its contents, and paste them here.',
+            text: '打开导出的 SQL 文件，复制全部内容并粘贴到这里。',
         },
     ],
     [DatabaseType.SQL_SERVER]: [
         {
-            text: 'Download and install SQL Server Management Studio (SSMS).',
+            text: '下载并安装 SQL Server Management Studio（SSMS）。',
         },
         {
-            text: 'Connect to your SQL Server instance using SSMS.',
+            text: '用 SSMS 连接到 SQL Server 实例。',
         },
         {
-            text: 'Right-click on the database you want to export and select Script Database as > CREATE To > New Query Editor Window.',
+            text: '右键点击要导出的数据库，选择“编写数据库脚本为 > CREATE 到 > 新查询编辑器窗口”。',
         },
         {
-            text: 'Copy the generated script and paste it here.',
+            text: '复制生成的脚本并粘贴到这里。',
         },
     ],
     [DatabaseType.CLICKHOUSE]: [],
     [DatabaseType.COCKROACHDB]: [
         {
-            text: 'Install pg_dump.',
+            text: '安装 pg_dump。',
         },
         {
-            text: 'Execute the following command in your terminal (prefix with sudo on Linux if needed):',
+            text: '在终端中执行以下命令（Linux 上如有需要请加 sudo）：',
             code: `pg_dump -h <host> -p <port> -d <database_name> \n  -U <username> -s -F p -E UTF-8 \n  -f <output_file_path>`,
             example: `pg_dump -h localhost -p 5432 -d my_db \n  -U postgres -s -F p -E UTF-8 \n  -f schema_export.sql`,
         },
         {
-            text: 'Open the exported SQL file, copy its contents, and paste them here.',
+            text: '打开导出的 SQL 文件，复制全部内容并粘贴到这里。',
         },
     ],
     [DatabaseType.MARIADB]: [
         {
-            text: 'Install mysqldump.',
+            text: '安装 mysqldump。',
         },
         {
-            text: 'Execute the following command in your terminal (prefix with sudo on Linux if needed):',
+            text: '在终端中执行以下命令（Linux 上如有需要请加 sudo）：',
             code: `mysqldump -h <host> -u <username>\n-P <port> -p --no-data\n<database_name> > <output_path>`,
             example: `mysqldump -h localhost -u root -P\n3306 -p --no-data my_db >\nschema_export.sql`,
         },
         {
-            text: 'Open the exported SQL file, copy its contents, and paste them here.',
+            text: '打开导出的 SQL 文件，复制全部内容并粘贴到这里。',
         },
     ],
     [DatabaseType.ORACLE]: [],

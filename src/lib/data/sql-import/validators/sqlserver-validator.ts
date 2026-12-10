@@ -22,9 +22,9 @@ export function validateSQLServerDialect(sql: string): ValidationResult {
     if (!sql || !sql.trim()) {
         errors.push({
             line: 1,
-            message: 'SQL script is empty',
+            message: 'SQL 脚本是空的',
             type: 'syntax',
-            suggestion: 'Add CREATE TABLE statements to import',
+            suggestion: '请粘贴要导入的 CREATE TABLE 语句',
         });
         return {
             isValid: false,
@@ -58,14 +58,14 @@ export function validateSQLServerDialect(sql: string): ValidationResult {
         // Check for syntax from other databases that won't work in SQL Server
         if (trimmedLine.includes('AUTO_INCREMENT')) {
             warnings.push({
-                message: `Line ${index + 1}: AUTO_INCREMENT is MySQL syntax. Use IDENTITY in SQL Server.`,
+                message: `第 ${index + 1} 行：AUTO_INCREMENT 是 MySQL 语法，SQL Server 请用 IDENTITY。`,
                 type: 'compatibility',
             });
         }
 
         if (trimmedLine.includes('SERIAL')) {
             warnings.push({
-                message: `Line ${index + 1}: SERIAL is PostgreSQL syntax. Use IDENTITY in SQL Server.`,
+                message: `第 ${index + 1} 行：SERIAL 是 PostgreSQL 语法，SQL Server 请用 IDENTITY。`,
                 type: 'compatibility',
             });
         }
@@ -75,13 +75,13 @@ export function validateSQLServerDialect(sql: string): ValidationResult {
     if (tableCount > 0 || viewCount > 0) {
         const parts: string[] = [];
         if (tableCount > 0) {
-            parts.push(`${tableCount} table${tableCount !== 1 ? 's' : ''}`);
+            parts.push(`${tableCount} 张表`);
         }
         if (viewCount > 0) {
-            parts.push(`${viewCount} view${viewCount !== 1 ? 's' : ''}`);
+            parts.push(`${viewCount} 个视图`);
         }
         warnings.unshift({
-            message: `Found ${parts.join(' and ')} to import.`,
+            message: `找到 ${parts.join('、')}，可以导入。`,
             type: 'compatibility',
         });
     }

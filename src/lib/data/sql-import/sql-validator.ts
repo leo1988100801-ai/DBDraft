@@ -56,7 +56,7 @@ export function validateSQL(
                 errors: [
                     {
                         line: 1,
-                        message: `Unsupported database type: ${databaseType}`,
+                        message: `不支持的数据库类型：${databaseType}`,
                         type: 'unsupported',
                     },
                 ],

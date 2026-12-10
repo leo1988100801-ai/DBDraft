@@ -32,11 +32,13 @@ import {
 import {
     cancelRun,
     explainQuery,
+    getRun,
     runQuery,
     useQueryRun,
     type RunScope,
 } from '@/lib/desktop/query/query-run-store';
 import { queryConnection } from '@/lib/desktop/query/query-connection';
+import { withPassword } from '@/lib/desktop/password-prompt';
 import {
     statementAt,
     statementRanges,
@@ -152,22 +154,25 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
             const picked = pickSql(scope);
             if (!picked) return;
             const { sql, offset, kind } = picked;
-            runQuery({
-                tabId: tab.id,
-                databaseType,
-                connection: queryConnection(
+            void withPassword(databaseType, profile, async () => {
+                await runQuery({
+                    tabId: tab.id,
                     databaseType,
-                    profile,
-                    tab.database
-                ),
-                sql,
-                scope: kind,
-                offset,
-                history: {
-                    connectionId: profile.id,
-                    connectionName: profile.name,
-                    ...(tab.database ? { database: tab.database } : {}),
-                },
+                    connection: queryConnection(
+                        databaseType,
+                        profile,
+                        tab.database
+                    ),
+                    sql,
+                    scope: kind,
+                    offset,
+                    history: {
+                        connectionId: profile.id,
+                        connectionName: profile.name,
+                        ...(tab.database ? { database: tab.database } : {}),
+                    },
+                });
+                return getRun(tab.id)?.error;
             });
         },
         [databaseType, profile, tab.id, tab.database, pickSql]
@@ -178,17 +183,20 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
             if (!profile) return;
             const picked = pickSql('auto');
             if (!picked) return;
-            explainQuery({
-                tabId: tab.id,
-                databaseType,
-                connection: queryConnection(
+            void withPassword(databaseType, profile, async () => {
+                await explainQuery({
+                    tabId: tab.id,
                     databaseType,
-                    profile,
-                    tab.database
-                ),
-                sql: picked.sql,
-                offset: picked.offset,
-                analyze,
+                    connection: queryConnection(
+                        databaseType,
+                        profile,
+                        tab.database
+                    ),
+                    sql: picked.sql,
+                    offset: picked.offset,
+                    analyze,
+                });
+                return getRun(tab.id)?.error;
             });
         },
         [databaseType, profile, tab.id, tab.database, pickSql]
@@ -507,6 +515,7 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                                               tab.database
                                           )
                                         : undefined,
+                                    profile,
                                     name: '查询结果',
                                 }}
                             />

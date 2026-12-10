@@ -14,7 +14,13 @@ import type {
     QueryCell,
     QueryColumn,
 } from '@/lib/desktop/desktop-bridge';
-import { startExport, useExportJob } from '@/lib/desktop/query/export-store';
+import {
+    getExportJob,
+    startExport,
+    useExportJob,
+} from '@/lib/desktop/query/export-store';
+import type { ConnectionProfile } from '@/lib/desktop/connection-profiles';
+import { withPassword } from '@/lib/desktop/password-prompt';
 import {
     defaultFileName,
     guessInsertTable,
@@ -26,6 +32,8 @@ export interface ExportContext {
     databaseType: DatabaseType;
     /** 连接已删除时为空，只能导出当前结果 */
     connection?: DatabaseConnection;
+    /** 整条查询导出前用来确认有密码 */
+    profile?: ConnectionProfile;
     /** 默认文件名 */
     name: string;
     /** INSERT 语句默认的表名；不填时从语句里猜 */
@@ -94,14 +102,28 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
                       columns,
                       rows: getRows(),
                   };
-        startExport(request).catch((error: unknown) =>
-            toast({
-                title: '无法导出',
-                description:
-                    error instanceof Error ? error.message : String(error),
-                variant: 'destructive',
-            })
-        );
+        const run = async () => {
+            const previous = getExportJob(tabId)?.id;
+            try {
+                await startExport(request);
+            } catch (error) {
+                toast({
+                    title: '无法导出',
+                    description:
+                        error instanceof Error ? error.message : String(error),
+                    variant: 'destructive',
+                });
+            }
+            const job = getExportJob(tabId);
+            return job && job.id !== previous && job.status === 'error'
+                ? job.error
+                : undefined;
+        };
+        if (request.mode === 'query' && context.profile) {
+            void withPassword(context.databaseType, context.profile, run);
+        } else {
+            void run();
+        }
     };
 
     return (

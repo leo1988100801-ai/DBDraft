@@ -98,11 +98,11 @@ export const InstructionsSection: React.FC<InstructionsSectionProps> = ({
                             <Avatar className="size-4 rounded-none">
                                 <AvatarImage
                                     src={databaseSecondaryLogoMap[databaseType]}
-                                    alt="Regular"
+                                    alt="标准版"
                                 />
-                                <AvatarFallback>Regular</AvatarFallback>
+                                <AvatarFallback>标准版</AvatarFallback>
                             </Avatar>
-                            Regular
+                            标准版
                         </ToggleGroupItem>
                         {databaseTypeToEditionMap[databaseType].map(
                             (edition) => (

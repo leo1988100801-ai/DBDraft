@@ -306,9 +306,7 @@ export async function parseSQLError({
                 await fromOracle(sqlContent);
                 break;
             default:
-                throw new Error(
-                    `Unsupported database type: ${sourceDatabaseType}`
-                );
+                throw new Error(`不支持的数据库类型：${sourceDatabaseType}`);
         }
 
         return { success: true };
@@ -348,7 +346,8 @@ export async function parseSQLError({
 
         return {
             success: false,
-            error: errorMessage,
+            // 解析器的原文是英文，无法逐条翻译，加个中文前缀说明来源。
+            error: `SQL 解析失败：${errorMessage}`,
             line,
             column,
         };

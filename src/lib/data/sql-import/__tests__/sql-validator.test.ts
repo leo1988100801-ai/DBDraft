@@ -19,8 +19,8 @@ SELECT COUNT(*): :integer FROM wizards;
 
         expect(result.isValid).toBe(false);
         expect(result.errors).toHaveLength(2);
-        expect(result.errors[0].message).toContain('Invalid cast operator');
-        expect(result.errors[0].suggestion).toBe('Replace ": :" with "::"');
+        expect(result.errors[0].message).toContain('类型转换运算符写错');
+        expect(result.errors[0].suggestion).toBe('把 ": :" 改成 "::"');
         expect(result.fixedSQL).toBeDefined();
         expect(result.fixedSQL).toContain('::text');
         expect(result.fixedSQL).toContain('::integer');
@@ -39,7 +39,7 @@ CREATE TABLE potions (
         expect(result.isValid).toBe(false);
         expect(
             result.errors.some((e) =>
-                e.message.includes('DECIMAL type declaration is split')
+                e.message.includes('DECIMAL 类型声明被拆成了多行')
             )
         ).toBe(true);
     });
@@ -76,14 +76,10 @@ FOR EACH ROW EXECUTE FUNCTION update_timestamp();
         const result = validateSQL(sql, DatabaseType.POSTGRESQL);
 
         expect(
-            result.warnings.some((w) =>
-                w.message.includes('Function definitions')
-            )
+            result.warnings.some((w) => w.message.includes('发现函数定义'))
         ).toBe(true);
         expect(
-            result.warnings.some((w) =>
-                w.message.includes('Trigger definitions')
-            )
+            result.warnings.some((w) => w.message.includes('发现触发器定义'))
         ).toBe(true);
     });
 
@@ -134,7 +130,7 @@ FROM towers t;
         // Should find multiple cast operator errors
         expect(
             result.errors.filter((e) =>
-                e.message.includes('Invalid cast operator')
+                e.message.includes('类型转换运算符写错')
             ).length
         ).toBeGreaterThan(0);
         expect(result.fixedSQL).toBeDefined();

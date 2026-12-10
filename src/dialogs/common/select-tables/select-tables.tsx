@@ -309,7 +309,7 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                     </PaginationItem>
                     <PaginationItem>
                         <span className="px-3 text-sm text-muted-foreground">
-                            Page {currentPage} of {totalPages}
+                            第 {currentPage} / {totalPages} 页
                         </span>
                     </PaginationItem>
                     <PaginationItem>
@@ -341,7 +341,7 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                 <div className="text-center">
                     <Spinner className="mb-4" />
                     <p className="text-sm text-muted-foreground">
-                        Parsing database metadata...
+                        正在解析数据库结构…
                     </p>
                 </div>
             </div>
@@ -351,19 +351,14 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
     return (
         <>
             <DialogHeader>
-                <DialogTitle>Select Tables to Import</DialogTitle>
+                <DialogTitle>选择要导入的表</DialogTitle>
                 <DialogDescription>
-                    {tableCount} {tableCount === 1 ? 'table' : 'tables'}
-                    {viewCount > 0 && (
-                        <>
-                            {' and '}
-                            {viewCount} {viewCount === 1 ? 'view' : 'views'}
-                        </>
-                    )}
-                    {' found. '}
+                    找到 {tableCount} 张表
+                    {viewCount > 0 && <>和 {viewCount} 个视图</>}
+                    {'，'}
                     {allTables.length > MAX_TABLES_IN_DIAGRAM
-                        ? `Select up to ${MAX_TABLES_IN_DIAGRAM} to import.`
-                        : 'Choose which ones to import.'}
+                        ? `最多可选 ${MAX_TABLES_IN_DIAGRAM} 个导入。`
+                        : '请选择要导入的。'}
                 </DialogDescription>
             </DialogHeader>
             <DialogInternalContent>
@@ -378,8 +373,8 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                         >
                             <AlertCircle className="size-4 shrink-0" />
                             <span>
-                                Due to performance limitations, you can import a
-                                maximum of {MAX_TABLES_IN_DIAGRAM} tables.
+                                受性能限制，最多只能导入 {MAX_TABLES_IN_DIAGRAM}{' '}
+                                张表。
                             </span>
                         </div>
                     ) : null}
@@ -387,7 +382,7 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                     <div className="relative">
                         <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                         <Input
-                            placeholder="Search tables..."
+                            placeholder="搜索表…"
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                             className="px-9"
@@ -408,12 +403,11 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                         <div className="flex flex-col items-center gap-3 text-sm sm:flex-row sm:items-center sm:gap-4">
                             <div className="flex flex-col items-center gap-1 sm:flex-row sm:items-center sm:gap-4">
                                 <span className="text-center font-medium">
-                                    {selectedTables.size} /{' '}
+                                    已选 {selectedTables.size} /{' '}
                                     {Math.min(
                                         MAX_TABLES_IN_DIAGRAM,
                                         allTables.length
-                                    )}{' '}
-                                    items selected
+                                    )}
                                 </span>
                             </div>
 
@@ -431,7 +425,7 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                                         className="size-4"
                                         strokeWidth={1.5}
                                     />
-                                    <span>tables</span>
+                                    <span>表</span>
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <Checkbox
@@ -446,16 +440,12 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                                         className="size-4"
                                         strokeWidth={1.5}
                                     />
-                                    <span>views</span>
+                                    <span>视图</span>
                                 </div>
                             </div>
 
                             <span className="hidden text-muted-foreground sm:inline">
-                                {filteredTables.length}{' '}
-                                {filteredTables.length === 1
-                                    ? 'result'
-                                    : 'results'}{' '}
-                                found
+                                找到 {filteredTables.length} 个
                             </span>
                         </div>
 
@@ -477,9 +467,8 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                                                 }
                                             >
                                                 {allVisibleSelected
-                                                    ? 'Deselect'
-                                                    : 'Select'}{' '}
-                                                page
+                                                    ? '取消选择本页'
+                                                    : '选择本页'}
                                             </Button>
                                         )}
                                     {/* Show Select all button when there are unselected tables */}
@@ -507,7 +496,7 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                                                         unselectedCount >
                                                         remainingCapacity
                                                     ) {
-                                                        return `Can only select ${remainingCapacity} more tables (${MAX_TABLES_IN_DIAGRAM} max limit)`;
+                                                        return `还能再选 ${remainingCapacity} 张表（上限 ${MAX_TABLES_IN_DIAGRAM}）`;
                                                     }
                                                     return undefined;
                                                 })()}
@@ -527,9 +516,9 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                                                         unselectedCount >
                                                         remainingCapacity
                                                     ) {
-                                                        return `Select ${remainingCapacity} of ${unselectedCount}`;
+                                                        return `从 ${unselectedCount} 个中选 ${remainingCapacity} 个`;
                                                     }
-                                                    return `Select all ${unselectedCount}`;
+                                                    return `全选 ${unselectedCount} 个`;
                                                 })()}
                                             </Button>
                                         )}
@@ -545,9 +534,8 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                                             onClick={handleTogglePageSelection}
                                         >
                                             {allVisibleSelected
-                                                ? 'Deselect'
-                                                : 'Select'}{' '}
-                                            page
+                                                ? '取消选择本页'
+                                                : '选择本页'}
                                         </Button>
                                     )}
                                     <Button
@@ -555,7 +543,7 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                                         size="sm"
                                         onClick={handleClearSelection}
                                     >
-                                        Clear selection
+                                        清空选择
                                     </Button>
                                 </>
                             )}
@@ -626,7 +614,7 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                                                     </span>
                                                     {table.type === 'view' && (
                                                         <span className="ml-2 text-xs text-muted-foreground">
-                                                            (view)
+                                                            （视图）
                                                         </span>
                                                     )}
                                                 </span>
@@ -643,8 +631,8 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                         <div className="flex h-full items-center justify-center py-4">
                             <p className="text-sm text-muted-foreground">
                                 {searchTerm
-                                    ? 'No tables found matching your search.'
-                                    : 'Start typing to search for tables...'}
+                                    ? '没有找到匹配的表。'
+                                    : '输入名称搜索表…'}
                             </p>
                         </div>
                     )}
@@ -669,10 +657,10 @@ export const SelectTables: React.FC<SelectTablesProps> = ({
                     {isImporting ? (
                         <>
                             <Spinner className="mr-2 size-4 text-white" />
-                            Importing...
+                            正在导入…
                         </>
                     ) : (
-                        `Import ${selectedTables.size} Tables`
+                        `导入 ${selectedTables.size} 张表`
                     )}
                 </Button>
 

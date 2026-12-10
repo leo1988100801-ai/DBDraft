@@ -174,7 +174,7 @@ export const ImportDatabase: React.FC<ImportDatabaseProps> = ({
                     }
                 })();
             } else {
-                let errorMsg = 'Invalid DBML syntax';
+                let errorMsg = 'DBML 语法错误';
                 let line: number = 1;
 
                 if (validateResponse.parsedError) {
@@ -215,7 +215,7 @@ export const ImportDatabase: React.FC<ImportDatabaseProps> = ({
             setSqlValidation(validation);
             setShowAutoFixButton(true);
             // Don't try to parse invalid SQL
-            setErrorMessage('SQL contains syntax errors');
+            setErrorMessage('SQL 有语法错误');
             return;
         }
 
@@ -664,7 +664,7 @@ export const ImportDatabase: React.FC<ImportDatabaseProps> = ({
                             {isAutoFixing ? (
                                 <Spinner size="small" />
                             ) : (
-                                'Try auto-fix'
+                                '尝试自动修正'
                             )}
                         </Button>
                     ) : keepDialogAfterImport ? (

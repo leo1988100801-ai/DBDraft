@@ -13,10 +13,7 @@ export const DBMLInstructions: React.FC<DBMLInstructionsProps> = () => {
     return (
         <>
             <div className="flex flex-col gap-1 text-sm text-primary">
-                <div>
-                    Paste your DBML (Database Markup Language) schema definition
-                    here →
-                </div>
+                <div>把 DBML（数据库标记语言）格式的结构定义粘贴到右侧 →</div>
             </div>
 
             <div className="flex h-64 flex-col gap-1 text-sm text-primary">

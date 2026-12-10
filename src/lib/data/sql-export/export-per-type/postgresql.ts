@@ -80,6 +80,11 @@ function parsePostgresDefault(field: DBField): string {
         return defaultValue;
     }
 
+    // 带类型转换的表达式（PostgreSQL 读出来的默认值常是 NULL::character varying、'a'::text）原样保留，加引号会变成字符串。
+    if (defaultValue.includes('::')) {
+        return defaultValue;
+    }
+
     // For other cases, add quotes
     return `'${defaultValue.replace(/'/g, "''")}'`;
 }

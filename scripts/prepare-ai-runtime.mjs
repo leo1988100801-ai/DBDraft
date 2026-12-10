@@ -81,9 +81,10 @@ const dirSize = (dir) => {
  * Never loaded at runtime: Node does not strip types inside node_modules.
  * Markdown other than READMEs and changelogs stays, since skills and prompts
  * are shipped as .md.
+ * 说明文档可能带语言后缀，如 README.zh.md、README.i18n.yaml。
  */
 const STRIP_FILE =
-    /(\.d\.[cm]?ts|\.[cm]?ts|\.map|^(readme|changelog|history)(\.[a-z]+)?)$/i;
+    /(\.d\.[cm]?ts|\.[cm]?ts|\.map|^(readme|changelog|history)(\.[a-z0-9]+)*)$/i;
 
 function stripFiles(dir) {
     let removed = 0;

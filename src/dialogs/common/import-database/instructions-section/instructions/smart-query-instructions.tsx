@@ -121,7 +121,7 @@ export const SmartQueryInstructions: React.FC<SmartQueryInstructionsProps> = ({
                                     value="dbclient"
                                     className="h-6 w-20"
                                 >
-                                    DB Client
+                                    客户端
                                 </TabsTrigger>
 
                                 {databaseClients?.map((client) => (

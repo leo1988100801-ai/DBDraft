@@ -1,6 +1,7 @@
 // 对象树：按层读取库、模式、表、视图、函数、字段、索引，以及对象的建表语句。
 // 每个连接（和库）一个专用会话，展开节点时复用；同一会话上的请求排队执行。
 const { runInTab } = require('./sessions.cjs');
+const { explainAuthError } = require('./connection.cjs');
 
 const isPg = (type) => type === 'postgresql' || type === 'cockroachdb';
 const isMy = (type) => type === 'mysql' || type === 'mariadb';
@@ -469,7 +470,9 @@ function onCatalogSession(request, run) {
         throw new Error(`不支持直连的数据库类型：${request.databaseType}`);
     const tab = sessionTarget(request);
     return enqueue(`${tab.owner}/${tab.tabId}`, () =>
-        runInTab(tab, (session) => run(dialect, session))
+        runInTab(tab, (session) => run(dialect, session)).catch((error) => {
+            throw explainAuthError(error);
+        })
     );
 }
 
