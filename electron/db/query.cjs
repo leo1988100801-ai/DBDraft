@@ -170,7 +170,9 @@ module.exports = {
     fetchMore,
     closeResult,
     cancelQuery,
+    closeActive,
     errorOffset,
+    FORCED_MESSAGE,
     BATCH_ROWS,
     MAX_ROWS,
 };

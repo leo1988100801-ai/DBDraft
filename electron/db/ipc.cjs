@@ -6,6 +6,7 @@ const {
     cancelQuery,
     closeResult,
 } = require('./query.cjs');
+const { explainQuery } = require('./explain.cjs');
 const { closeTab } = require('./sessions.cjs');
 const { listChildren, objectDdl } = require('./catalog.cjs');
 
@@ -40,6 +41,16 @@ function registerQueryIpc(ipcMain, guard, { withSavedPassword }) {
             databaseType: request?.databaseType,
             connection: withSavedPassword(request?.connection),
             sql: String(request?.sql ?? ''),
+        });
+    });
+    ipcMain.handle('query:explain', async (event, request) => {
+        guard(event);
+        return explainQuery({
+            ...tabOf(event, request),
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            sql: String(request?.sql ?? ''),
+            analyze: request?.analyze === true,
         });
     });
     ipcMain.handle('query:fetch-more', async (event, request) => {

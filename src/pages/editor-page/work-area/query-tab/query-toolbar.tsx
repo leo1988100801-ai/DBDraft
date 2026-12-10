@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+    ChevronDown,
     History,
+    ListTree,
     Loader2,
     Play,
     PlayCircle,
@@ -10,6 +12,12 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/button/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/dropdown-menu/dropdown-menu';
 import {
     Select,
     SelectContent,
@@ -34,6 +42,9 @@ export interface QueryToolbarProps {
     onExecute: () => void;
     onExecuteAll: () => void;
     onCancel: () => void;
+    onExplain: (analyze: boolean) => void;
+    /** 不支持实际执行并分析时的原因 */
+    analyzeUnsupported?: string;
     onFormat: () => void;
     onFavorite: () => void;
     historyOpen: boolean;
@@ -58,6 +69,8 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
     onExecute,
     onExecuteAll,
     onCancel,
+    onExplain,
+    analyzeUnsupported,
     onFormat,
     onFavorite,
     historyOpen,
@@ -164,6 +177,42 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                 <Square className="size-3.5 text-red-600" />
                 取消
             </Button>
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button
+                        variant="ghost"
+                        className="h-7 gap-1 px-2 text-xs"
+                        disabled={!profile || running}
+                        title="分析光标所在语句（或选中的一条语句）的执行计划"
+                    >
+                        <ListTree className="size-3.5 text-sky-600" />
+                        解释
+                        <ChevronDown className="size-3" />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="text-xs">
+                    <DropdownMenuItem
+                        className="text-xs"
+                        onClick={() => onExplain(false)}
+                    >
+                        执行计划
+                        <span className="ml-auto pl-4 text-muted-foreground">
+                            Ctrl+Shift+E
+                        </span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        className="flex-col items-start text-xs"
+                        disabled={!!analyzeUnsupported}
+                        onClick={() => onExplain(true)}
+                    >
+                        实际执行并分析
+                        <span className="text-[11px] text-muted-foreground">
+                            {analyzeUnsupported ??
+                                '会真正执行查询，只在只读事务里执行并回滚'}
+                        </span>
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
             <Button
                 variant="ghost"
                 className="h-7 gap-1 px-2 text-xs"

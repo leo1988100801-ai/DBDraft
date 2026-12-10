@@ -20,6 +20,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useChartDB } from '@/hooks/use-chartdb';
 import { useToast } from '@/components/toast/use-toast';
 import { useConnectionProfiles } from '@/lib/desktop/connection-profiles';
+import { DatabaseType } from '@/lib/domain/database-type';
 import {
     getTabsProjectId,
     openTab,
@@ -30,6 +31,7 @@ import {
 } from '@/lib/desktop/query/query-tabs-store';
 import {
     cancelRun,
+    explainQuery,
     runQuery,
     useQueryRun,
     type RunScope,
@@ -44,6 +46,10 @@ import {
     ensureSqlCompletion,
     setCompletionContext,
 } from '@/lib/desktop/query/sql-completion';
+import { Sparkles } from 'lucide-react';
+import { Button } from '@/components/button/button';
+import { databaseTypeToLabelMap } from '@/lib/databases';
+import { askAiExplainPlan, useAiEntryAvailable } from '../../ai-panel/ai-entry';
 import { QueryToolbar } from './query-toolbar';
 import { ResultPanel } from '../result/result-panel';
 import { HistoryPanel, type UseSqlMode } from './history-panel';
@@ -100,24 +106,25 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
         return () => setCompletionContext(uri, undefined);
     }, [uri, databaseType, profile, tab.database]);
 
-    const execute = useCallback(
-        (scope: 'auto' | 'all') => {
+    // 要执行的 SQL：全部、选中部分或光标所在的语句，以及它在全文中的起始位置。
+    const pickSql = useCallback(
+        (
+            scope: 'auto' | 'all'
+        ): { sql: string; offset: number; kind: RunScope } | undefined => {
             const editor = editorRef.current;
             const model = editor?.getModel();
-            if (!editor || !model || !profile) return;
+            if (!editor || !model) return undefined;
             const text = model.getValue();
-            let sql: string;
-            let offset: number;
-            let kind: RunScope;
             const selection = editor.getSelection();
+            let picked: { sql: string; offset: number; kind: RunScope };
             if (scope === 'all') {
-                sql = text;
-                offset = 0;
-                kind = 'all';
+                picked = { sql: text, offset: 0, kind: 'all' };
             } else if (selection && !selection.isEmpty()) {
-                sql = model.getValueInRange(selection);
-                offset = model.getOffsetAt(selection.getStartPosition());
-                kind = 'selection';
+                picked = {
+                    sql: model.getValueInRange(selection),
+                    offset: model.getOffsetAt(selection.getStartPosition()),
+                    kind: 'selection',
+                };
             } else {
                 const position = editor.getPosition();
                 const range = statementAt(
@@ -125,13 +132,26 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                     statementRanges(text, databaseType),
                     position ? model.getOffsetAt(position) : 0
                 );
-                if (!range) return;
-                sql = range.text;
-                offset = range.start;
-                kind = 'statement';
+                if (!range) return undefined;
+                picked = {
+                    sql: range.text,
+                    offset: range.start,
+                    kind: 'statement',
+                };
             }
-            if (!sql.trim()) return;
+            if (!picked.sql.trim()) return undefined;
             monacoRef.current?.editor.setModelMarkers(model, MARKER_OWNER, []);
+            return picked;
+        },
+        [databaseType]
+    );
+
+    const execute = useCallback(
+        (scope: 'auto' | 'all') => {
+            if (!profile) return;
+            const picked = pickSql(scope);
+            if (!picked) return;
+            const { sql, offset, kind } = picked;
             runQuery({
                 tabId: tab.id,
                 databaseType,
@@ -150,7 +170,28 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                 },
             });
         },
-        [databaseType, profile, tab.id, tab.database]
+        [databaseType, profile, tab.id, tab.database, pickSql]
+    );
+
+    const explain = useCallback(
+        (analyze: boolean) => {
+            if (!profile) return;
+            const picked = pickSql('auto');
+            if (!picked) return;
+            explainQuery({
+                tabId: tab.id,
+                databaseType,
+                connection: queryConnection(
+                    databaseType,
+                    profile,
+                    tab.database
+                ),
+                sql: picked.sql,
+                offset: picked.offset,
+                analyze,
+            });
+        },
+        [databaseType, profile, tab.id, tab.database, pickSql]
     );
 
     const format = useCallback(() => {
@@ -181,8 +222,8 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
     }, [databaseType, toast]);
 
     // 快捷键在编辑器挂载时注册一次，通过引用拿到最新的处理函数。
-    const handlers = useRef({ execute, format });
-    handlers.current = { execute, format };
+    const handlers = useRef({ execute, explain, format });
+    handlers.current = { execute, explain, format };
 
     // 打开就要执行的标签（如“查询前 1000 行”），等编辑器和连接都就绪后执行一次。
     const pendingAutoRun = useRef(false);
@@ -200,41 +241,42 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
     useEffect(() => {
         const model = editorRef.current?.getModel();
         const api = monacoRef.current;
-        if (!model || !api || run?.status !== 'done' || !run.result) return;
+        if (!model || !api || run?.status !== 'done') return;
         const ranges = statementRanges(run.sql, databaseType);
-        const markers = run.result.results
-            .filter((r) => r.error && !r.cancelled)
-            .map((r) => {
-                const statementStart =
-                    run.offset + (ranges[r.index]?.start ?? 0);
-                const start = Math.min(
-                    statementStart + (r.errorOffset ?? 0),
-                    model.getValueLength()
-                );
-                const from = model.getPositionAt(start);
-                const word = model.getWordAtPosition(from);
-                const end =
-                    r.errorOffset === undefined
-                        ? model.getPositionAt(
-                              statementStart +
-                                  (ranges[r.index]?.text.length ?? 1)
-                          )
-                        : word
-                          ? { ...from, column: word.endColumn }
-                          : { ...from, column: from.column + 1 };
-                return {
-                    severity: api.MarkerSeverity.Error,
-                    message: r.error!,
-                    startLineNumber: from.lineNumber,
-                    startColumn: from.column,
-                    endLineNumber: end.lineNumber,
-                    endColumn: end.column,
-                };
-            });
+        // 有出错位置时标出那个词，没有时标出整条语句。
+        const marker = (index: number, message: string, at?: number) => {
+            const statementStart = run.offset + (ranges[index]?.start ?? 0);
+            const from = model.getPositionAt(
+                Math.min(statementStart + (at ?? 0), model.getValueLength())
+            );
+            const word = model.getWordAtPosition(from);
+            const end =
+                at === undefined
+                    ? model.getPositionAt(
+                          statementStart + (ranges[index]?.text.length ?? 1)
+                      )
+                    : word
+                      ? { ...from, column: word.endColumn }
+                      : { ...from, column: from.column + 1 };
+            return {
+                severity: api.MarkerSeverity.Error,
+                message,
+                startLineNumber: from.lineNumber,
+                startColumn: from.column,
+                endLineNumber: end.lineNumber,
+                endColumn: end.column,
+            };
+        };
+        const markers = run.plan?.error
+            ? [marker(0, run.plan.error, run.plan.errorOffset)]
+            : (run.result?.results ?? [])
+                  .filter((r) => r.error && !r.cancelled)
+                  .map((r) => marker(r.index, r.error!, r.errorOffset));
         api.editor.setModelMarkers(model, MARKER_OWNER, markers);
     }, [run, databaseType]);
 
     const projectId = getTabsProjectId();
+    const aiAvailable = useAiEntryAvailable();
     const [historyOpen, setHistoryOpen] = useState(
         () => localStorage.getItem(HISTORY_OPEN_KEY) === '1'
     );
@@ -318,6 +360,12 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                 onExecute={() => execute('auto')}
                 onExecuteAll={() => execute('all')}
                 onCancel={() => cancelRun(tab.id)}
+                onExplain={explain}
+                analyzeUnsupported={
+                    databaseType === DatabaseType.CLICKHOUSE
+                        ? 'ClickHouse 不支持，只能看执行计划'
+                        : undefined
+                }
                 onFormat={format}
                 onFavorite={favorite}
                 historyOpen={historyOpen}
@@ -379,6 +427,17 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                                                 handlers.current.execute('all'),
                                         });
                                         editor.addAction({
+                                            id: 'dbdraft.query.explain',
+                                            label: '执行计划',
+                                            keybindings: [
+                                                KeyMod.CtrlCmd |
+                                                    KeyMod.Shift |
+                                                    KeyCode.KeyE,
+                                            ],
+                                            run: () =>
+                                                handlers.current.explain(false),
+                                        });
+                                        editor.addAction({
                                             id: 'dbdraft.query.format',
                                             label: '格式化',
                                             keybindings: [
@@ -415,7 +474,31 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                         </ResizablePanel>
                         <ResizableHandle />
                         <ResizablePanel defaultSize={45} minSize={10}>
-                            <ResultPanel tabId={tab.id} run={run} />
+                            <ResultPanel
+                                tabId={tab.id}
+                                run={run}
+                                planActions={
+                                    aiAvailable && run?.plan?.raw ? (
+                                        <Button
+                                            variant="ghost"
+                                            className="h-6 gap-1 px-2 text-xs"
+                                            title="把语句和执行计划填进 AI 助手的输入框，补充后自己发送"
+                                            onClick={() =>
+                                                run.plan &&
+                                                askAiExplainPlan(
+                                                    run.plan,
+                                                    databaseTypeToLabelMap[
+                                                        databaseType
+                                                    ]
+                                                )
+                                            }
+                                        >
+                                            <Sparkles className="size-3 text-primary" />
+                                            让 AI 分析
+                                        </Button>
+                                    ) : null
+                                }
+                            />
                         </ResizablePanel>
                     </ResizablePanelGroup>
                 </div>

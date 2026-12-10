@@ -3,6 +3,7 @@ import type { DatabaseType } from '@/lib/domain/database-type';
 import {
     desktopBridge,
     type DatabaseConnection,
+    type ExplainResult,
     type QueryExecuteResult,
 } from '@/lib/desktop/desktop-bridge';
 import { getTabsProjectId, onTabReleased } from './query-tabs-store';
@@ -23,6 +24,9 @@ export interface QueryRun {
     finishedAt?: number;
     cancelling?: boolean;
     result?: QueryExecuteResult;
+    /** 分析执行计划：只看计划，或实际执行并分析。 */
+    explain?: 'plan' | 'analyze';
+    plan?: ExplainResult;
     /** 整次执行失败（连不上、只读拦截等），不是某条语句的错误。 */
     error?: string;
     /** 正在取下一批。 */
@@ -141,6 +145,56 @@ export const runQuery = async ({
         return;
     }
     set(tabId, next);
+};
+
+export const explainQuery = async ({
+    tabId,
+    databaseType,
+    connection,
+    sql,
+    offset,
+    analyze,
+}: {
+    tabId: string;
+    databaseType: DatabaseType;
+    connection: DatabaseConnection;
+    sql: string;
+    offset: number;
+    analyze: boolean;
+}) => {
+    const bridge = desktopBridge?.query;
+    if (!bridge?.explain || isRunning(tabId) || !sql.trim()) return;
+    const token = (tokens.get(tabId) ?? 0) + 1;
+    tokens.set(tabId, token);
+    const base: QueryRun = {
+        status: 'running',
+        scope: 'statement',
+        sql,
+        offset,
+        startedAt: Date.now(),
+        explain: analyze ? 'analyze' : 'plan',
+    };
+    set(tabId, base);
+    let next: QueryRun;
+    try {
+        await fetches.get(tabId)?.catch(() => {});
+        const plan = await bridge.explain({
+            tabId,
+            databaseType,
+            connection,
+            sql,
+            analyze,
+        });
+        next = { ...base, status: 'done', plan, finishedAt: Date.now() };
+    } catch (error) {
+        next = {
+            ...base,
+            status: 'done',
+            error: cleanIpcError(error),
+            finishedAt: Date.now(),
+        };
+    }
+    if (tokens.get(tabId) === token) set(tabId, next);
 };
 
 export const cancelRun = async (tabId: string) => {

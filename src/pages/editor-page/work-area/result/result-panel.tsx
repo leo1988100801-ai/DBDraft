@@ -7,6 +7,7 @@ import {
 } from '@/lib/desktop/query/query-run-store';
 import { QueryResultSummary } from '../query-tab/query-result-summary';
 import { ResultGrid, type ServerSort } from './result-grid';
+import { PlanView } from './plan-view';
 
 const MESSAGES = -1;
 
@@ -16,6 +17,8 @@ export interface ResultPanelProps {
     /** 没执行过时的提示。 */
     placeholder?: React.ReactNode;
     serverSort?: ServerSort;
+    /** 执行计划页标题栏右侧的额外按钮 */
+    planActions?: React.ReactNode;
 }
 
 /** 执行结果：每条返回行的语句一页，另有一页“消息”列出每条语句的情况。 */
@@ -24,6 +27,7 @@ export const ResultPanel: React.FC<ResultPanelProps> = ({
     run,
     placeholder,
     serverSort,
+    planActions,
 }) => {
     const results = run?.result?.results ?? [];
     const pages = results.filter((r) => r.columns?.length);
@@ -39,6 +43,10 @@ export const ResultPanel: React.FC<ResultPanelProps> = ({
         );
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [queryId]);
+
+    if (run?.status === 'done' && run.plan && !run.plan.error) {
+        return <PlanView plan={run.plan} actions={planActions} />;
+    }
 
     if (!run || run.status === 'running' || run.error || !run.result) {
         return run ? (

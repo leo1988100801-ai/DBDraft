@@ -120,8 +120,14 @@ async function openSession(conn, { databaseType } = {}) {
         await client.query({ text: setup.join(';\n'), rowMode: 'array' })
     );
     const backendId = sets[sets.length - 1].rows[0]?.[0];
+    // 只读事务的回滚不等完成，查事务状态前要先等它。
+    let pendingRollback = Promise.resolve();
     return {
         alive: () => alive,
+        inTransaction: async () => {
+            await pendingRollback;
+            return client.getTransactionStatus() !== 'I';
+        },
         cancel: async () => {
             if (cockroach) {
                 return cancelOn(
@@ -153,7 +159,7 @@ async function openSession(conn, { databaseType } = {}) {
             const endTx = () => {
                 if (!txOpen) return;
                 txOpen = false;
-                client.query('ROLLBACK').catch(() => {});
+                pendingRollback = client.query('ROLLBACK').catch(() => {});
             };
             const cursor = client.query(
                 new Cursor(sql, null, { rowMode: 'array', types: typeParsers })

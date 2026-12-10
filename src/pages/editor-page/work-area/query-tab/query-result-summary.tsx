@@ -25,14 +25,24 @@ export const QueryResultSummary: React.FC<{ run?: QueryRun }> = ({ run }) => {
     if (run.status === 'running') {
         return (
             <div className="p-3 text-xs text-muted-foreground">
-                正在执行{SCOPE_LABEL[run.scope]}…
+                {run.explain === 'analyze'
+                    ? '正在实际执行并分析…'
+                    : run.explain
+                      ? '正在分析执行计划…'
+                      : `正在执行${SCOPE_LABEL[run.scope]}…`}
             </div>
         );
     }
-    if (run.error) {
+    const error = run.error ?? run.plan?.error;
+    if (error) {
         return (
             <div className="whitespace-pre-wrap p-3 text-xs text-red-600">
-                {run.error}
+                {run.explain ? (
+                    <div className="mb-1 font-mono text-muted-foreground">
+                        {preview(run.plan?.statement ?? run.sql)}
+                    </div>
+                ) : null}
+                {error}
             </div>
         );
     }

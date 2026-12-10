@@ -6,6 +6,8 @@ const {
 } = require('../connection.cjs');
 const { mysqlKind } = require('../convert.cjs');
 
+const SERVER_STATUS_IN_TRANS = 1;
+
 const toColumns = (fields) =>
     (fields ?? []).map((f) => ({ name: f.name, kind: mysqlKind(f) }));
 
@@ -84,6 +86,9 @@ async function openSession(conn, { keep = false } = {}) {
     const cancel = () => killQuery(conn, connection.threadId);
     return {
         alive: () => alive,
+        // 服务端每次回应都带状态位，第 1 位表示在事务中。
+        inTransaction: async () =>
+            (connection.connection.serverStatus & SERVER_STATUS_IN_TRANS) !== 0,
         cancel,
         query: async (sql) => {
             const [rows, fields] = await connection.query({

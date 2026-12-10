@@ -174,6 +174,7 @@ async function openSession(conn, { keep = false } = {}) {
 
     return {
         alive: () => true,
+        inTransaction: async () => false,
         cancel,
         query: async (sql) => {
             const resultSet = await client.query({

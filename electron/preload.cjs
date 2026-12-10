@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
     },
     query: {
         execute: (request) => ipcRenderer.invoke('query:execute', request),
+        explain: (request) => ipcRenderer.invoke('query:explain', request),
         fetchMore: (request) => ipcRenderer.invoke('query:fetch-more', request),
         cancel: (request) => ipcRenderer.invoke('query:cancel', request),
         closeResult: (request) =>

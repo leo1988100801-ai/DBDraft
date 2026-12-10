@@ -73,6 +73,43 @@ export interface QueryTabRequest {
     tabId: string;
 }
 
+/** 执行计划的一步。有循环时行数和耗时已乘上执行次数。 */
+export interface PlanNode {
+    label: string;
+    /** 表或索引 */
+    object?: string;
+    /** 条件、排序键、缓存命中等说明 */
+    details: string[];
+    /** 估算行数 */
+    rows?: number;
+    cost?: number;
+    actualRows?: number;
+    /** 含子步骤的实际耗时（毫秒） */
+    actualMs?: number;
+    loops?: number;
+    fullScan?: boolean;
+    /** 实际执行时没有走到这一步 */
+    neverExecuted?: boolean;
+    children: PlanNode[];
+}
+
+export interface ExplainResult {
+    statement: string;
+    analyze: boolean;
+    ms: number;
+    error?: string;
+    /** 出错位置：语句内从 0 开始的字符偏移 */
+    errorOffset?: number;
+    format?: 'json' | 'text';
+    /** 数据库返回的原文（JSON 已格式化） */
+    raw?: string;
+    root?: PlanNode;
+    planningMs?: number;
+    totalMs?: number;
+    /** 解析不了，只有原文 */
+    parseFailed?: boolean;
+}
+
 export interface QueryBridge {
     execute: (
         request: QueryTabRequest & {
@@ -81,6 +118,15 @@ export interface QueryBridge {
             sql: string;
         }
     ) => Promise<QueryExecuteResult>;
+    /** 分析一条语句的执行计划；analyze 为真时实际执行（只允许查询） */
+    explain: (
+        request: QueryTabRequest & {
+            databaseType: DatabaseType;
+            connection: DatabaseConnection;
+            sql: string;
+            analyze?: boolean;
+        }
+    ) => Promise<ExplainResult>;
     /** 取最后一条语句的下一批结果 */
     fetchMore: (
         request: QueryTabRequest & { queryId: string }
