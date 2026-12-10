@@ -8,6 +8,8 @@ import {
 import { QueryResultSummary } from '../query-tab/query-result-summary';
 import { ResultGrid, type ServerSort } from './result-grid';
 import { PlanView } from './plan-view';
+import { ExportMenu, type ExportContext } from './export-menu';
+import { ExportStatus } from './export-status';
 
 const MESSAGES = -1;
 
@@ -19,15 +21,28 @@ export interface ResultPanelProps {
     serverSort?: ServerSort;
     /** 执行计划页标题栏右侧的额外按钮 */
     planActions?: React.ReactNode;
+    /** 有它时结果网格上显示“导出” */
+    exportContext?: ExportContext;
 }
 
-/** 执行结果：每条返回行的语句一页，另有一页“消息”列出每条语句的情况。 */
-export const ResultPanel: React.FC<ResultPanelProps> = ({
+/** 执行结果，底部是这个标签的导出进度。 */
+export const ResultPanel: React.FC<ResultPanelProps> = (props) => (
+    <div className="flex h-full min-h-0 flex-col">
+        <div className="min-h-0 flex-1">
+            <ResultBody {...props} />
+        </div>
+        <ExportStatus tabId={props.tabId} />
+    </div>
+);
+
+/** 每条返回行的语句一页，另有一页“消息”列出每条语句的情况。 */
+const ResultBody: React.FC<ResultPanelProps> = ({
     tabId,
     run,
     placeholder,
     serverSort,
     planActions,
+    exportContext,
 }) => {
     const results = run?.result?.results ?? [];
     const pages = results.filter((r) => r.columns?.length);
@@ -127,6 +142,26 @@ export const ResultPanel: React.FC<ResultPanelProps> = ({
                                 : undefined
                         }
                         serverSort={serverSort}
+                        toolbarExtra={
+                            exportContext
+                                ? ({ getRows, count, filtered }) => (
+                                      <ExportMenu
+                                          tabId={tabId}
+                                          context={exportContext}
+                                          columns={current.columns ?? []}
+                                          statement={current.statement}
+                                          getRows={getRows}
+                                          rowCount={count}
+                                          partial={
+                                              filtered ||
+                                              !(current.done ?? true) ||
+                                              !!current.limited ||
+                                              !!current.truncated
+                                          }
+                                      />
+                                  )
+                                : undefined
+                        }
                     />
                 ) : (
                     <div className="h-full overflow-auto">

@@ -26,6 +26,10 @@ const agentProgressListeners = new Set();
 ipcRenderer.on('ai:agent-progress', (_event, payload) => {
     agentProgressListeners.forEach((listener) => listener(payload));
 });
+const exportProgressListeners = new Set();
+ipcRenderer.on('export:progress', (_event, payload) => {
+    exportProgressListeners.forEach((listener) => listener(payload));
+});
 
 contextBridge.exposeInMainWorld('chartdbDesktop', {
     fetchMetadata: (request) =>
@@ -57,6 +61,23 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
     catalog: {
         children: (request) => ipcRenderer.invoke('catalog:children', request),
         ddl: (request) => ipcRenderer.invoke('catalog:ddl', request),
+    },
+    exports: {
+        chooseFile: (request) =>
+            ipcRenderer.invoke('export:choose-file', request),
+        query: (request) => ipcRenderer.invoke('export:query', request),
+        beginResult: (request) =>
+            ipcRenderer.invoke('export:begin-result', request),
+        writeResult: (request) =>
+            ipcRenderer.invoke('export:write-result', request),
+        finishResult: (request) =>
+            ipcRenderer.invoke('export:finish-result', request),
+        cancel: (request) => ipcRenderer.invoke('export:cancel', request),
+        reveal: (request) => ipcRenderer.invoke('export:reveal', request),
+        onProgress: (listener) => {
+            exportProgressListeners.add(listener);
+            return () => exportProgressListeners.delete(listener);
+        },
     },
     projects: {
         chooseNewPath: (suggestedName) =>

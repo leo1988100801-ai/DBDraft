@@ -236,6 +236,21 @@ export const TableDataTab: React.FC<TableDataTabProps> = ({ tab }) => {
                             query(where, next);
                         },
                     }}
+                    exportContext={{
+                        databaseType,
+                        connection: profile
+                            ? {
+                                  ...queryConnection(
+                                      databaseType,
+                                      profile,
+                                      tab.database
+                                  ),
+                                  readOnly: true,
+                              }
+                            : undefined,
+                        name: table.name,
+                        table: name,
+                    }}
                 />
             </div>
         </div>

@@ -64,6 +64,12 @@ export interface ResultGridProps {
     onLoadMore?: () => void;
     /** 表数据标签：点列头改 ORDER BY 重新查询，而不是在已取到的行里排序。 */
     serverSort?: ServerSort;
+    /** 工具栏右侧的额外按钮；拿到的是显示的行（筛选、排序之后）。 */
+    toolbarExtra?: (view: {
+        getRows: () => QueryCell[][];
+        count: number;
+        filtered: boolean;
+    }) => React.ReactNode;
 }
 
 const copyText = async (
@@ -89,6 +95,7 @@ export const ResultGrid: React.FC<ResultGridProps> = ({
     loadError,
     onLoadMore,
     serverSort,
+    toolbarExtra,
 }) => {
     const { toast } = useToast();
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -353,6 +360,11 @@ export const ResultGrid: React.FC<ResultGridProps> = ({
                         <Copy className="size-3.5" />
                         复制 Markdown
                     </Button>
+                    {toolbarExtra?.({
+                        getRows: () => view.map((i) => rows[i]),
+                        count: view.length,
+                        filtered: !!filter.trim(),
+                    })}
                 </div>
             </div>
             <ContextMenu>

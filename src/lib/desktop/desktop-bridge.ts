@@ -191,6 +191,80 @@ export interface CatalogBridge {
     }) => Promise<string>;
 }
 
+export type ExportFormat = 'csv' | 'xlsx' | 'json' | 'markdown' | 'sql';
+
+export interface ExportOptions {
+    /** CSV 分隔符 */
+    delimiter?: ',' | '\t' | ';' | '|';
+    /** CSV 是否写列名 */
+    header?: boolean;
+    /** CSV 开头写 BOM，Excel 打开中文不乱码 */
+    bom?: boolean;
+    /** CSV 里空值的写法 */
+    nullText?: '' | 'NULL';
+    /** JSON 写成一个数组，或一行一条 */
+    style?: 'array' | 'lines';
+    /** INSERT 语句的表名 */
+    table?: string;
+    rowsPerInsert?: number;
+    /** Excel 超过一个工作表的行数时：续到下一个工作表，或停止 */
+    overflow?: 'split' | 'stop';
+}
+
+export interface ExportSummary {
+    rows: number;
+    bytes: number;
+    /** 文件名（不含目录） */
+    file: string;
+    ms: number;
+    sheets?: number;
+    /** Excel 写满一个工作表后停止了 */
+    full?: boolean;
+    /** 超过 Excel 单元格上限被截断的单元格数 */
+    truncatedCells?: number;
+    /** 只有预览、不完整的二进制值个数 */
+    binaryPreviews?: number;
+}
+
+interface ExportTarget {
+    jobId: string;
+    /** 保存对话框返回的凭据 */
+    token: string;
+    databaseType: DatabaseType;
+    format: ExportFormat;
+    options: ExportOptions;
+}
+
+export interface ExportBridge {
+    /** 弹出保存对话框；取消时返回 null */
+    chooseFile: (request: {
+        name: string;
+        format: ExportFormat;
+    }) => Promise<{ token: string; name: string } | null>;
+    /** 整条查询导出：在单独的只读会话里重新执行 */
+    query: (
+        request: ExportTarget & {
+            connection: DatabaseConnection;
+            sql: string;
+        }
+    ) => Promise<ExportSummary>;
+    beginResult: (
+        request: ExportTarget & { columns: QueryColumn[] }
+    ) => Promise<void>;
+    writeResult: (request: {
+        jobId: string;
+        rows: QueryCell[][];
+    }) => Promise<{ written: number; full: boolean }>;
+    finishResult: (request: { jobId: string }) => Promise<ExportSummary>;
+    cancel: (request: {
+        jobId: string;
+    }) => Promise<{ status: 'idle' | 'cancelled' }>;
+    reveal: (request: { jobId: string }) => Promise<boolean>;
+    onProgress: (
+        listener: (progress: { jobId: string; rows: number }) => void
+    ) => () => void;
+}
+
 export interface ConnectionRef {
     scope: string;
     id: string;
@@ -264,6 +338,7 @@ export interface DesktopBridge {
     connections?: ConnectionSecretsBridge;
     query?: QueryBridge;
     catalog?: CatalogBridge;
+    exports?: ExportBridge;
     projects?: ProjectFilesBridge;
     ai?: AiBridge;
 }

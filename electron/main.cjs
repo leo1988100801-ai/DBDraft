@@ -2,6 +2,7 @@ const {
     app,
     BrowserWindow,
     Menu,
+    dialog,
     ipcMain,
     nativeTheme,
     net,
@@ -17,6 +18,7 @@ const {
     closeAll: closeAllSessions,
 } = require('./db/sessions.cjs');
 const { registerQueryIpc } = require('./db/ipc.cjs');
+const { cancelOwnerExports } = require('./db/export/jobs.cjs');
 const {
     registerProjectIpc,
     handleSecondInstance,
@@ -216,10 +218,12 @@ function createWindow({ splash = null } = {}) {
     // 页面重新加载后标签都没了，它们的数据库会话也一起释放。
     const sessionOwner = win.webContents.id;
     win.webContents.on('did-navigate', () => {
+        cancelOwnerExports(sessionOwner).catch(() => {});
         closeOwnerSessions(sessionOwner).catch(() => {});
     });
     win.on('closed', () => {
         if (mainWindow === win) mainWindow = null;
+        cancelOwnerExports(sessionOwner).catch(() => {});
         closeOwnerSessions(sessionOwner).catch(() => {});
     });
     if (splash) revealAfterSplash(win, splash);
@@ -282,7 +286,13 @@ if (!app.requestSingleInstanceLock()) {
         });
 
         registerConnectionSecretsIpc(ipcMain, guardInternal);
-        registerQueryIpc(ipcMain, guardInternal, { withSavedPassword });
+        registerQueryIpc(ipcMain, guardInternal, {
+            withSavedPassword,
+            dialog,
+            shell,
+            app,
+            BrowserWindow,
+        });
         registerProjectIpc(ipcMain, guardInternal);
         registerAiIpc(ipcMain, guardInternal);
 

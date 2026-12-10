@@ -498,6 +498,17 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                                         </Button>
                                     ) : null
                                 }
+                                exportContext={{
+                                    databaseType,
+                                    connection: profile
+                                        ? queryConnection(
+                                              databaseType,
+                                              profile,
+                                              tab.database
+                                          )
+                                        : undefined,
+                                    name: '查询结果',
+                                }}
                             />
                         </ResizablePanel>
                     </ResizablePanelGroup>
