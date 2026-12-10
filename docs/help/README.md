@@ -7,6 +7,7 @@
 | [安装与新建项目](./getting-started.md)             | 下载安装、新建和打开项目、保存                                 |
 | [数据库连接](./connections.md)                     | 新建连接、密码保存、导入结构、对比结构                         |
 | [建模与查看](./modeling.md)                        | 表分组、分组 ER 图、ER 视图、大表编辑器                        |
+| [查询数据](./query.md)                             | 对象树、查询标签、编写和执行 SQL、结果、表数据、历史和收藏     |
 | [对比、同步与导出](./compare-and-sync.md)          | 与数据库比较、同步到数据库或模型、导出                         |
 | [AI 助手](./ai-assistant.md)                       | 开启、配置模型、变更提案、截图和文件、项目规范与记忆、对话记录 |
 | [Skill、插件与外部 Agent](./skills-and-plugins.md) | Skill 管理和市场、插件市场、委派外部 Agent                     |

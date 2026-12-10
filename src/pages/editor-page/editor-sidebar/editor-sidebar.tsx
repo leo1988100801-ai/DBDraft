@@ -142,7 +142,7 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = () => {
             ...(desktopBridge
                 ? [
                       {
-                          title: '数据库连接',
+                          title: '数据库',
                           icon: Database,
                           onClick: () => {
                               showSidePanel();

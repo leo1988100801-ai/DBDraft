@@ -1,0 +1,209 @@
+import React, { useEffect, useState } from 'react';
+import {
+    History,
+    Loader2,
+    Play,
+    PlayCircle,
+    Square,
+    Star,
+    WandSparkles,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/button/button';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/select/select';
+import {
+    connectionEnvLabel,
+    connectionEnvStyle,
+} from '@/lib/desktop/connection-env';
+import { toProjectConnection } from '@/lib/desktop/project/project-file';
+import type { ConnectionProfile } from '@/lib/desktop/connection-profiles';
+import type { QueryRun } from '@/lib/desktop/query/query-run-store';
+
+export interface QueryToolbarProps {
+    profiles: ConnectionProfile[];
+    profile?: ConnectionProfile;
+    database?: string;
+    run?: QueryRun;
+    onSelectConnection: (id: string) => void;
+    onExecute: () => void;
+    onExecuteAll: () => void;
+    onCancel: () => void;
+    onFormat: () => void;
+    onFavorite: () => void;
+    historyOpen: boolean;
+    onToggleHistory: () => void;
+}
+
+const Elapsed: React.FC<{ since: number }> = ({ since }) => {
+    const [now, setNow] = useState(Date.now());
+    useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 200);
+        return () => clearInterval(timer);
+    }, []);
+    return <>{((now - since) / 1000).toFixed(1)} 秒</>;
+};
+
+export const QueryToolbar: React.FC<QueryToolbarProps> = ({
+    profiles,
+    profile,
+    database,
+    run,
+    onSelectConnection,
+    onExecute,
+    onExecuteAll,
+    onCancel,
+    onFormat,
+    onFavorite,
+    historyOpen,
+    onToggleHistory,
+}) => {
+    const saved = profile ? toProjectConnection(profile) : undefined;
+    const running = run?.status === 'running';
+    return (
+        <div
+            data-env={saved?.env}
+            className={cn(
+                'flex h-9 shrink-0 items-center gap-1.5 border-b px-2',
+                saved && saved.env !== 'dev' && 'border-b-2',
+                saved && connectionEnvStyle[saved.env].border
+            )}
+        >
+            <Select
+                value={profile?.id ?? ''}
+                onValueChange={onSelectConnection}
+                disabled={running}
+            >
+                <SelectTrigger
+                    className="h-7 w-48 text-xs"
+                    aria-label="选择连接"
+                >
+                    <SelectValue placeholder="选择连接" />
+                </SelectTrigger>
+                <SelectContent>
+                    {profiles.map((p) => {
+                        const env = toProjectConnection(p).env;
+                        return (
+                            <SelectItem
+                                key={p.id}
+                                value={p.id}
+                                className="text-xs"
+                            >
+                                <span className="flex items-center gap-1.5">
+                                    <span
+                                        className={cn(
+                                            'size-2 rounded-full',
+                                            connectionEnvStyle[env].badge
+                                        )}
+                                    />
+                                    {p.name}
+                                </span>
+                            </SelectItem>
+                        );
+                    })}
+                </SelectContent>
+            </Select>
+            {saved ? (
+                <>
+                    <span
+                        className={cn(
+                            'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium',
+                            connectionEnvStyle[saved.env].badge
+                        )}
+                    >
+                        {connectionEnvLabel[saved.env]}
+                    </span>
+                    {saved.readOnly ? (
+                        <span
+                            className="shrink-0 rounded border px-1 py-0.5 text-[10px] text-muted-foreground"
+                            title="只读连接：只能执行查询，数据库端会话也设为只读"
+                        >
+                            只读
+                        </span>
+                    ) : null}
+                    {database && database !== saved.database ? (
+                        <span className="truncate text-xs text-muted-foreground">
+                            库：{database}
+                        </span>
+                    ) : null}
+                </>
+            ) : null}
+            <div className="mx-1 h-4 w-px bg-border" />
+            <Button
+                variant="ghost"
+                className="h-7 gap-1 px-2 text-xs"
+                disabled={!profile || running}
+                title="执行光标所在的语句，有选中内容时执行选中部分（Ctrl+Enter）"
+                onClick={onExecute}
+            >
+                <Play className="size-3.5 text-emerald-600" />
+                执行
+            </Button>
+            <Button
+                variant="ghost"
+                className="h-7 gap-1 px-2 text-xs"
+                disabled={!profile || running}
+                title="依次执行全部语句（Ctrl+Shift+Enter）"
+                onClick={onExecuteAll}
+            >
+                <PlayCircle className="size-3.5 text-emerald-600" />
+                执行全部
+            </Button>
+            <Button
+                variant="ghost"
+                className="h-7 gap-1 px-2 text-xs"
+                disabled={!running || run?.cancelling}
+                title="取消正在执行的语句"
+                onClick={onCancel}
+            >
+                <Square className="size-3.5 text-red-600" />
+                取消
+            </Button>
+            <Button
+                variant="ghost"
+                className="h-7 gap-1 px-2 text-xs"
+                title="格式化全部，有选中内容时只格式化选中部分（Shift+Alt+F）"
+                onClick={onFormat}
+            >
+                <WandSparkles className="size-3.5" />
+                格式化
+            </Button>
+            <div className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+                {running ? (
+                    <>
+                        <Loader2 className="size-3.5 animate-spin" />
+                        {run?.cancelling ? '正在取消…' : '正在执行…'}
+                        <Elapsed since={run!.startedAt} />
+                    </>
+                ) : null}
+                <Button
+                    variant="ghost"
+                    className="h-7 gap-1 px-2 text-xs"
+                    title="收藏编辑器里的 SQL，有选中内容时只收藏选中部分"
+                    onClick={onFavorite}
+                >
+                    <Star className="size-3.5" />
+                    收藏
+                </Button>
+                <Button
+                    variant="ghost"
+                    className={cn(
+                        'h-7 gap-1 px-2 text-xs',
+                        historyOpen && 'bg-accent'
+                    )}
+                    aria-pressed={historyOpen}
+                    title="执行历史和收藏（只保存在本机）"
+                    onClick={onToggleHistory}
+                >
+                    <History className="size-3.5" />
+                    历史
+                </Button>
+            </div>
+        </div>
+    );
+};

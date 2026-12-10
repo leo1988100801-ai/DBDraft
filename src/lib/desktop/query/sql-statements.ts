@@ -1,0 +1,145 @@
+import { DatabaseType } from '@/lib/domain/database-type';
+
+// 与主进程 electron/db/sql-split.cjs 的拆分规则一致，另外记下每条语句在原文里的位置，
+// 供编辑器找“光标所在的语句”。
+
+export interface StatementRange {
+    /** 语句在原文中的起止位置（不含分号，去掉首尾空白）。 */
+    start: number;
+    end: number;
+    text: string;
+}
+
+const isPgLike = (type: DatabaseType) =>
+    type === DatabaseType.POSTGRESQL || type === DatabaseType.COCKROACHDB;
+const isMySQLLike = (type: DatabaseType) =>
+    type === DatabaseType.MYSQL || type === DatabaseType.MARIADB;
+const identChar = /[A-Za-z0-9_$]/;
+
+const skipComment = (sql: string, i: number, type: DatabaseType) => {
+    const c = sql[i];
+    const d = sql[i + 1];
+    if ((c === '-' && d === '-') || (c === '#' && isMySQLLike(type))) {
+        const end = sql.indexOf('\n', i);
+        return end === -1 ? sql.length : end + 1;
+    }
+    if (c === '/' && d === '*') {
+        let depth = 1;
+        let j = i + 2;
+        while (j < sql.length && depth > 0) {
+            if (isPgLike(type) && sql[j] === '/' && sql[j + 1] === '*') {
+                depth += 1;
+                j += 2;
+            } else if (sql[j] === '*' && sql[j + 1] === '/') {
+                depth -= 1;
+                j += 2;
+            } else {
+                j += 1;
+            }
+        }
+        return j;
+    }
+    return -1;
+};
+
+const skipQuoted = (sql: string, i: number, type: DatabaseType) => {
+    const c = sql[i];
+    if (isPgLike(type) && c === '$' && !identChar.test(sql[i - 1] ?? '')) {
+        const tag = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
+        if (tag) {
+            const end = sql.indexOf(tag[0], i + tag[0].length);
+            return end === -1 ? sql.length : end + tag[0].length;
+        }
+        return -1;
+    }
+    const quotes = isPgLike(type) ? `'"` : `'"\``;
+    if (!quotes.includes(c)) return -1;
+    const backslash =
+        c !== '`' &&
+        (!isPgLike(type) ||
+            (c === "'" &&
+                /[Ee]/.test(sql[i - 1] ?? '') &&
+                !identChar.test(sql[i - 2] ?? '')));
+    let j = i + 1;
+    while (j < sql.length) {
+        if (backslash && sql[j] === '\\') {
+            j += 2;
+        } else if (sql[j] === c) {
+            if (sql[j + 1] === c) {
+                j += 2;
+            } else {
+                return j + 1;
+            }
+        } else {
+            j += 1;
+        }
+    }
+    return sql.length;
+};
+
+export const statementRanges = (
+    sql: string,
+    type: DatabaseType
+): StatementRange[] => {
+    const ranges: StatementRange[] = [];
+    let start = 0;
+    let hasCode = false;
+    let i = 0;
+    const flush = (end: number) => {
+        if (hasCode) {
+            const raw = sql.slice(start, end);
+            const lead = raw.length - raw.trimStart().length;
+            const text = raw.trim();
+            ranges.push({
+                start: start + lead,
+                end: start + lead + text.length,
+                text,
+            });
+        }
+        hasCode = false;
+    };
+    while (i < sql.length) {
+        const comment = skipComment(sql, i, type);
+        if (comment !== -1) {
+            i = comment;
+            continue;
+        }
+        const quoted = skipQuoted(sql, i, type);
+        if (quoted !== -1) {
+            hasCode = true;
+            i = quoted;
+            continue;
+        }
+        if (sql[i] === ';') {
+            flush(i);
+            start = i + 1;
+        } else if (!/\s/.test(sql[i])) {
+            hasCode = true;
+        }
+        i += 1;
+    }
+    flush(sql.length);
+    return ranges;
+};
+
+/**
+ * 光标所在的语句：光标在语句里，或在它结尾的同一行（如分号后面）时算这一条；
+ * 在两条语句之间的其他位置时取下一条，后面没有了取上一条。
+ */
+export const statementAt = (
+    sql: string,
+    ranges: StatementRange[],
+    offset: number
+): StatementRange | undefined => {
+    let previous: StatementRange | undefined;
+    for (const range of ranges) {
+        if (offset >= range.start && offset <= range.end) return range;
+        if (range.start > offset) {
+            const sameLine =
+                previous && !sql.slice(previous.end, offset).includes('\n');
+            return sameLine ? previous : range;
+        }
+        previous = range;
+    }
+    return previous;
+};

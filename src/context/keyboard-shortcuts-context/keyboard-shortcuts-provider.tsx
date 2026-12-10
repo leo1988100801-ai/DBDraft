@@ -14,6 +14,7 @@ import {
     getProjectState,
     saveProjectNow,
 } from '@/lib/desktop/project/project-store';
+import { useDiagramTabActive } from '@/lib/desktop/query/query-tabs-store';
 
 export const KeyboardShortcutsProvider: React.FC<React.PropsWithChildren> = ({
     children,
@@ -23,22 +24,26 @@ export const KeyboardShortcutsProvider: React.FC<React.PropsWithChildren> = ({
     const { updateDiagramUpdatedAt } = useChartDB();
     const { toggleSidePanel } = useLayout();
     const { fitView } = useReactFlow();
+    // 撤销、重做和“显示全部”只作用于关系图，查询标签在前台时不响应。
+    const diagramActive = useDiagramTabActive();
 
     useHotkeys(
         keyboardShortcutsForOS[KeyboardShortcutAction.REDO].keyCombination,
         redo,
         {
             preventDefault: true,
+            enabled: diagramActive,
         },
-        [redo]
+        [redo, diagramActive]
     );
     useHotkeys(
         keyboardShortcutsForOS[KeyboardShortcutAction.UNDO].keyCombination,
         undo,
         {
             preventDefault: true,
+            enabled: diagramActive,
         },
-        [undo]
+        [undo, diagramActive]
     );
     useHotkeys(
         keyboardShortcutsForOS[KeyboardShortcutAction.OPEN_DIAGRAM]
@@ -85,8 +90,9 @@ export const KeyboardShortcutsProvider: React.FC<React.PropsWithChildren> = ({
         },
         {
             preventDefault: true,
+            enabled: diagramActive,
         },
-        [fitView]
+        [fitView, diagramActive]
     );
 
     return (

@@ -48,6 +48,8 @@ export interface QueryStatementResult {
     truncated?: boolean;
     affectedRows?: number;
     error?: string;
+    /** 出错位置：语句内从 0 开始的字符偏移 */
+    errorOffset?: number;
     cancelled?: boolean;
     ms: number;
 }
@@ -91,6 +93,56 @@ export interface QueryBridge {
     ) => Promise<void>;
     /** 关闭标签时释放它的数据库会话 */
     closeTab: (request: QueryTabRequest) => Promise<void>;
+}
+
+export type CatalogKind =
+    | 'database'
+    | 'schema'
+    | 'table'
+    | 'view'
+    | 'materializedView'
+    | 'dictionary'
+    | 'function'
+    | 'procedure'
+    | 'column'
+    | 'index';
+
+/** 对象树的一个节点 */
+export interface CatalogItem {
+    kind: CatalogKind;
+    name: string;
+    /** 字段类型、函数参数、索引的列、ClickHouse 表引擎等 */
+    detail?: string;
+    comment?: string;
+    /** 估算行数 */
+    rows?: number;
+    notNull?: boolean;
+    primaryKey?: boolean;
+    unique?: boolean;
+    /** PostgreSQL 函数的编号，查看定义时用 */
+    oid?: string;
+}
+
+/** 节点在树中的位置 */
+export interface CatalogRef {
+    kind: CatalogKind | 'connection';
+    database?: string;
+    schema?: string;
+    name?: string;
+    oid?: string;
+}
+
+export interface CatalogBridge {
+    children: (request: {
+        databaseType: DatabaseType;
+        connection: DatabaseConnection;
+        node: CatalogRef;
+    }) => Promise<CatalogItem[]>;
+    ddl: (request: {
+        databaseType: DatabaseType;
+        connection: DatabaseConnection;
+        item: CatalogRef;
+    }) => Promise<string>;
 }
 
 export interface ConnectionRef {
@@ -165,6 +217,7 @@ export interface DesktopBridge {
     }>;
     connections?: ConnectionSecretsBridge;
     query?: QueryBridge;
+    catalog?: CatalogBridge;
     projects?: ProjectFilesBridge;
     ai?: AiBridge;
 }

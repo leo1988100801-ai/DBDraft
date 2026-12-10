@@ -53,6 +53,10 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
             ipcRenderer.invoke('query:close-result', request),
         closeTab: (request) => ipcRenderer.invoke('query:close-tab', request),
     },
+    catalog: {
+        children: (request) => ipcRenderer.invoke('catalog:children', request),
+        ddl: (request) => ipcRenderer.invoke('catalog:ddl', request),
+    },
     projects: {
         chooseNewPath: (suggestedName) =>
             ipcRenderer.invoke('project:choose-new-path', suggestedName),

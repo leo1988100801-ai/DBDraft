@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
     ArrowDownToLine,
     Bot,
+    ChevronRight,
     Database,
     GitCompareArrows,
     KeyRound,
@@ -9,6 +10,7 @@ import {
     MoreHorizontal,
     Pencil,
     Plus,
+    RefreshCw,
     SquareTerminal,
     Trash2,
     TriangleAlert,
@@ -41,6 +43,13 @@ import {
     useConnectionStatus,
     type ConnectionProfile,
 } from '@/lib/desktop/connection-profiles';
+import {
+    forgetTabConnection,
+    openTab,
+} from '@/lib/desktop/query/query-tabs-store';
+import { clearCatalog } from '@/lib/desktop/query/catalog-store';
+import { Input } from '@/components/input/input';
+import { ObjectTree } from './object-tree';
 import { ConnectionEditDialog } from './connection-edit-dialog';
 import { LocalConnectionsDialog } from './local-connections-dialog';
 
@@ -60,6 +69,10 @@ export const ConnectionsSection: React.FC = () => {
         profile?: ConnectionProfile;
     }>({ open: false });
     const [joining, setJoining] = useState(false);
+    const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+    const [filters, setFilters] = useState<Record<string, string>>({});
+    const toggleExpanded = (id: string) =>
+        setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
     const joinable = useMemo(
         () => listJoinableLocalProfiles(databaseType),
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,7 +101,11 @@ export const ConnectionsSection: React.FC = () => {
             description: `确定删除连接「${profile.name}」吗？会删除项目里的连接信息和本机保存的密码，不会影响数据库。`,
             actionLabel: '删除',
             closeLabel: '取消',
-            onAction: () => deleteProfile(databaseType, profile.id),
+            onAction: async () => {
+                await deleteProfile(databaseType, profile.id);
+                forgetTabConnection(profile.id);
+                clearCatalog(profile.id);
+            },
         });
 
     return (
@@ -97,7 +114,7 @@ export const ConnectionsSection: React.FC = () => {
             data-testid="connections-section"
         >
             <div className="flex items-center justify-between gap-2 py-1">
-                <span className="text-sm font-semibold">数据库连接</span>
+                <span className="text-sm font-semibold">数据库</span>
                 <div className="flex gap-1.5">
                     {supported && joinable.length ? (
                         <Button
@@ -158,7 +175,32 @@ export const ConnectionsSection: React.FC = () => {
                                     )}
                                 >
                                     <div className="flex items-center gap-2">
-                                        <Database className="size-4 shrink-0 text-muted-foreground" />
+                                        <button
+                                            type="button"
+                                            aria-label={
+                                                expanded[profile.id]
+                                                    ? '收起对象'
+                                                    : '浏览对象'
+                                            }
+                                            title={
+                                                expanded[profile.id]
+                                                    ? '收起对象'
+                                                    : '浏览库里的表、视图和函数'
+                                            }
+                                            className="flex shrink-0 items-center gap-1 rounded-sm text-muted-foreground hover:text-foreground"
+                                            onClick={() =>
+                                                toggleExpanded(profile.id)
+                                            }
+                                        >
+                                            <ChevronRight
+                                                className={cn(
+                                                    'size-3.5 transition-transform',
+                                                    expanded[profile.id] &&
+                                                        'rotate-90'
+                                                )}
+                                            />
+                                            <Database className="size-4" />
+                                        </button>
                                         <span className="truncate text-sm font-medium">
                                             {profile.name}
                                         </span>
@@ -256,6 +298,59 @@ export const ConnectionsSection: React.FC = () => {
                                             对比结构
                                         </Button>
                                     </div>
+                                    {expanded[profile.id] ? (
+                                        <div className="mt-2 border-t pt-1.5">
+                                            <div className="flex items-center gap-1">
+                                                <Input
+                                                    value={
+                                                        filters[profile.id] ??
+                                                        ''
+                                                    }
+                                                    placeholder="筛选表、视图、函数"
+                                                    className="h-7 text-xs"
+                                                    onChange={(e) =>
+                                                        setFilters((prev) => ({
+                                                            ...prev,
+                                                            [profile.id]:
+                                                                e.target.value,
+                                                        }))
+                                                    }
+                                                />
+                                                <Button
+                                                    variant="ghost"
+                                                    className="size-7 shrink-0 p-0"
+                                                    title="重新读取"
+                                                    aria-label="刷新对象"
+                                                    onClick={() =>
+                                                        clearCatalog(profile.id)
+                                                    }
+                                                >
+                                                    <RefreshCw className="size-3.5" />
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    className="size-7 shrink-0 p-0"
+                                                    title="用这个连接新建查询"
+                                                    aria-label="新建查询"
+                                                    onClick={() =>
+                                                        openTab({
+                                                            connectionId:
+                                                                profile.id,
+                                                        })
+                                                    }
+                                                >
+                                                    <SquareTerminal className="size-3.5" />
+                                                </Button>
+                                            </div>
+                                            <ObjectTree
+                                                profile={profile}
+                                                databaseType={databaseType}
+                                                filter={
+                                                    filters[profile.id] ?? ''
+                                                }
+                                            />
+                                        </div>
+                                    ) : null}
                                 </div>
                             );
                         })}
@@ -270,9 +365,12 @@ export const ConnectionsSection: React.FC = () => {
                     editing.profile ? status[editing.profile.id] : undefined
                 }
                 databaseType={databaseType}
-                onOpenChange={(open) =>
-                    setEditing((prev) => ({ ...prev, open }))
-                }
+                onOpenChange={(open) => {
+                    if (!open && editing.profile) {
+                        clearCatalog(editing.profile.id);
+                    }
+                    setEditing((prev) => ({ ...prev, open }));
+                }}
             />
             {joining ? (
                 <LocalConnectionsDialog

@@ -7,8 +7,24 @@ const {
     closeResult,
 } = require('./query.cjs');
 const { closeTab } = require('./sessions.cjs');
+const { listChildren, objectDdl } = require('./catalog.cjs');
 
 const TAB_ID = /^[\w.:-]{1,80}$/;
+
+// 对象树节点只取认识的字段，名字限制长度，避免把任意内容拼进查询。
+const NAME_MAX = 256;
+function objectRef(raw) {
+    const ref = {};
+    for (const key of ['kind', 'database', 'schema', 'name', 'oid']) {
+        const value = raw?.[key];
+        if (value === undefined || value === null) continue;
+        if (typeof value !== 'string' || value.length > NAME_MAX) {
+            throw new Error('对象名无效');
+        }
+        ref[key] = value;
+    }
+    return ref;
+}
 
 function tabOf(event, request) {
     const tabId = String(request?.tabId ?? '');
@@ -48,6 +64,24 @@ function registerQueryIpc(ipcMain, guard, { withSavedPassword }) {
         guard(event);
         const { owner, tabId } = tabOf(event, request);
         await closeTab(owner, tabId);
+    });
+    ipcMain.handle('catalog:children', async (event, request) => {
+        guard(event);
+        return listChildren({
+            owner: event.sender.id,
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            node: objectRef(request?.node),
+        });
+    });
+    ipcMain.handle('catalog:ddl', async (event, request) => {
+        guard(event);
+        return objectDdl({
+            owner: event.sender.id,
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            item: objectRef(request?.item),
+        });
     });
 }
 

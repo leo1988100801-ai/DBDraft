@@ -114,6 +114,7 @@ import {
 } from '@/lib/utils/area-utils';
 import { CanvasFilter } from './canvas-filter/canvas-filter';
 import { useHotkeys } from 'react-hotkeys-hook';
+import { useDiagramTabActive } from '@/lib/desktop/query/query-tabs-store';
 import { ShowAllButton } from './show-all-button';
 import { ErViewBanner } from '../er-views/er-view-banner';
 import { useIsLostInCanvas } from './hooks/use-is-lost-in-canvas';
@@ -1509,6 +1510,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
 
     const shiftPressed = useKeyPress('Shift');
     const operatingSystem = getOperatingSystem();
+    const diagramActive = useDiagramTabActive();
 
     useHotkeys(
         operatingSystem === 'mac' ? 'meta+f' : 'ctrl+f',
@@ -1518,8 +1520,9 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
         {
             preventDefault: true,
             enableOnFormTags: true,
+            enabled: diagramActive,
         },
-        []
+        [diagramActive]
     );
 
     // Handle mouse move to update cursor position for floating edge
@@ -1700,7 +1703,9 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                     selectionMode={SelectionMode.Full}
                     onPaneClick={onPaneClickHandler}
                     connectionLineComponent={ConnectionLine}
-                    deleteKeyCode={['Backspace', 'Delete']}
+                    deleteKeyCode={
+                        diagramActive ? ['Backspace', 'Delete'] : null
+                    }
                     multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
                 >
                     <Controls

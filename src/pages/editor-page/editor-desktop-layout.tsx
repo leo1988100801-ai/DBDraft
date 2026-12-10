@@ -19,6 +19,8 @@ import { DataDictionaryDialog } from '@/dialogs/data-dictionary-dialog/data-dict
 import { AiPanel } from './ai-panel/ai-panel';
 import { AiToolHost } from './ai-panel/ai-tool-host';
 import { useAiPanelOpen } from './ai-panel/ai-panel-store';
+import { WorkArea } from './work-area/work-area';
+import { desktopBridge } from '@/lib/desktop/desktop-bridge';
 
 export interface EditorDesktopLayoutProps {
     initialDiagram?: Diagram;
@@ -31,6 +33,7 @@ export const EditorDesktopLayout: React.FC<EditorDesktopLayoutProps> = ({
     const aiPanelOpen = useAiPanelOpen();
     const aiAvailable = !!project && isAiSupported();
     const showAiPanel = aiAvailable && aiPanelOpen;
+    const canvas = <Canvas initialTables={initialDiagram?.tables ?? []} />;
 
     return (
         <>
@@ -66,7 +69,14 @@ export const EditorDesktopLayout: React.FC<EditorDesktopLayoutProps> = ({
                         className={!isSidePanelShowed ? 'hidden' : ''}
                     />
                     <ResizablePanel id="canvas" order={2} defaultSize={75}>
-                        <Canvas initialTables={initialDiagram?.tables ?? []} />
+                        {project && desktopBridge?.query ? (
+                            <WorkArea
+                                projectId={project.project.id}
+                                diagram={canvas}
+                            />
+                        ) : (
+                            canvas
+                        )}
                     </ResizablePanel>
                     {showAiPanel ? (
                         <>

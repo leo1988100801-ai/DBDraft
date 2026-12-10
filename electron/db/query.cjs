@@ -16,6 +16,26 @@ const FORCED_MESSAGE =
     '查询没有及时停下，已强制断开连接，未提交的事务已丢失。再执行一次会自动重连。';
 const BATCH_ROWS = 1000;
 
+// 出错位置（语句内从 0 开始的字符偏移），供编辑器标出；数据库没给时返回 undefined。
+function errorOffset(error, statement) {
+    const position = Number(error?.position);
+    if (Number.isInteger(position) && position > 0) return position - 1;
+    const message = String(error?.message ?? '');
+    const ch = /failed at position (\d+)/.exec(message);
+    if (ch) return Number(ch[1]) - 1;
+    const my = /near '([\s\S]*)' at line (\d+)\s*$/.exec(message);
+    if (my) {
+        const lines = statement.split('\n');
+        const line = Math.min(Number(my[2]), lines.length) - 1;
+        const lineStart = lines
+            .slice(0, line)
+            .reduce((sum, l) => sum + l.length + 1, 0);
+        const near = my[1] ? statement.indexOf(my[1], lineStart) : -1;
+        return near >= 0 ? near : lineStart;
+    }
+    return undefined;
+}
+
 async function closeActive(session) {
     const active = session.active;
     session.active = null;
@@ -70,9 +90,14 @@ async function executeQuery({ sql, ...tab }) {
                 if (cursor) await cursor.close().catch(() => {});
                 const cancelled = session.cancelRequested;
                 if (isDisconnect(error) && !cancelled) throw error;
+                const offset =
+                    cancelled || session.forcedClose
+                        ? undefined
+                        : errorOffset(error, statement);
                 results.push({
                     index,
                     statement,
+                    ...(offset === undefined ? {} : { errorOffset: offset }),
                     error: session.forcedClose
                         ? FORCED_MESSAGE
                         : cancelled
@@ -145,6 +170,7 @@ module.exports = {
     fetchMore,
     closeResult,
     cancelQuery,
+    errorOffset,
     BATCH_ROWS,
     MAX_ROWS,
 };
