@@ -2,7 +2,7 @@
     "name": "dbdraft",
     "productName": "DBDraft",
     "private": true,
-    "version": "3.0.0-beta.1",
+    "version": "3.0.0-beta.2",
     "description": "DBDraft 库稿：数据库表结构设计、导入、对比与同步桌面工具（基于 ChartDB 修改）",
     "author": "DBDraft contributors",
     "license": "AGPL-3.0-only",
