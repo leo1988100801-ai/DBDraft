@@ -21,6 +21,8 @@ import {
     type ChatItem,
 } from '@/lib/ai/ai-chat-store';
 import { removeMemory } from '@/lib/ai/project-memory';
+import { isSqlBlock } from '@/lib/desktop/query/sql-block';
+import { AiSqlActions } from './ai-sql-actions';
 import {
     undoMemoryChange,
     type MemoryChange,
@@ -170,11 +172,28 @@ export const AiMarkdown: React.FC<{ text: string }> = ({ text }) => {
                     </code>
                 );
             },
-            pre: ({ children }: { children?: React.ReactNode }) => (
-                <pre className="my-1.5 overflow-auto rounded-md bg-muted p-2 text-xs [&_code]:bg-transparent [&_code]:p-0">
-                    {children}
-                </pre>
-            ),
+            pre: ({ children }: { children?: React.ReactNode }) => {
+                const code = React.isValidElement<{
+                    className?: string;
+                    children?: React.ReactNode;
+                }>(children)
+                    ? children.props
+                    : undefined;
+                const text = String(code?.children ?? '').replace(/\n$/, '');
+                const block = (
+                    <pre className="overflow-auto p-2 text-xs [&_code]:bg-transparent [&_code]:p-0">
+                        {children}
+                    </pre>
+                );
+                return (
+                    <div className="my-1.5 overflow-hidden rounded-md bg-muted">
+                        {code && isSqlBlock(code.className, text) ? (
+                            <AiSqlActions sql={text} />
+                        ) : null}
+                        {block}
+                    </div>
+                );
+            },
             p: ({ children }: { children?: React.ReactNode }) => (
                 <p className="my-1 leading-relaxed">{children}</p>
             ),

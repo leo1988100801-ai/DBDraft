@@ -113,15 +113,23 @@ const releaseSession = (tabId: string) => {
 /** 标签换了连接或库：旧会话和结果都不再适用。 */
 export const resetTabSession = releaseSession;
 
+// 最近在前台的查询标签：AI 回复里的 SQL 默认插到这里。
+let lastQueryId: string | null = null;
+const rememberQueryTab = (tab?: QueryTab) => {
+    if (tab?.kind === 'query') lastQueryId = tab.id;
+};
+
 /** 打开或切换项目时调用；切走的项目的会话一并释放。 */
 export const switchTabsProject = (projectId: string | null) => {
     if (state.projectId === projectId) return;
     flush();
+    lastQueryId = null;
     state.tabs.forEach((tab) => releaseSession(tab.id));
     state = {
         projectId,
         ...(projectId ? load(projectId) : { tabs: [], activeId: DIAGRAM_TAB }),
     };
+    rememberQueryTab(state.tabs.find((t) => t.id === state.activeId));
     emit();
 };
 
@@ -152,6 +160,7 @@ export const openTab = (
         sql: init.sql ?? '',
         table: init.table,
     };
+    rememberQueryTab(tab);
     setState(
         { ...state, tabs: [...state.tabs, tab], activeId: tab.id },
         { saveNow: true }
@@ -174,8 +183,44 @@ export const closeTab = (id: string) => {
 
 export const activateTab = (id: string) => {
     if (id !== DIAGRAM_TAB && !state.tabs.some((t) => t.id === id)) return;
+    rememberQueryTab(state.tabs.find((t) => t.id === id));
     if (state.activeId === id) return;
     setState({ ...state, activeId: id }, { saveNow: true });
+};
+
+/** 别处的 SQL 要放进哪个查询标签：前台的查询标签，否则最近在前台的那个，再否则最后一个。 */
+export const sqlTargetTab = (s: TabsState = state) => {
+    const query = (id: string | null) =>
+        s.tabs.find((t) => t.id === id && t.kind === 'query');
+    return (
+        query(s.activeId) ??
+        query(lastQueryId) ??
+        s.tabs.filter((t) => t.kind === 'query').at(-1)
+    );
+};
+
+/** 插到编辑器光标处；编辑器还没就绪时返回 false。 */
+type SqlInserter = (sql: string) => boolean;
+const sqlInserters = new Map<string, SqlInserter>();
+
+/** 查询标签登记自己的插入方法，供别处把 SQL 插到光标处。 */
+export const registerSqlInserter = (id: string, insert: SqlInserter) => {
+    sqlInserters.set(id, insert);
+    return () => {
+        if (sqlInserters.get(id) === insert) sqlInserters.delete(id);
+    };
+};
+
+/** 切到查询标签并把 SQL 插到光标处；编辑器还没挂载时接在原有内容后面。 */
+export const insertSqlIntoTab = (id: string, sql: string) => {
+    const tab = state.tabs.find((t) => t.id === id && t.kind === 'query');
+    if (!tab) return false;
+    activateTab(id);
+    if (!sqlInserters.get(id)?.(sql)) {
+        const before = tab.sql.trimEnd();
+        updateTab(id, { sql: before ? `${before}\n\n${sql}\n` : `${sql}\n` });
+    }
+    return true;
 };
 
 export const updateTab = (

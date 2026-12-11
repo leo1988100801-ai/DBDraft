@@ -114,3 +114,98 @@ describe('查询标签', () => {
         expect(read('p2')).toEqual({ tabs: [], activeId: store.DIAGRAM_TAB });
     });
 });
+
+describe('把别处的 SQL 放进查询标签', () => {
+    const sqlOf = (id: string) =>
+        read('p1').tabs.find((t: { id: string }) => t.id === id)?.sql;
+
+    it('目标是前台的查询标签；切到关系图或表数据标签时仍是最近的查询标签', () => {
+        store.switchTabsProject('p1');
+        expect(store.sqlTargetTab()).toBeUndefined();
+        const a = store.openTab()!;
+        const b = store.openTab()!;
+        expect(store.sqlTargetTab()?.id).toBe(b);
+        store.activateTab(a);
+        store.activateTab(store.DIAGRAM_TAB);
+        expect(store.sqlTargetTab()?.id).toBe(a);
+        store.openTab({ kind: 'table', table: { name: 't' } });
+        expect(store.sqlTargetTab()?.id).toBe(a);
+        store.closeTab(a);
+        expect(store.sqlTargetTab()?.id).toBe(b);
+    });
+
+    it('重新打开项目时在关系图上，目标是最后一个查询标签', () => {
+        localStorage.setItem(
+            'dbdraft-query-tabs:p1',
+            JSON.stringify({
+                tabs: [
+                    { id: 'q1', kind: 'query', title: '查询 1', sql: '' },
+                    { id: 'q2', kind: 'query', title: '查询 2', sql: '' },
+                    { id: 't', kind: 'table', title: 't', sql: '' },
+                ],
+                activeId: store.DIAGRAM_TAB,
+            })
+        );
+        store.switchTabsProject('p1');
+        expect(store.sqlTargetTab()?.id).toBe('q2');
+    });
+
+    it('重新打开项目时前台是查询标签，切到关系图后仍是它', () => {
+        localStorage.setItem(
+            'dbdraft-query-tabs:p1',
+            JSON.stringify({
+                tabs: [
+                    { id: 'q1', kind: 'query', title: '查询 1', sql: '' },
+                    { id: 'q2', kind: 'query', title: '查询 2', sql: '' },
+                ],
+                activeId: 'q1',
+            })
+        );
+        store.switchTabsProject('p1');
+        store.activateTab(store.DIAGRAM_TAB);
+        expect(store.sqlTargetTab()?.id).toBe('q1');
+    });
+
+    it('换项目后不再指向上一个项目的标签', () => {
+        store.switchTabsProject('p1');
+        store.openTab();
+        store.switchTabsProject('p2');
+        expect(store.sqlTargetTab()).toBeUndefined();
+    });
+
+    it('编辑器就绪时插到光标处并切到这个标签', () => {
+        store.switchTabsProject('p1');
+        const a = store.openTab()!;
+        store.activateTab(store.DIAGRAM_TAB);
+        const got: string[] = [];
+        const off = store.registerSqlInserter(a, (sql) => {
+            got.push(sql);
+            return true;
+        });
+        expect(store.insertSqlIntoTab(a, 'select 1')).toBe(true);
+        expect(got).toEqual(['select 1']);
+        store.flushTabs();
+        expect(read('p1').activeId).toBe(a);
+        expect(sqlOf(a)).toBe('');
+        off();
+    });
+
+    it('编辑器还没就绪时接在原有内容后面', () => {
+        store.switchTabsProject('p1');
+        const a = store.openTab({ sql: 'select 1;\n\n' })!;
+        store.registerSqlInserter(a, () => false);
+        store.insertSqlIntoTab(a, 'select 2;');
+        const b = store.openTab()!;
+        store.insertSqlIntoTab(b, 'select 3;');
+        store.flushTabs();
+        expect(sqlOf(a)).toBe('select 1;\n\nselect 2;\n');
+        expect(sqlOf(b)).toBe('select 3;\n');
+    });
+
+    it('不存在的标签和表数据标签不接收', () => {
+        store.switchTabsProject('p1');
+        const t = store.openTab({ kind: 'table', table: { name: 't' } })!;
+        expect(store.insertSqlIntoTab(t, 'select 1')).toBe(false);
+        expect(store.insertSqlIntoTab('missing', 'select 1')).toBe(false);
+    });
+});

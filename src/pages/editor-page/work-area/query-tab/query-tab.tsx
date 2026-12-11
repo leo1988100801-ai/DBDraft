@@ -24,6 +24,7 @@ import { DatabaseType } from '@/lib/domain/database-type';
 import {
     getTabsProjectId,
     openTab,
+    registerSqlInserter,
     resetTabSession,
     takeAutoRun,
     updateTab,
@@ -350,6 +351,30 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
         editor.pushUndoStop();
         editor.focus();
     };
+    const applySqlRef = useRef(applySql);
+    applySqlRef.current = applySql;
+    useEffect(
+        () =>
+            registerSqlInserter(tab.id, (sql) => {
+                const editor = editorRef.current;
+                const model = editor?.getModel();
+                if (!editor || !model) return false;
+                // 没动过光标（停在开头）时接到末尾，不插到已有语句前面。
+                const position = editor.getPosition();
+                if (
+                    model.getValueLength() > 0 &&
+                    position?.lineNumber === 1 &&
+                    position.column === 1 &&
+                    editor.getSelection()?.isEmpty()
+                ) {
+                    const end = model.getFullModelRange().getEndPosition();
+                    editor.setPosition(end);
+                }
+                applySqlRef.current(sql, 'insert');
+                return true;
+            }),
+        [tab.id]
+    );
 
     const selectConnection = (id: string) => {
         if (id === tab.connectionId) return;
