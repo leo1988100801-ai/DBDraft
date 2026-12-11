@@ -9,8 +9,25 @@ const { asNumber, plainText } = require('./formats.cjs');
 const MAX_SHEET_ROWS = 1048575;
 const MAX_CELL_CHARS = 32767;
 
-// 样式编号：0 默认，1 列名加粗，2 日期，3 日期时间，4 带毫秒的日期时间，5 时间。
-const STYLE = { header: 1, date: 2, datetime: 3, datetimeMs: 4, time: 5 };
+// 样式编号：0 默认，1 列名加粗，2 日期，3 日期时间，4 带毫秒的日期时间，5 时间，
+// 6 整数（不用科学计数），7 带小数的大数字。
+const STYLE = {
+    header: 1,
+    date: 2,
+    datetime: 3,
+    datetimeMs: 4,
+    time: 5,
+    integer: 6,
+    bigDecimal: 7,
+};
+
+// “常规”格式最多显示 11 位，整数部分超过 11 位的数字会显示成科学计数（如 1.031E+12）。
+const GENERAL_LIMIT = 1e11;
+
+function numberStyle(number) {
+    if (Math.abs(number) < GENERAL_LIMIT) return undefined;
+    return Number.isInteger(number) ? STYLE.integer : STYLE.bigDecimal;
+}
 
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -21,11 +38,12 @@ const CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
 
 const STYLES_XML =
     `${XML_HEAD}<styleSheet xmlns="${NS_MAIN}">` +
-    '<numFmts count="4">' +
+    '<numFmts count="5">' +
     '<numFmt numFmtId="164" formatCode="yyyy-mm-dd"/>' +
     '<numFmt numFmtId="165" formatCode="yyyy-mm-dd hh:mm:ss"/>' +
     '<numFmt numFmtId="166" formatCode="yyyy-mm-dd hh:mm:ss.000"/>' +
     '<numFmt numFmtId="167" formatCode="hh:mm:ss"/>' +
+    '<numFmt numFmtId="168" formatCode="0.0##"/>' +
     '</numFmts>' +
     '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>' +
     '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
@@ -33,13 +51,15 @@ const STYLES_XML =
     '<fill><patternFill patternType="gray125"/></fill></fills>' +
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="6">' +
+    '<cellXfs count="8">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
     '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="168" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '</cellXfs>' +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
     '</styleSheet>';
@@ -119,7 +139,12 @@ function cellXml(value, kind, ref, stats) {
         return `<c r="${ref}" t="b"><v>${value ? 1 : 0}</v></c>`;
     }
     const number = asNumber(value, kind);
-    if (number !== undefined) return `<c r="${ref}"><v>${number}</v></c>`;
+    if (number !== undefined) {
+        const style = numberStyle(number);
+        return style === undefined
+            ? `<c r="${ref}"><v>${number}</v></c>`
+            : `<c r="${ref}" s="${style}"><v>${number}</v></c>`;
+    }
     if (kind === 'time' && typeof value === 'string') {
         const date = excelDate(value);
         if (date) {

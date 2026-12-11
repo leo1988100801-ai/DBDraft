@@ -299,6 +299,36 @@ describe('导出：写文件', () => {
         expect(sheet).toContain('<t xml:space="preserve">a&#13;\nb\tc&lt;</t>');
     });
 
+    it('Excel 里 12 位以上的数字设成数字格式，不显示成科学计数', async () => {
+        const { file } = await exportTo('big.xlsx', 'xlsx', {}, [
+            [1031000000000, null, '123456789012.25', null, null, null, null],
+            ['1033000000013', null, '99999999999', null, null, null, null],
+            [
+                '2125129186950774785',
+                null,
+                -100000000000,
+                null,
+                null,
+                null,
+                null,
+            ],
+        ]);
+        const files = unzipSync(fs.readFileSync(file));
+        const styles = strFromU8(files['xl/styles.xml']);
+        expect(styles).toContain('<cellXfs count="8">');
+        expect(styles).toContain('<xf numFmtId="1" ');
+        expect(styles).toContain('formatCode="0.0##"');
+        const sheet = strFromU8(files['xl/worksheets/sheet1.xml']);
+        expect(sheet).toContain('<c r="A2" s="6"><v>1031000000000</v></c>');
+        expect(sheet).toContain('<c r="C2" s="7"><v>123456789012.25</v></c>');
+        expect(sheet).toContain('<c r="A3" s="6"><v>1033000000013</v></c>');
+        expect(sheet).toContain('<c r="C3"><v>99999999999</v></c>');
+        expect(sheet).toContain(
+            '<t xml:space="preserve">2125129186950774785</t>'
+        );
+        expect(sheet).toContain('<c r="C4" s="6"><v>-100000000000</v></c>');
+    });
+
     it('Excel 超过每个工作表的行数时续到下一个工作表，或者停止', async () => {
         const data = Array.from({ length: 5 }, (_, i) => [
             i,
