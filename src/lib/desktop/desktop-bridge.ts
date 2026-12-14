@@ -162,6 +162,9 @@ export interface CatalogItem {
     comment?: string;
     /** 估算行数 */
     rows?: number;
+    /** ClickHouse 表的排序键和分区键 */
+    sortingKey?: string;
+    partitionKey?: string;
     notNull?: boolean;
     primaryKey?: boolean;
     unique?: boolean;

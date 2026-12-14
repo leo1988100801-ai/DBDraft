@@ -361,20 +361,26 @@ const ch = {
     async objects(session, type, { database }) {
         const rows = await rowsOf(
             session,
-            `SELECT name, engine, comment, total_rows FROM system.tables
+            `SELECT name, engine, comment, total_rows, sorting_key, partition_key
+             FROM system.tables
              WHERE database = ${literal(type, database)} AND NOT is_temporary
              ORDER BY name`
         );
-        return rows.map(([name, engine, comment, total]) => {
-            const kind = CH_KIND[engine] ?? 'table';
-            return {
-                kind,
-                name,
-                detail: kind === 'table' ? text(engine) : undefined,
-                comment: text(comment),
-                rows: kind === 'table' ? num(total) : undefined,
-            };
-        });
+        return rows.map(
+            ([name, engine, comment, total, sorting, partition]) => {
+                const kind = CH_KIND[engine] ?? 'table';
+                return {
+                    kind,
+                    name,
+                    detail: kind === 'table' ? text(engine) : undefined,
+                    comment: text(comment),
+                    rows: kind === 'table' ? num(total) : undefined,
+                    sortingKey: kind === 'table' ? text(sorting) : undefined,
+                    partitionKey:
+                        kind === 'table' ? text(partition) : undefined,
+                };
+            }
+        );
     },
     async tableChildren(session, type, { database, name }) {
         const where = `database = ${literal(type, database)} AND table = ${literal(type, name)}`;
