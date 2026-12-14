@@ -251,6 +251,7 @@ function listenForCancel() {
     process.stderr.on('error', () => {});
     process.on('message', (message) => {
         if (message?.type === 'cancel') cancelRunning().catch(() => {});
+        feedMcp(message);
         if (message?.type === 'prompt-result') {
             promptWaiters.get(message.id)?.(
                 typeof message.value === 'string' ? message.value : null
@@ -259,6 +260,7 @@ function listenForCancel() {
         }
     });
     process.on('disconnect', () => {
+        feedMcp({ type: 'mcp-end' });
         cancelRunning()
             .catch(() => {})
             .finally(() => app.quit());
@@ -274,6 +276,80 @@ function quietConsole() {
             : () => {};
     }
 }
+
+// dbdraft mcp：启动脚本把标准输入经 IPC 转过来，每行一条 JSON-RPC 消息；回复写标准输出，也是一行一条。
+// 启动脚本的标准输入关闭时退出。DBDraft 就绪前收到的内容先存着。
+const mcpInput = { chunks: [], ended: false, wake: null };
+
+function feedMcp(message) {
+    if (message?.type === 'mcp-in') mcpInput.chunks.push(String(message.chunk));
+    else if (message?.type === 'mcp-end') mcpInput.ended = true;
+    else return;
+    const wake = mcpInput.wake;
+    mcpInput.wake = null;
+    wake?.();
+}
+
+async function serveMcp(core, args) {
+    const host = createHost();
+    host.cancelRunning = () => {
+        cancelRunning().catch(() => {});
+    };
+    let session;
+    try {
+        session = core.startMcp(args, host);
+    } catch (error) {
+        await write(
+            process.stderr,
+            `错误：${error?.message ?? String(error)}\n`
+        );
+        return typeof error?.code === 'number' ? error.code : 1;
+    }
+    const send = (message) =>
+        write(process.stdout, `${JSON.stringify(message)}\n`);
+    const pending = new Set();
+    const receive = (line) => {
+        let message;
+        try {
+            message = JSON.parse(line);
+        } catch {
+            send({
+                jsonrpc: '2.0',
+                id: null,
+                error: { code: -32700, message: '消息不是合法的 JSON' },
+            });
+            return;
+        }
+        const job = session
+            .handle(message)
+            .then((reply) => reply && send(reply))
+            .catch(() => {});
+        pending.add(job);
+        job.finally(() => pending.delete(job));
+    };
+    let buffer = '';
+    for (;;) {
+        while (mcpInput.chunks.length) {
+            buffer += mcpInput.chunks.shift();
+            let end;
+            while ((end = buffer.indexOf('\n')) >= 0) {
+                const line = buffer.slice(0, end).trim();
+                buffer = buffer.slice(end + 1);
+                if (line) receive(line);
+            }
+        }
+        if (mcpInput.ended || !process.connected) break;
+        await new Promise((resolve) => {
+            mcpInput.wake = resolve;
+        });
+    }
+    if (buffer.trim()) receive(buffer.trim());
+    await Promise.allSettled([...pending]);
+    return 0;
+}
+
+const isMcp = (args) =>
+    args[0] === 'mcp' && !args.includes('--help') && !args.includes('-h');
 
 function runCliMode(args) {
     quietConsole();
@@ -296,6 +372,10 @@ function runCliMode(args) {
         .then(async () => {
             // 打包后与 main.cjs 同在 dist-electron 目录。
             const core = require(path.join(__dirname, 'cli-core.cjs'));
+            if (isMcp(args)) {
+                exitCode = await serveMcp(core, args.slice(1));
+                return;
+            }
             const result = await core.runCli(args, createHost());
             await write(process.stdout, result.stdout);
             await write(process.stderr, result.stderr);

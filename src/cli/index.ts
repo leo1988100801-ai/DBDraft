@@ -17,6 +17,7 @@ import {
     WORKFLOW,
 } from './help';
 import type { CliHost } from './host';
+import { createMcpSession, MCP_TOOL_NAMES } from './mcp';
 import { loadProject, projectConnections, type LoadedProject } from './project';
 
 export type { CliHost } from './host';
@@ -96,8 +97,26 @@ const help: CliCommand = {
     },
 };
 
+const mcp: CliCommand = {
+    name: 'mcp',
+    summary: `以 MCP 服务运行（标准输入输出），给 Cursor、Claude Code 等 Agent 调用；工具：${MCP_TOOL_NAMES.join('、')}`,
+    project: true,
+    output: 'MCP 协议消息（JSON-RPC），不是命令输出',
+    examples: [
+        'dbdraft mcp --project D:/项目/订单.dbm',
+        'Cursor 的 .cursor/mcp.json：{ "mcpServers": { "dbdraft": { "command": "dbdraft", "args": ["mcp", "--project", "D:/项目/订单.dbm"] } } }',
+    ],
+    run: () => {
+        throw new CliError(
+            'dbdraft mcp 要由 Agent 作为 MCP 服务启动，不能和其他命令一样直接执行',
+            EXIT.USAGE
+        );
+    },
+};
+
 const ALL_COMMANDS: CliCommand[] = [
     ...PROJECT_COMMANDS,
+    mcp,
     capabilities,
     guide,
     help,
@@ -112,6 +131,10 @@ const render = (output: CliOutput, format: string) => {
     }
     return `${JSON.stringify(output.data, null, 2)}\n`;
 };
+
+/** dbdraft mcp 的会话：工具最终都转成 runCli 执行。参数有误时抛出 CliError。 */
+export const startMcp = (args: string[], host: CliHost) =>
+    createMcpSession(args, host, runCli);
 
 /** 执行一条命令，返回要写到标准输出、标准错误的内容和退出码。 */
 export const runCli = async (

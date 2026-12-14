@@ -399,6 +399,7 @@ const newProject: CliCommand = {
             relationshipCount: project.diagram.relationships?.length ?? 0,
             connections: project.connections.map((c) => ({
                 ...connectionView(c),
+                user: undefined,
                 allowCli: status.cli,
                 passwordSaved: status.password,
             })),

@@ -8,7 +8,9 @@ import {
     type ProjectFile,
 } from '@/lib/desktop/project/project-file';
 import { parseArgs, CliError } from '../args';
-import { runCli, type CliHost } from '../index';
+import { runCli, startMcp, type CliHost } from '../index';
+import { MCP_TOOL_NAMES } from '../mcp';
+import { runAiTool } from '@/lib/ai/ai-tools';
 import { importSql } from '../sql-import-entry';
 import { parseProject } from '@/lib/desktop/project/project-file';
 
@@ -246,7 +248,11 @@ const host = (files: Record<string, string>, cwd = 'd:/work'): CliHost => ({
         return { rows: sampleRows.length, bytes: 99, ms: 30 };
     },
     resolvePath: (base, target) =>
-        /^[a-z]:\//i.test(target) ? target : `${base}/${target}`,
+        target === '..'
+            ? base.replace(/\/[^/]*$/, '')
+            : /^[a-z]:\//i.test(target)
+              ? target
+              : `${base}/${target}`,
     readText: (file) => {
         if (!(file in files)) throw new Error('ENOENT');
         return files[file];
@@ -992,5 +998,339 @@ describe('命令行', () => {
         expect((await runCli(['open', '没有.dbm'], host(files()))).code).toBe(
             2
         );
+    });
+});
+
+describe('dbdraft mcp', () => {
+    const session = (
+        args = ['--project', 'd:/work/权限.dbm'],
+        f: Record<string, string> = files()
+    ) => startMcp(args, host(f, 'd:/other'));
+    let seq = 0;
+    const request = async (
+        s: ReturnType<typeof startMcp>,
+        method: string,
+        params?: Record<string, unknown>
+    ) => {
+        const reply = (await s.handle({
+            jsonrpc: '2.0',
+            id: ++seq,
+            method,
+            params,
+        })) as { result?: Record<string, unknown>; error?: unknown };
+        return reply;
+    };
+    const call = async (
+        s: ReturnType<typeof startMcp>,
+        name: string,
+        args: Record<string, unknown> = {}
+    ) => {
+        const reply = await request(s, 'tools/call', {
+            name,
+            arguments: args,
+        });
+        const result = reply.result as {
+            content: { type: string; text: string }[];
+            isError: boolean;
+        };
+        return { text: result.content[0].text, isError: result.isError };
+    };
+
+    it('启动参数：--project 必须存在，不接受其他参数', () => {
+        expect(() => session(['--project', 'd:/work/没有.dbm'])).toThrow(
+            /找不到项目文件/
+        );
+        expect(() => session(['--conn', 'x'])).toThrow(/不认识的选项/);
+        expect(() => session(['多余'])).toThrow(/不接受参数/);
+        expect(() => session([])).not.toThrow();
+    });
+
+    it('初始化、工具列表、未知方法和通知', async () => {
+        const s = session();
+        const init = await request(s, 'initialize', {
+            protocolVersion: '2025-03-26',
+        });
+        expect(init.result).toMatchObject({
+            protocolVersion: '2025-03-26',
+            serverInfo: { name: 'dbdraft', version: '3.0.0-test' },
+            capabilities: { tools: { listChanged: false } },
+        });
+        expect(String(init.result?.instructions)).toContain('允许命令行使用');
+        const tools = (await request(s, 'tools/list')).result?.tools as {
+            name: string;
+            inputSchema: { type: string; properties: object };
+            annotations: { readOnlyHint: boolean };
+        }[];
+        expect(tools.map((t) => t.name)).toEqual(MCP_TOOL_NAMES);
+        expect(MCP_TOOL_NAMES).toEqual(
+            expect.arrayContaining([
+                'get_diagram_overview',
+                'get_tables',
+                'search_schema',
+                'search_memory',
+                'list_connections',
+                'get_db_schema',
+                'run_query',
+                'new_project',
+                'export_query',
+            ])
+        );
+        for (const name of [
+            'propose_changes',
+            'propose_sql',
+            'remember',
+            'delegate_to_agent',
+        ]) {
+            expect(MCP_TOOL_NAMES).not.toContain(name);
+        }
+        for (const t of tools) {
+            expect(t.inputSchema.type).toBe('object');
+            if (t.name !== 'new_project') {
+                expect(t.inputSchema.properties).toHaveProperty('project');
+            }
+        }
+        expect(
+            tools.find((t) => t.name === 'run_query')?.annotations.readOnlyHint
+        ).toBe(true);
+        expect(await request(s, 'resources/list')).toMatchObject({
+            error: { code: -32601 },
+        });
+        expect(
+            await request(s, 'tools/call', { name: 'propose_changes' })
+        ).toMatchObject({ error: { code: -32602 } });
+        expect(
+            await s.handle({
+                jsonrpc: '2.0',
+                method: 'notifications/initialized',
+            })
+        ).toBeNull();
+    });
+
+    it('读设计的工具与内置 AI 的同名工具结果相同', async () => {
+        const s = session();
+        const diagram = parseProject(files()['d:/work/权限.dbm']).diagram;
+        const context = { diagram, addProposal: () => 0 };
+        expect(
+            (await call(s, 'get_tables', { tables: ['auth_role'] })).text
+        ).toBe(
+            runAiTool('get_tables', { tables: ['auth_role'] }, context).text
+        );
+        expect((await call(s, 'get_diagram_overview')).text).toBe(
+            runAiTool('get_diagram_overview', {}, context).text
+        );
+        const found = JSON.parse(
+            (await call(s, 'search_schema', { query: '岗位' })).text
+        );
+        expect(found.results[0].table).toBe('public.auth_role');
+        expect(
+            (await call(s, 'search_memory', { query: '金额' })).text
+        ).toContain('numeric(18,2)');
+        expect(JSON.parse((await call(s, 'get_rules')).text).rules).toBe(
+            '表名用小写加下划线'
+        );
+        const missing = await call(s, 'get_tables', { tables: [] });
+        expect(missing.isError).toBe(true);
+    });
+
+    it('没有默认项目时要传 project；相对路径按 --project 的目录解析', async () => {
+        const bare = session([]);
+        const r = await call(bare, 'get_rules');
+        expect(r).toMatchObject({ isError: true });
+        expect(r.text).toContain('请传 project');
+        expect(
+            (await call(bare, 'get_rules', { project: 'd:/work/权限.dbm' }))
+                .isError
+        ).toBe(false);
+        const s = session();
+        expect(
+            (await call(s, 'get_rules', { project: '权限.dbm' })).isError
+        ).toBe(false);
+    });
+
+    it('连接：只列出允许命令行使用的连接，不含地址和账号', async () => {
+        const s = session();
+        const data = JSON.parse((await call(s, 'list_connections')).text);
+        expect(data.connections).toEqual([
+            {
+                name: '测试库',
+                databaseType: 'postgresql',
+                env: 'test',
+                readOnly: false,
+                database: 'risk',
+            },
+        ]);
+        expect(data.unavailable).toEqual([
+            {
+                name: '生产库',
+                reason: '没有在 DBDraft 里勾选“允许命令行使用”',
+            },
+        ]);
+        expect(JSON.stringify(data)).not.toMatch(/10\.0\.0|reader/);
+    });
+
+    it('查询：默认 200 行、最多 1000 行，写语句和未授权连接被拒绝', async () => {
+        queryRequests.length = 0;
+        const s = session();
+        const r = await call(s, 'run_query', {
+            connection: '测试库',
+            sql: '-- 注释开头\nselect * from auth_role',
+            summary: '看角色',
+        });
+        expect(r.isError).toBe(false);
+        expect(JSON.parse(r.text)).toMatchObject({
+            columns: ['role_id', 'role_name'],
+            rowCount: 5,
+        });
+        expect(queryRequests.at(-1)).toMatchObject({
+            limit: 200,
+            sql: '-- 注释开头\nselect * from auth_role',
+            connection: '测试库',
+        });
+        await call(s, 'run_query', {
+            connection: '测试库',
+            sql: 'select 1',
+            limit: 2,
+        });
+        expect(queryRequests.at(-1)).toMatchObject({ limit: 2 });
+        const tooMany = await call(s, 'run_query', {
+            connection: '测试库',
+            sql: 'select 1',
+            limit: 1001,
+        });
+        expect(tooMany).toMatchObject({ isError: true });
+        expect(tooMany.text).toContain('export_query');
+        const write = await call(s, 'run_query', {
+            connection: '测试库',
+            sql: 'delete from auth_role',
+        });
+        expect(write).toEqual({
+            text: '命令行只能执行只读查询（被拒绝）',
+            isError: true,
+        });
+        const denied = await call(s, 'run_query', {
+            connection: '生产库',
+            sql: 'select 1',
+        });
+        expect(denied.isError).toBe(true);
+        expect(denied.text).toContain('允许命令行使用');
+        expect(denied.text).toContain('（被拒绝）');
+        const unknown = await call(s, 'run_query', {
+            connection: '没有',
+            sql: 'select 1',
+        });
+        expect(unknown.text).toBe(
+            '项目里没有名为「没有」的连接，可用的连接见 list_connections（参数有误）'
+        );
+        const exported = await call(s, 'export_query', {
+            connection: '测试库',
+            sql: 'select * from auth_role',
+            out: '角色.csv',
+        });
+        expect(JSON.parse(exported.text)).toMatchObject({
+            file: 'd:/work/角色.csv',
+            format: 'csv',
+            rows: 5,
+        });
+    });
+
+    it('真实库结构、比较、导出', async () => {
+        const s = session();
+        const schemaList = JSON.parse(
+            (await call(s, 'get_db_schema', { connection: '测试库' })).text
+        );
+        expect(schemaList.tableCount).toBe(2);
+        const one = JSON.parse(
+            (
+                await call(s, 'get_db_schema', {
+                    connection: '测试库',
+                    tables: ['auth_role'],
+                })
+            ).text
+        );
+        expect(one.tables[0].fields).toHaveLength(3);
+        const diffData = JSON.parse(
+            (await call(s, 'compare_db', { connection: '测试库' })).text
+        );
+        expect(diffData.summary.dbOnlyTables).toBe(1);
+        expect(diffData.sql).toContain('ALTER TABLE');
+        const ddlData = JSON.parse(
+            (await call(s, 'export_ddl', { tables: ['auth_role'] })).text
+        );
+        expect(ddlData.tableCount).toBe(1);
+        const dictData = JSON.parse(
+            (await call(s, 'export_dict', { out: 'd:/work/字典.docx' })).text
+        );
+        expect(dictData.file).toBe('d:/work/字典.docx');
+    });
+
+    it('新建项目、从当前项目复制连接、打开', async () => {
+        fake.calls.length = 0;
+        const f = files();
+        const s = session(undefined, f);
+        const blank = await call(s, 'new_project', {
+            file: '新.dbm',
+            database_type: 'mysql',
+        });
+        expect(JSON.parse(blank.text)).toMatchObject({
+            file: 'd:/work/新.dbm',
+            databaseType: 'mysql',
+        });
+        const copied = await call(s, 'new_project', {
+            file: 'd:/work/复制.dbm',
+            from_conn: '测试库',
+        });
+        expect(copied.isError).toBe(false);
+        expect(JSON.parse(copied.text).tableCount).toBe(2);
+        expect(JSON.parse(copied.text).connections[0]).toEqual(
+            expect.objectContaining({ name: '测试库', allowCli: true })
+        );
+        expect(copied.text).not.toMatch(/10\.0\.0|reader|"port"/);
+        expect(fake.calls).toContainEqual(
+            expect.objectContaining({
+                name: 'copyConnection',
+                from: 'project-proj1',
+            })
+        );
+        const again = await call(s, 'new_project', { file: '新.dbm' });
+        expect(again.isError).toBe(true);
+        expect(again.text).toContain('force');
+        await call(s, 'open_project', { project: 'd:/work/复制.dbm' });
+        expect(fake.calls.at(-1)).toEqual({
+            name: 'openInGui',
+            file: 'd:/work/复制.dbm',
+        });
+    });
+
+    it('取消：正在执行的工具收到取消通知后不再回复', async () => {
+        let cancelled = 0;
+        let release: () => void = () => {};
+        const h = host(files(), 'd:/other');
+        h.cancelRunning = () => {
+            cancelled++;
+            release();
+        };
+        h.query = () =>
+            new Promise((_, reject) => {
+                release = () => reject(new Error('查询已取消'));
+            });
+        const s = startMcp(['--project', 'd:/work/权限.dbm'], h);
+        const pending = s.handle({
+            jsonrpc: '2.0',
+            id: 'q1',
+            method: 'tools/call',
+            params: {
+                name: 'run_query',
+                arguments: { connection: '测试库', sql: 'select pg_sleep(60)' },
+            },
+        });
+        await new Promise((r) => setTimeout(r, 10));
+        await s.handle({
+            jsonrpc: '2.0',
+            method: 'notifications/cancelled',
+            params: { requestId: 'q1' },
+        });
+        expect(await pending).toBeNull();
+        expect(cancelled).toBe(1);
+        expect((await request(s, 'ping')).result).toEqual({});
     });
 });

@@ -14,14 +14,14 @@ const exe = process.env.DBDRAFT_EXE || defaultExe;
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const userData = process.env.DBDRAFT_USER_DATA_DIR;
+// dbdraft mcp 的标准输入是 MCP 消息，经 IPC 转给 DBDraft（Windows 上 DBDraft 主进程读不到管道传来的标准输入）。
+const args = process.argv.slice(2);
+const mcpMode =
+    args[0] === 'mcp' && !args.includes('--help') && !args.includes('-h');
 
 const child = spawn(
     exe,
-    [
-        ...(userData ? [`--user-data-dir=${userData}`] : []),
-        '--cli',
-        ...process.argv.slice(2),
-    ],
+    [...(userData ? [`--user-data-dir=${userData}`] : []), '--cli', ...args],
     // detached：Windows 上不放进“父进程结束就强制结束”的作业里，Unix 上不和终端同一进程组收 Ctrl+C。
     // 启动脚本被关掉时 DBDraft 从 IPC 断开得知，先停下数据库里的语句再退出。
     {
@@ -31,6 +31,15 @@ const child = spawn(
         env,
     }
 );
+if (mcpMode) {
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (chunk) => {
+        if (child.connected) child.send({ type: 'mcp-in', chunk });
+    });
+    process.stdin.on('end', () => {
+        if (child.connected) child.send({ type: 'mcp-end' });
+    });
+}
 // Windows 上 Electron 启动时会先往标准输出写一个换行，去掉它，免得 JSON 和 MCP 消息前多一行。
 let started = false;
 child.stdout.on('data', (chunk) => {
@@ -91,10 +100,10 @@ child.on('exit', (code) => {
     drainTimer = setTimeout(finish, 500);
 });
 child.on('close', finish);
-// DBDraft 要密码时在终端里读，不回显；不是交互终端（如被 Agent 调用）时回答 null。
+// DBDraft 要密码时在终端里读，不回显；不是交互终端（如被 Agent 调用）或 MCP 模式时回答 null。
 function readSecret(label) {
     const input = process.stdin;
-    if (!input.isTTY) return Promise.resolve(null);
+    if (!input.isTTY || mcpMode) return Promise.resolve(null);
     return new Promise((resolve) => {
         process.stderr.write(label);
         input.setRawMode(true);

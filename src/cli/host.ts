@@ -50,6 +50,8 @@ export interface CliHost extends CliProjectHost {
             options?: Record<string, unknown>;
         }
     ) => Promise<{ rows: number; bytes: number; ms: number; full?: boolean }>;
+    /** 停下正在执行的查询或导出（dbdraft mcp 收到取消通知时）。 */
+    cancelRunning?: () => void;
 }
 
 export interface CliProjectHost {
