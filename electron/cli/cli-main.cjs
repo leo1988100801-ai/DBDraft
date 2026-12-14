@@ -10,6 +10,8 @@ const {
 } = require('../connection-secrets.cjs');
 const { closeAll: closeAllSessions } = require('../db/sessions.cjs');
 const { fetchMetadata } = require('../db/index.cjs');
+const { runQuery, exportQuery, cancelRunning } = require('./cli-query.cjs');
+const { addCliHistory } = require('./cli-history.cjs');
 
 /** 返回 --cli 之后的参数；不是命令行模式时返回 null。 */
 function cliArgsOf(argv) {
@@ -26,8 +28,11 @@ const write = (stream, text) =>
 // 核心已经检查过授权，这里再查一次：没勾“允许命令行使用”或没存密码时，主进程不填密码。
 function cliConnection(scope, connection) {
     if (!getGrants(scope, connection?.id, connection).cli) {
-        throw new Error(
-            '这个连接没有允许命令行使用，请在 DBDraft 里勾选“允许命令行使用”'
+        throw Object.assign(
+            new Error(
+                '这个连接没有允许命令行使用，请在 DBDraft 里勾选“允许命令行使用”'
+            ),
+            { exitCode: 3 }
         );
     }
     const password = getPassword(scope, connection.id);
@@ -43,6 +48,40 @@ function cliConnection(scope, connection) {
         ssl: connection.ssl,
         password,
     };
+}
+
+// 执行过的（含只读检查没通过的）都记进项目的执行历史；记录失败不影响命令本身。
+async function recorded(request, run, summarize) {
+    const started = Date.now();
+    const base = {
+        sql: request.sql,
+        connectionId: request.connection?.id,
+        connectionName: request.connection?.name,
+        database: request.connection?.database,
+    };
+    const save = (entry) => {
+        try {
+            addCliHistory(request.projectId, { ...base, ...entry });
+        } catch {
+            // 忽略
+        }
+    };
+    try {
+        const result = await run();
+        save({
+            ok: true,
+            ms: result.ms ?? Date.now() - started,
+            ...summarize(result),
+        });
+        return result;
+    } catch (error) {
+        save({
+            ok: false,
+            ms: Date.now() - started,
+            error: error?.message ?? String(error),
+        });
+        throw error;
+    }
 }
 
 function createHost() {
@@ -70,7 +109,53 @@ function createHost() {
                 connection: cliConnection(scope, connection),
                 query,
             }),
+        query: (request) => {
+            const connection = cliConnection(request.scope, request.connection);
+            return recorded(
+                request,
+                () =>
+                    runQuery({
+                        databaseType: request.databaseType,
+                        connection,
+                        sql: request.sql,
+                        limit: request.limit,
+                    }),
+                (result) => ({ rows: result.rows.length })
+            );
+        },
+        exportQuery: (request) => {
+            const connection = cliConnection(request.scope, request.connection);
+            fs.mkdirSync(path.dirname(request.file), { recursive: true });
+            return recorded(
+                request,
+                () =>
+                    exportQuery({
+                        databaseType: request.databaseType,
+                        connection,
+                        sql: request.sql,
+                        file: request.file,
+                        format: request.format,
+                        options: request.options,
+                    }),
+                (result) => ({ rows: result.rows, file: result.file })
+            );
+        },
     };
+}
+
+// 启动脚本收到 Ctrl+C 时经 IPC 发来 cancel；启动脚本被关掉（IPC 断开）时同样取消并退出。
+function listenForCancel() {
+    if (!process.send) return;
+    process.stdout.on('error', () => {});
+    process.stderr.on('error', () => {});
+    process.on('message', (message) => {
+        if (message?.type === 'cancel') cancelRunning().catch(() => {});
+    });
+    process.on('disconnect', () => {
+        cancelRunning()
+            .catch(() => {})
+            .finally(() => app.quit());
+    });
 }
 
 // 共用的界面代码里有调试输出，混进标准输出会破坏 JSON；设置 DBDRAFT_CLI_DEBUG 时改写到标准错误。
@@ -85,6 +170,7 @@ function quietConsole() {
 
 function runCliMode(args) {
     quietConsole();
+    listenForCancel();
     // 不能改 sessionData：密码的加密密钥（Local State）跟着它走。界面开着时缓存目录被占用的报错由启动脚本过滤。
     app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
     app.disableHardwareAcceleration();

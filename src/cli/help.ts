@@ -6,6 +6,7 @@ export const LIMITS = [
     '只读取项目文件，不修改项目文件；--out 只写导出文件，已有同名文件时要加 --force 才覆盖。',
     '数据库连接只能用用户在 DBDraft 界面里勾选过“允许命令行使用”、并在本机保存了密码的；命令行不能自己开启授权，也不接受传入密码。',
     '`diff` 只输出增量 DDL，不执行；其中的 DROP 语句只保留为注释。',
+    '`query` 一次只执行一条只读语句（SELECT、SHOW、DESCRIBE、不带 ANALYZE 的 EXPLAIN 等），任何连接都不执行写语句和 DDL，并按只读会话执行；默认最多返回 1000 行，全部结果用 --out 导出到文件。每次执行都会记进项目的执行历史，标注“命令行”。',
     '输出默认是 JSON；出错时退出码不为 0，原因写在标准错误里。',
 ];
 
@@ -14,6 +15,7 @@ export const WORKFLOW = [
     '用户用业务说法提到表时（如“会员”“下单记录”），先 `dbdraft search "<说法>"` 在库表地图里找表；',
     '`dbdraft table <表名>` 看完整的字段、类型、备注和索引；',
     '写 SQL 或改结构前先 `dbdraft rules` 看项目规范；',
+    '要看真实数据时用 `dbdraft query "<只读 SQL>" --conn <连接名>`，先用 count 或 limit 控制行数，大量结果用 --out 导出；',
     '要确认真实库和设计是否一致，用 `dbdraft diff --conn <连接名>`，按输出的增量 DDL 由用户决定是否执行；',
     '需要建表脚本或文档时用 `dbdraft ddl`、`dbdraft dict --out <文件.docx>`。',
 ];
@@ -22,7 +24,7 @@ export const EXIT_CODES: [number, string][] = [
     [0, '成功'],
     [1, '执行出错'],
     [2, '命令或参数写错'],
-    [3, '被拒绝（连接没有授权、生产库写入等）'],
+    [3, '被拒绝（连接没有授权、执行写语句等）'],
 ];
 
 const optionLabel = (o: CliOptionDef) =>

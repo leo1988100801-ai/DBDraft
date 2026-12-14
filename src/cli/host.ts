@@ -31,4 +31,30 @@ export interface CliHost {
         databaseType: string;
         query: string;
     }) => Promise<string>;
+    /**
+     * 执行一条只读查询，最多取 limit 行。主进程会再检查授权和只读，
+     * 用只读会话执行，并把这次执行记进项目的执行历史（标注“命令行”）。
+     */
+    query?: (request: CliQueryRequest & { limit: number }) => Promise<{
+        columns: { name: string; kind?: string }[];
+        rows: unknown[][];
+        more: boolean;
+        ms: number;
+    }>;
+    /** 把一条只读查询的全部结果流式写进文件；同样记进执行历史。 */
+    exportQuery?: (
+        request: CliQueryRequest & {
+            file: string;
+            format: string;
+            options?: Record<string, unknown>;
+        }
+    ) => Promise<{ rows: number; bytes: number; ms: number; full?: boolean }>;
+}
+
+export interface CliQueryRequest {
+    scope: string;
+    projectId: string;
+    connection: ProjectConnection;
+    databaseType: string;
+    sql: string;
 }

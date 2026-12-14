@@ -170,8 +170,10 @@ export const runCli = async (
                 stderr: `错误：${error.message}\n`,
             };
         }
+        // 主进程的报错可以带 exitCode（如只读检查没通过时为 3）。
+        const exitCode = (error as { exitCode?: unknown })?.exitCode;
         return {
-            code: EXIT.ERROR,
+            code: typeof exitCode === 'number' ? exitCode : EXIT.ERROR,
             stdout: '',
             stderr: `错误：${error instanceof Error ? error.message : String(error)}\n`,
         };

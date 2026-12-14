@@ -59,6 +59,12 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         closeResult: (request) =>
             ipcRenderer.invoke('query:close-result', request),
         closeTab: (request) => ipcRenderer.invoke('query:close-tab', request),
+        cliHistory: (projectId) =>
+            ipcRenderer.invoke('cli-history:list', projectId),
+        removeCliHistory: (projectId, id) =>
+            ipcRenderer.invoke('cli-history:remove', projectId, id),
+        clearCliHistory: (projectId) =>
+            ipcRenderer.invoke('cli-history:clear', projectId),
     },
     aiQuery: {
         schema: (request) => ipcRenderer.invoke('ai-query:schema', request),

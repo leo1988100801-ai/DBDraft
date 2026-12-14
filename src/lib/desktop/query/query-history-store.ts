@@ -14,6 +14,10 @@ export interface HistoryEntry {
     /** 最后一条语句返回的行数（已取到的） */
     rows?: number;
     error?: string;
+    /** 命令行执行的记录 */
+    source?: 'cli';
+    /** 命令行导出到的文件名 */
+    file?: string;
 }
 
 export interface FavoriteEntry {
@@ -111,14 +115,64 @@ export const addHistory = (
     );
 };
 
-export const removeHistory = (projectId: string, id: string) =>
+// 命令行的记录由主进程存，打开历史面板或窗口重新获得焦点时取一次。
+const cliCache = new Map<string, HistoryEntry[]>();
+const queryBridge = () =>
+    typeof window === 'undefined' ? undefined : window.chartdbDesktop?.query;
+
+export const loadCliHistory = async (projectId: string) => {
+    const bridge = queryBridge();
+    if (!bridge?.cliHistory) return;
+    try {
+        const list = await bridge.cliHistory(projectId);
+        cliCache.set(
+            projectId,
+            Array.isArray(list) ? list.filter(isHistory) : []
+        );
+        emit();
+    } catch {
+        // 读不到时只显示界面里的历史。
+    }
+};
+
+/** 界面执行的和命令行执行的合在一起，按时间新的在前。 */
+export const getMergedHistory = (projectId: string): HistoryEntry[] => {
+    const local = getHistory(projectId);
+    const cli = cliCache.get(projectId) ?? [];
+    if (!cli.length) return local;
+    return [...local, ...cli]
+        .sort((a, b) => b.at - a.at)
+        .slice(0, MAX_HISTORY * 2);
+};
+
+export const removeHistory = (projectId: string, id: string) => {
+    const cli = cliCache.get(projectId);
+    if (cli?.some((e) => e.id === id)) {
+        cliCache.set(
+            projectId,
+            cli.filter((e) => e.id !== id)
+        );
+        emit();
+        queryBridge()
+            ?.removeCliHistory?.(projectId, id)
+            .catch(() => {});
+        return;
+    }
     write(
         HISTORY_PREFIX + projectId,
         getHistory(projectId).filter((e) => e.id !== id)
     );
+};
 
-export const clearHistory = (projectId: string) =>
+export const clearHistory = (projectId: string) => {
+    if (cliCache.get(projectId)?.length) {
+        cliCache.set(projectId, []);
+        queryBridge()
+            ?.clearCliHistory?.(projectId)
+            .catch(() => {});
+    }
     write(HISTORY_PREFIX + projectId, []);
+};
 
 /** 默认用第一行非注释内容当名字。 */
 export const defaultFavoriteName = (sql: string) => {

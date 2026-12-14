@@ -2,7 +2,7 @@ import { tableDetails } from '@/lib/ai/ai-tools';
 import { searchSchema } from '@/lib/ai/schema-search';
 import type { ProjectSchemaMapEntry } from '@/lib/desktop/project/project-file';
 import { CliError, EXIT, type CliOptionDef } from './args';
-import { diff, schema } from './db-commands';
+import { diff, query, schema } from './db-commands';
 import { ddl, dict } from './export-commands';
 import type { CliHost } from './host';
 import {
@@ -314,4 +314,5 @@ export const PROJECT_COMMANDS: CliCommand[] = [
     dict,
     schema,
     diff,
+    query,
 ];

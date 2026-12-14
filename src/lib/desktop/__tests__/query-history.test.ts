@@ -92,4 +92,55 @@ describe('收藏', () => {
         expect(store.getFavorites('p1')).toEqual([]);
         expect(store.addFavorite('p1', { sql: '  ' })).toBeNull();
     });
+
+    it('合并命令行执行的记录，删除和清空也同步到主进程', async () => {
+        const removed: string[] = [];
+        const cleared: string[] = [];
+        const cli = [
+            {
+                ...entry('select count(*) from orders', 5),
+                id: 'cli-1',
+                source: 'cli' as const,
+            },
+            {
+                ...entry('select * from orders', 2),
+                id: 'cli-2',
+                source: 'cli' as const,
+                file: '订单.xlsx',
+            },
+        ];
+        (window as unknown as { chartdbDesktop: unknown }).chartdbDesktop = {
+            query: {
+                cliHistory: async (projectId: string) =>
+                    projectId === 'p1' ? cli : [],
+                removeCliHistory: async (_p: string, id: string) => {
+                    removed.push(id);
+                },
+                clearCliHistory: async (projectId: string) => {
+                    cleared.push(projectId);
+                },
+            },
+        };
+        try {
+            store.addHistory('p1', entry('select 1', 1));
+            store.addHistory('p1', entry('select 3', 3));
+            expect(store.getMergedHistory('p1')).toHaveLength(2);
+            await store.loadCliHistory('p1');
+            expect(store.getMergedHistory('p1').map((e) => e.at)).toEqual([
+                5, 3, 2, 1,
+            ]);
+            expect(store.getHistory('p1')).toHaveLength(2);
+            store.removeHistory('p1', 'cli-1');
+            expect(removed).toEqual(['cli-1']);
+            expect(store.getMergedHistory('p1').map((e) => e.at)).toEqual([
+                3, 2, 1,
+            ]);
+            store.clearHistory('p1');
+            expect(cleared).toEqual(['p1']);
+            expect(store.getMergedHistory('p1')).toEqual([]);
+        } finally {
+            delete (window as unknown as { chartdbDesktop?: unknown })
+                .chartdbDesktop;
+        }
+    });
 });

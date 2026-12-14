@@ -114,7 +114,31 @@ async function exportQuery({
     options,
     onProgress = () => {},
 }) {
-    const file = takeFile(owner, token, format);
+    return streamQueryToFile({
+        owner,
+        jobId,
+        file: takeFile(owner, token, format),
+        databaseType,
+        connection,
+        sql,
+        format,
+        options,
+        onProgress,
+    });
+}
+
+/** 整条查询写进指定文件（命令行直接给路径，界面经保存对话框）；只读执行，读完全部行。 */
+async function streamQueryToFile({
+    owner,
+    jobId,
+    file,
+    databaseType,
+    connection,
+    sql,
+    format,
+    options,
+    onProgress = () => {},
+}) {
     const statements = splitStatements(sql, databaseType);
     if (statements.length !== 1) {
         throw new Error('整条查询导出一次只能导出一条语句');
@@ -284,6 +308,7 @@ const finishedFile = (owner, jobId) => finished.get(jobKey(owner, jobId));
 module.exports = {
     chooseFile,
     exportQuery,
+    streamQueryToFile,
     beginResultExport,
     writeResultRows,
     finishResultExport,

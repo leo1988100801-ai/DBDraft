@@ -167,6 +167,15 @@ const dbMetadata = {
 
 const written: Record<string, string | Uint8Array> = {};
 const metadataRequests: { scope: string; connection: string }[] = [];
+const queryRequests: Record<string, unknown>[] = [];
+const sampleRows = Array.from({ length: 5 }, (_, i) => [i + 1, `角色${i + 1}`]);
+const fakeReadOnly = (sql: string) => {
+    if (/^\s*(delete|update|insert|drop)/i.test(sql)) {
+        throw Object.assign(new Error('命令行只能执行只读查询'), {
+            exitCode: 3,
+        });
+    }
+};
 
 const host = (files: Record<string, string>, cwd = 'd:/work'): CliHost => ({
     version: '3.0.0-test',
@@ -178,6 +187,24 @@ const host = (files: Record<string, string>, cwd = 'd:/work'): CliHost => ({
         expect(query).not.toBe('');
         metadataRequests.push({ scope, connection: connection.name });
         return JSON.stringify(dbMetadata);
+    },
+    query: async ({ connection, ...request }) => {
+        fakeReadOnly(request.sql);
+        queryRequests.push({ ...request, connection: connection.name });
+        return {
+            columns: [
+                { name: 'role_id', kind: 'number' },
+                { name: 'role_name', kind: 'text' },
+            ],
+            rows: sampleRows.slice(0, request.limit),
+            more: request.limit < sampleRows.length,
+            ms: 12,
+        };
+    },
+    exportQuery: async ({ connection, ...request }) => {
+        fakeReadOnly(request.sql);
+        queryRequests.push({ ...request, connection: connection.name });
+        return { rows: sampleRows.length, bytes: 99, ms: 30 };
     },
     resolvePath: (base, target) =>
         /^[a-z]:\//i.test(target) ? target : `${base}/${target}`,
@@ -486,5 +513,133 @@ describe('命令行', () => {
         ]);
         expect(out.sql).toBeUndefined();
         expect(written['d:/work/变更.sql']).toContain('ALTER TABLE');
+    });
+
+    it('query：只用授权连接，限制行数，--out 按扩展名导出', async () => {
+        queryRequests.length = 0;
+        expect(
+            (await run(['query', 'select 1', '--conn', '生产库'])).code
+        ).toBe(3);
+        expect((await run(['query', '--conn', '测试库'])).code).toBe(2);
+        expect(
+            (
+                await run([
+                    'query',
+                    'select 1',
+                    '--conn',
+                    '测试库',
+                    '--limit',
+                    '0',
+                ])
+            ).code
+        ).toBe(2);
+        const tooMany = await run([
+            'query',
+            'select 1',
+            '--conn',
+            '测试库',
+            '--limit',
+            '50001',
+        ]);
+        expect(tooMany.code).toBe(2);
+        expect(tooMany.stderr).toContain('--out');
+        const badExt = await run([
+            'query',
+            'select 1',
+            '--conn',
+            '测试库',
+            '--out',
+            '结果.txt',
+        ]);
+        expect(badExt.code).toBe(2);
+        expect(queryRequests).toEqual([]);
+
+        const result = await json([
+            'query',
+            'select role_id, role_name from auth_role',
+            '--conn',
+            '测试库',
+            '--limit',
+            '3',
+        ]);
+        expect(result).toEqual({
+            connection: '测试库',
+            database: 'risk',
+            columns: ['role_id', 'role_name'],
+            rowCount: 3,
+            more: true,
+            ms: 12,
+            rows: sampleRows.slice(0, 3),
+        });
+        expect(queryRequests[0]).toEqual({
+            scope: 'project-proj1',
+            projectId: 'proj1',
+            connection: '测试库',
+            databaseType: 'postgresql',
+            sql: 'select role_id, role_name from auth_role',
+            limit: 3,
+        });
+
+        const table = await run([
+            'query',
+            'select 1',
+            '--conn',
+            '测试库',
+            '--format',
+            'table',
+        ]);
+        expect(table.stdout).toContain('role_id | role_name');
+        expect(table.stdout).toContain('角色5');
+        expect(table.stdout).toContain('5 行');
+
+        const denied = await run([
+            'query',
+            'delete from auth_role',
+            '--conn',
+            '测试库',
+        ]);
+        expect(denied.code).toBe(3);
+        expect(denied.stderr).toContain('只读');
+
+        const noFile = await run([
+            'query',
+            '--sql-file',
+            '统计.sql',
+            '--conn',
+            '测试库',
+        ]);
+        expect(noFile.code).toBe(1);
+        const withFile = {
+            ...files(),
+            'd:/work/统计.sql': 'select * from auth_role',
+        };
+        const r = await run(
+            [
+                'query',
+                '--sql-file',
+                '统计.sql',
+                '--conn',
+                '测试库',
+                '--out',
+                '结果.xlsx',
+            ],
+            withFile
+        );
+        expect(r.code).toBe(0);
+        expect(JSON.parse(r.stdout)).toMatchObject({
+            file: 'd:/work/结果.xlsx',
+            format: 'xlsx',
+            rows: 5,
+        });
+        expect(queryRequests.at(-1)).toMatchObject({
+            sql: 'select * from auth_role',
+            file: 'd:/work/结果.xlsx',
+            format: 'xlsx',
+        });
+        const exists = await run(
+            ['query', 'select 1', '--conn', '测试库', '--out', '统计.sql'],
+            withFile
+        );
+        expect(exists.code).toBe(2);
     });
 });

@@ -22,7 +22,14 @@ const child = spawn(
         '--cli',
         ...process.argv.slice(2),
     ],
-    { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, env }
+    // detached：Windows 上不放进“父进程结束就强制结束”的作业里，Unix 上不和终端同一进程组收 Ctrl+C。
+    // 启动脚本被关掉时 DBDraft 从 IPC 断开得知，先停下数据库里的语句再退出。
+    {
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+        windowsHide: true,
+        detached: true,
+        env,
+    }
 );
 // Windows 上 Electron 启动时会先往标准输出写一个换行，去掉它，免得 JSON 和 MCP 消息前多一行。
 let started = false;
@@ -71,3 +78,21 @@ child.on('error', (error) => {
 child.on('close', (code) => {
     process.exitCode = code ?? 1;
 });
+// 第一次 Ctrl+C 让 DBDraft 停下数据库里正在执行的语句再退出；再按一次或 10 秒没退出就直接结束。
+let interrupted = false;
+const interrupt = () => {
+    if (interrupted || !child.connected) {
+        child.kill();
+        process.exit(130);
+    }
+    interrupted = true;
+    process.stderr.write('正在取消……再按一次 Ctrl+C 直接结束\n');
+    child.send({ type: 'cancel' }, () => {});
+    setTimeout(() => {
+        child.kill();
+        process.exit(130);
+    }, 10000).unref();
+};
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) {
+    process.on(signal, interrupt);
+}

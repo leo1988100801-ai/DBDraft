@@ -14,7 +14,7 @@ import {
     summarizeComparison,
     type FieldChangeKind,
 } from '@/lib/desktop/schema-compare';
-import { CliError } from './args';
+import { CliError, EXIT } from './args';
 import type { CliCommand, CliContext } from './commands';
 import { requireConnection } from './project';
 import { byteLength, outputPath, str, tableKind, tableName } from './util';
@@ -42,19 +42,25 @@ const CHANGE_LABEL: Record<FieldChangeKind, string> = {
     unique: '唯一',
 };
 
-/** 用项目里的连接读取真实库结构，转换成和关系图同样的结构。 */
-const readDatabase = async ({ host, project, options }: CliContext) => {
+const directProject = ({ host, project, options }: CliContext) => {
     const p = project();
-    const { diagram } = p.file;
-    const databaseType = diagram.databaseType;
+    const databaseType = p.file.diagram.databaseType;
     if (!DIRECT_TYPES.has(databaseType)) {
         throw new CliError(
             `${databaseTypeToLabelMap[databaseType]} 项目不支持直接连接数据库`
         );
     }
     const connection = requireConnection(host, p, str(options.conn));
+    return { p, databaseType, connection };
+};
+
+/** 用项目里的连接读取真实库结构，转换成和关系图同样的结构。 */
+const readDatabase = async (ctx: CliContext) => {
+    const { host } = ctx;
+    const { p, databaseType, connection } = directProject(ctx);
+    const { diagram } = p.file;
     if (!host.fetchMetadata) throw new CliError('当前环境不能连接数据库');
-    const query =
+    const script =
         importMetadataScripts[databaseType]?.({
             databaseEdition: diagram.databaseEdition,
         }) ?? '';
@@ -62,7 +68,7 @@ const readDatabase = async ({ host, project, options }: CliContext) => {
         scope: `project-${p.file.id}`,
         connection,
         databaseType,
-        query,
+        query: script,
     });
     let metadata;
     try {
@@ -81,6 +87,212 @@ const readDatabase = async ({ host, project, options }: CliContext) => {
         design: diagram,
         db,
     };
+};
+
+const QUERY_LIMIT = 1000;
+const MAX_QUERY_LIMIT = 50000;
+
+/** 按 --out 的扩展名决定导出格式。 */
+const EXPORT_FORMATS: Record<
+    string,
+    { format: string; options?: Record<string, unknown> }
+> = {
+    '.csv': { format: 'csv' },
+    '.xlsx': { format: 'xlsx' },
+    '.json': { format: 'json' },
+    '.jsonl': { format: 'json', options: { style: 'lines' } },
+    '.md': { format: 'markdown' },
+    '.sql': { format: 'sql' },
+};
+
+const exportFormatOf = (file: string) => {
+    const ext = file.slice(file.lastIndexOf('.')).toLowerCase();
+    const found = file.includes('.') ? EXPORT_FORMATS[ext] : undefined;
+    if (!found) {
+        throw new CliError(
+            `--out 的文件扩展名决定导出格式，可用：${Object.keys(EXPORT_FORMATS).join('、')}`,
+            EXIT.USAGE
+        );
+    }
+    return found;
+};
+
+const parseLimit = (value: string | true | undefined) => {
+    if (value === undefined) return QUERY_LIMIT;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1) {
+        throw new CliError('--limit 要写正整数', EXIT.USAGE);
+    }
+    if (n > MAX_QUERY_LIMIT) {
+        throw new CliError(
+            `--limit 最多 ${MAX_QUERY_LIMIT} 行；要拿全部结果请用 --out 导出到文件`,
+            EXIT.USAGE
+        );
+    }
+    return n;
+};
+
+const cellText = (value: unknown) =>
+    value === null || value === undefined
+        ? 'NULL'
+        : typeof value === 'object'
+          ? JSON.stringify(value)
+          : String(value);
+
+// 中日韩文字在终端里占两格。
+const displayWidth = (text: string) => {
+    let width = 0;
+    for (const ch of text) {
+        width +=
+            /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(
+                ch
+            )
+                ? 2
+                : 1;
+    }
+    return width;
+};
+
+const MAX_CELL_WIDTH = 40;
+
+const clip = (text: string) => {
+    const flat = text.replace(/\s+/g, ' ');
+    if (displayWidth(flat) <= MAX_CELL_WIDTH) return flat;
+    let out = '';
+    for (const ch of flat) {
+        if (displayWidth(out + ch) > MAX_CELL_WIDTH - 1) break;
+        out += ch;
+    }
+    return `${out}…`;
+};
+
+const textTable = (names: string[], rows: unknown[][]) => {
+    const cells = rows.map((row) => row.map((v) => clip(cellText(v))));
+    const widths = names.map((name, i) =>
+        Math.max(
+            displayWidth(name),
+            ...cells.map((row) => displayWidth(row[i] ?? ''))
+        )
+    );
+    const line = (values: string[]) =>
+        values
+            .map((v, i) => v + ' '.repeat(widths[i] - displayWidth(v)))
+            .join(' | ')
+            .trimEnd();
+    return [
+        line(names),
+        widths.map((w) => '-'.repeat(w)).join('-+-'),
+        ...cells.map(line),
+    ].join('\n');
+};
+
+export const query: CliCommand = {
+    name: 'query',
+    summary:
+        '在真实库上执行一条只读查询（任何连接都不执行写语句）；--out 把全部结果导出到文件',
+    project: true,
+    args: [
+        {
+            name: 'SQL',
+            description: '一条只读语句，含空格时加引号；也可以用 --sql-file',
+        },
+    ],
+    options: [
+        CONN,
+        {
+            name: 'sql-file',
+            value: '<文件.sql>',
+            description: '从文件读 SQL（语句复杂、引号难转义时用）',
+        },
+        {
+            name: 'limit',
+            value: '<行数>',
+            description: `最多返回几行，默认 ${QUERY_LIMIT}，最多 ${MAX_QUERY_LIMIT}；--out 时不限`,
+        },
+        {
+            name: 'out',
+            value: '<文件>',
+            description: `把全部结果流式导出到文件，格式按扩展名：${Object.keys(EXPORT_FORMATS).join('、')}`,
+        },
+        { name: 'force', description: '--out 的文件已存在时覆盖' },
+    ],
+    output: '{ connection, database, columns, rowCount, more, ms, rows: [[按 columns 顺序的值]] }；more 为 true 表示还有更多行没返回。--out 时为 { connection, database, file, format, rows, bytes, ms }',
+    examples: [
+        'dbdraft query "select count(*) from orders" --conn 测试库',
+        'dbdraft query "select * from orders where created_at >= current_date" --conn 测试库 --out 今日订单.xlsx',
+        'dbdraft query --sql-file 统计.sql --conn 测试库 --format table',
+    ],
+    run: async (ctx) => {
+        const { host, options, positionals } = ctx;
+        const sqlFile = str(options['sql-file']);
+        if (sqlFile && positionals.length) {
+            throw new CliError('SQL 和 --sql-file 只能写一个', EXIT.USAGE);
+        }
+        const sql = sqlFile
+            ? host.readText(host.resolvePath(host.cwd, sqlFile))
+            : positionals.join(' ');
+        if (!sql.trim()) {
+            throw new CliError(
+                '请写要执行的 SQL，如 dbdraft query "select 1" --conn 测试库',
+                EXIT.USAGE
+            );
+        }
+        const file = outputPath(host, options);
+        const target = file ? exportFormatOf(file) : undefined;
+        const limit = parseLimit(options.limit);
+        const { p, databaseType, connection } = directProject(ctx);
+        const request = {
+            scope: `project-${p.file.id}`,
+            projectId: p.file.id,
+            connection,
+            databaseType,
+            sql,
+        };
+        const head = {
+            connection: connection.name,
+            database: connection.database || undefined,
+        };
+        if (file && target) {
+            if (!host.exportQuery) throw new CliError('当前环境不能连接数据库');
+            const result = await host.exportQuery({
+                ...request,
+                file,
+                format: target.format,
+                options: target.options,
+            });
+            return {
+                data: {
+                    ...head,
+                    file,
+                    format: target.format,
+                    rows: result.rows,
+                    bytes: result.bytes,
+                    ms: result.ms,
+                    ...(result.full ? { full: true } : {}),
+                },
+                text: `已导出 ${result.rows} 行到 ${file}（${(result.ms / 1000).toFixed(2)} 秒）${result.full ? '，Excel 已写满，后面的行没有导出' : ''}`,
+            };
+        }
+        if (!host.query) throw new CliError('当前环境不能连接数据库');
+        const result = await host.query({ ...request, limit });
+        const columns = result.columns.map((c) => c.name);
+        const tail = result.more
+            ? `只返回了前 ${result.rows.length} 行，还有更多；要全部结果请用 --out 导出到文件`
+            : `${result.rows.length} 行`;
+        return {
+            data: {
+                ...head,
+                columns,
+                rowCount: result.rows.length,
+                more: result.more,
+                ms: result.ms,
+                rows: result.rows,
+            },
+            text: columns.length
+                ? `${textTable(columns, result.rows)}\n\n${tail}（${(result.ms / 1000).toFixed(2)} 秒）`
+                : `执行完成，没有返回结果（${(result.ms / 1000).toFixed(2)} 秒）`,
+        };
+    },
 };
 
 const filterSchema = (db: Diagram, schema: string): Diagram =>

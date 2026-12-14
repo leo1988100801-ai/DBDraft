@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     CircleAlert,
     CircleCheck,
@@ -17,7 +17,8 @@ import {
     addFavorite,
     clearHistory,
     getFavorites,
-    getHistory,
+    getMergedHistory,
+    loadCliHistory,
     removeFavorite,
     removeHistory,
     renameFavorite,
@@ -81,7 +82,13 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     const [keyword, setKeyword] = useState('');
     const [renaming, setRenaming] = useState<string>();
     const [draft, setDraft] = useState('');
-    const history = getHistory(projectId);
+    useEffect(() => {
+        loadCliHistory(projectId);
+        const reload = () => loadCliHistory(projectId);
+        window.addEventListener('focus', reload);
+        return () => window.removeEventListener('focus', reload);
+    }, [projectId]);
+    const history = getMergedHistory(projectId);
     const favorites = getFavorites(projectId);
     const favoriteKeys = useMemo(
         () => new Set(favorites.map((f) => sqlKey(f.sql))),
@@ -145,7 +152,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                             onClick={() => {
                                 if (
                                     window.confirm(
-                                        '清空这个项目的执行历史？收藏不受影响。'
+                                        '清空这个项目的执行历史（含命令行执行的记录）？收藏不受影响。'
                                     )
                                 ) {
                                     clearHistory(projectId);
@@ -192,6 +199,15 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                                           <CircleAlert className="size-3 shrink-0 text-red-600" />
                                       )}
                                       <span>{timeText(e.at)}</span>
+                                      {e.source === 'cli' ? (
+                                          <span
+                                              data-testid="history-cli-badge"
+                                              title="由命令行（dbdraft query）执行"
+                                              className="shrink-0 rounded-sm bg-sky-100 px-1 text-sky-700 dark:bg-sky-950 dark:text-sky-300"
+                                          >
+                                              命令行
+                                          </span>
+                                      ) : null}
                                       <span className="truncate">
                                           {e.connectionName}
                                           {e.database ? ` / ${e.database}` : ''}
@@ -206,6 +222,11 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                                   <div className="mt-0.5 break-all font-mono">
                                       {preview(e.sql)}
                                   </div>
+                                  {e.file ? (
+                                      <div className="mt-0.5 truncate text-muted-foreground">
+                                          导出到 {e.file}
+                                      </div>
+                                  ) : null}
                                   {e.error ? (
                                       <div className="mt-0.5 truncate text-red-600">
                                           {e.error}

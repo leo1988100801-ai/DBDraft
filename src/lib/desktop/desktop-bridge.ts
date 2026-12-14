@@ -139,6 +139,26 @@ export interface QueryBridge {
     ) => Promise<void>;
     /** 关闭标签时释放它的数据库会话 */
     closeTab: (request: QueryTabRequest) => Promise<void>;
+    /** 命令行执行的查询记录（主进程存在本机），在执行历史里合并显示 */
+    cliHistory?: (projectId: string) => Promise<CliHistoryEntry[]>;
+    removeCliHistory?: (projectId: string, id: string) => Promise<void>;
+    clearCliHistory?: (projectId: string) => Promise<void>;
+}
+
+export interface CliHistoryEntry {
+    id: string;
+    sql: string;
+    connectionId?: string;
+    connectionName?: string;
+    database?: string;
+    at: number;
+    ms: number;
+    ok: boolean;
+    rows?: number;
+    error?: string;
+    /** 导出时的文件名 */
+    file?: string;
+    source: 'cli';
 }
 
 export type CatalogKind =
