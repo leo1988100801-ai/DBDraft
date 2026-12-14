@@ -53,6 +53,8 @@ const CHECK_OPTIONS: [string, string][] = [
 ];
 
 const UNGENERATED = '（未生成）';
+/** 每个业务域展开时最多渲染的行数，表很多时避免一次生成几万个节点。 */
+const MAX_GROUP_ROWS = 200;
 
 const splitTerms = (text: string) =>
     text
@@ -152,8 +154,13 @@ export const SchemaMapTab: React.FC = () => {
     const { settings } = useAiSettings();
     const model = resolveProjectModel(settings, ai);
     const status = useSchemaMapStatus(projectId);
-    useDbCheckVersion();
-    const dbState = loadDbState(projectId);
+    const dbVersion = useDbCheckVersion();
+    const dbState = useMemo(
+        () => loadDbState(projectId),
+        // 检查结果存在本机存储里，只在检查完成后重新读取。
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [projectId, dbVersion]
+    );
     const checking = isDbCheckRunning(projectId);
     const [filter, setFilter] = useState('');
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -203,7 +210,9 @@ export const SchemaMapTab: React.FC = () => {
             const domain = row.entry
                 ? row.entry.domain || '未分类'
                 : UNGENERATED;
-            map.set(domain, [...(map.get(domain) ?? []), row]);
+            const list = map.get(domain);
+            if (list) list.push(row);
+            else map.set(domain, [row]);
         }
         return [...map.entries()].sort((a, b) =>
             a[0] === UNGENERATED
@@ -373,8 +382,15 @@ export const SchemaMapTab: React.FC = () => {
                                     {rows.length}
                                 </span>
                             </button>
+                            {open && rows.length > MAX_GROUP_ROWS ? (
+                                <div className="py-1 pl-5 text-xs text-muted-foreground">
+                                    只显示前 {MAX_GROUP_ROWS} 张，其余{' '}
+                                    {rows.length - MAX_GROUP_ROWS}{' '}
+                                    张请用上面的筛选查找
+                                </div>
+                            ) : null}
                             {open
-                                ? rows.map((row) =>
+                                ? rows.slice(0, MAX_GROUP_ROWS).map((row) =>
                                       editing === row.key ? (
                                           <EntryEditor
                                               key={row.key}

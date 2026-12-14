@@ -196,7 +196,10 @@ export const saveProjectAs = async (): Promise<string | null> => {
     return target;
 };
 
-export const updateProjectAi = (patch: Partial<ProjectAiSettings>) => {
+export const updateProjectAi = (
+    patch: Partial<ProjectAiSettings>,
+    saveDelayMs = 0
+) => {
     if (!state) return;
     const ai: ProjectAiSettings = {
         enabled: false,
@@ -204,7 +207,7 @@ export const updateProjectAi = (patch: Partial<ProjectAiSettings>) => {
         ...patch,
     };
     setState({ ...state, project: { ...state.project, ai } });
-    markProjectDirty(0);
+    markProjectDirty(saveDelayMs);
 };
 
 export const getProjectAi = () => state?.project.ai;

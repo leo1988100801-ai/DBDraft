@@ -242,6 +242,29 @@ describe('库表地图的真实库检查', () => {
         expect(state.checks[0].diff?.dbOnlyTables).toEqual(['public.db_only']);
     });
 
+    it('本机最多保留 20 个项目的检查结果，删掉最久没检查的', async () => {
+        for (let i = 0; i < 25; i++) {
+            localStorage.setItem(
+                `dbdraft-schema-map-db:old${i}`,
+                JSON.stringify({
+                    checkedAt: new Date(2026, 0, i + 1).toISOString(),
+                    checks: [],
+                })
+            );
+        }
+        localStorage.setItem('other-key', '1');
+        env.dbDiagram = db();
+        await checkDatabases({ projectId: 'p1', diagram: design() });
+        const kept = Object.keys(localStorage).filter((k) =>
+            k.startsWith('dbdraft-schema-map-db:')
+        );
+        expect(kept).toHaveLength(20);
+        expect(kept).toContain('dbdraft-schema-map-db:p1');
+        expect(kept).not.toContain('dbdraft-schema-map-db:old5');
+        expect(kept).toContain('dbdraft-schema-map-db:old24');
+        expect(localStorage.getItem('other-key')).toBe('1');
+    });
+
     it('项目没开 AI 或中途换了项目时不保存', async () => {
         env.aiEnabled = false;
         await checkDatabases({ projectId: 'p1', diagram: design() });

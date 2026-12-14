@@ -200,11 +200,15 @@ export const mapDomains = (entries: ProjectSchemaMapEntry[]) => [
     ...new Set(entries.map((e) => e.domain).filter(Boolean)),
 ];
 
-const saveEntries = (entries: ProjectSchemaMapEntry[]) => {
+/** 后台生成时最多这么久写一次项目文件：大项目每次保存都要序列化整张关系图。 */
+export const MAP_SAVE_INTERVAL_MS = 30000;
+
+const saveEntries = (entries: ProjectSchemaMapEntry[], saveDelayMs = 0) => {
     const map = getProjectAi()?.schemaMap;
-    updateProjectAi({
-        schemaMap: { ...(map ?? {}), entries } satisfies ProjectSchemaMap,
-    });
+    updateProjectAi(
+        { schemaMap: { ...(map ?? {}), entries } satisfies ProjectSchemaMap },
+        saveDelayMs
+    );
 };
 
 export interface SchemaMapStatus {
@@ -279,6 +283,8 @@ export const updateSchemaMap = async ({
         })
     );
     let done = 0;
+    let nextSaveAt = 0;
+    let pending: ProjectSchemaMapEntry[] | undefined;
     setStatus(projectId, { running: true, done, total: stale.length });
     try {
         for (const batch of batches) {
@@ -305,15 +311,25 @@ export const updateSchemaMap = async ({
             );
             const latest = getProjectAi();
             if (getProjectState()?.project.id !== projectId || !latest) break;
-            saveEntries(
-                mergeSemantic(
-                    latest.schemaMap?.entries ?? [],
-                    results,
-                    fingerprints
-                )
+            const merged = mergeSemantic(
+                latest.schemaMap?.entries ?? [],
+                results,
+                fingerprints
             );
+            const now = Date.now();
+            if (now >= nextSaveAt) {
+                nextSaveAt = now + MAP_SAVE_INTERVAL_MS;
+                saveEntries(merged);
+                pending = undefined;
+            } else {
+                saveEntries(merged, nextSaveAt - now);
+                pending = merged;
+            }
             done += batch.length;
             setStatus(projectId, { running: true, done, total: stale.length });
+        }
+        if (pending && getProjectState()?.project.id === projectId) {
+            saveEntries(getProjectAi()?.schemaMap?.entries ?? pending);
         }
         setStatus(projectId, {
             running: false,

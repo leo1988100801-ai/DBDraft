@@ -11,6 +11,7 @@ import type {
 const store = vi.hoisted(() => ({
     id: 'p1',
     ai: undefined as ProjectAiSettings | undefined,
+    saveDelays: [] as number[],
 }));
 const completeJson = vi.hoisted(() =>
     vi.fn(async (req: { user: string }) => {
@@ -35,7 +36,8 @@ vi.mock('@/lib/desktop/desktop-bridge', () => ({
 vi.mock('@/lib/desktop/project/project-store', () => ({
     getProjectAi: () => store.ai,
     getProjectState: () => ({ project: { id: store.id } }),
-    updateProjectAi: (patch: Partial<ProjectAiSettings>) => {
+    updateProjectAi: (patch: Partial<ProjectAiSettings>, delay = 0) => {
+        store.saveDelays.push(delay);
         store.ai = { enabled: false, ...store.ai, ...patch };
     },
 }));
@@ -111,6 +113,7 @@ const orders = table('orders', [
 beforeEach(() => {
     store.id = 'p1';
     store.ai = { enabled: true };
+    store.saveDelays = [];
     completeJson.mockClear();
 });
 
@@ -252,6 +255,34 @@ describe('库表地图语义部分', () => {
             total: 30,
             error: '额度不足',
         });
+    });
+
+    it('分多批生成时限制写项目文件的次数，结束时立即保存', async () => {
+        const many = Array.from({ length: 70 }, (_, i) =>
+            table(`m${i}`, [field('id', { primaryKey: true })])
+        );
+        store.id = 'p3';
+        await updateSchemaMap({
+            projectId: 'p3',
+            diagram: diagram(many),
+            modelId: 'm1',
+        });
+        expect(completeJson).toHaveBeenCalledTimes(4);
+        expect(store.ai!.schemaMap!.entries).toHaveLength(70);
+        // 第一批立即保存，之后的批次推迟，最后再立即保存一次。
+        expect(store.saveDelays[0]).toBe(0);
+        expect(store.saveDelays.slice(1, -1).every((d) => d > 0)).toBe(true);
+        expect(store.saveDelays.at(-1)).toBe(0);
+    });
+
+    it('表和关系没变时复用结构部分', () => {
+        const d = diagram([users, orders]);
+        const first = buildStructureMap(d);
+        expect(buildStructureMap({ ...d, name: '改名' })).toBe(first);
+        expect(buildStructureMap({ ...d, tables: [...d.tables!] })).not.toBe(
+            first
+        );
+        expect(buildStructureMap({ ...d, relationships: [] })).not.toBe(first);
     });
 
     it('手工修改、恢复自动和关闭自动生成', () => {

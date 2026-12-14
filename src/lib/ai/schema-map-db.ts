@@ -26,6 +26,8 @@ const MAX_CONNECTIONS = 5;
 const MAX_SCHEMAS = 10;
 const MAX_DIFF_TABLES = 200;
 const MAX_DIFF_FIELDS = 20;
+/** 本机最多保留这么多个项目的检查结果。 */
+const MAX_PROJECT_STATES = 20;
 
 export interface MapDbTable {
     rows?: string;
@@ -106,11 +108,45 @@ export const loadDbState = (projectId: string): MapDbState => {
     }
 };
 
+/** 删掉最久没检查的项目，只留 keep 个。 */
+const pruneDbStates = (keep: number) => {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key?.startsWith(STATE_PREFIX)) keys.push(key);
+    }
+    if (keys.length <= keep) return;
+    const checkedAt = (key: string) => {
+        try {
+            const time = Date.parse(
+                JSON.parse(localStorage.getItem(key) ?? '{}').checkedAt ?? ''
+            );
+            return Number.isFinite(time) ? time : 0;
+        } catch {
+            return 0;
+        }
+    };
+    keys.map((key) => [key, checkedAt(key)] as const)
+        .sort((a, b) => b[1] - a[1])
+        .slice(keep)
+        .forEach(([key]) => localStorage.removeItem(key));
+};
+
 const saveDbState = (projectId: string, state: MapDbState) => {
+    const key = STATE_PREFIX + projectId;
+    const text = JSON.stringify(state);
     try {
-        localStorage.setItem(STATE_PREFIX + projectId, JSON.stringify(state));
-    } catch (error) {
-        console.warn('保存库表地图的检查结果失败', error);
+        localStorage.setItem(key, text);
+        pruneDbStates(MAX_PROJECT_STATES);
+    } catch {
+        try {
+            // 本机存储满了：只留当前项目再试一次。
+            localStorage.removeItem(key);
+            pruneDbStates(0);
+            localStorage.setItem(key, text);
+        } catch (error) {
+            console.warn('保存库表地图的检查结果失败', error);
+        }
     }
 };
 

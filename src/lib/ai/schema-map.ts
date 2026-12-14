@@ -185,8 +185,40 @@ const inferRelations = (
     return result;
 };
 
-/** 算出整张关系图的结构部分，顺序与关系图里的表一致。 */
+const structureCache = new WeakMap<
+    DBTable[],
+    {
+        relationships: Diagram['relationships'];
+        databaseType: Diagram['databaseType'];
+        result: MapTableStructure[];
+    }
+>();
+
+/**
+ * 算出整张关系图的结构部分，顺序与关系图里的表一致。
+ * 表和关系没变时直接复用上次的结果，调用方不能修改返回值。
+ */
 export const buildStructureMap = (diagram: Diagram): MapTableStructure[] => {
+    const tables = diagram.tables;
+    if (!tables) return computeStructureMap(diagram);
+    const cached = structureCache.get(tables);
+    if (
+        cached &&
+        cached.relationships === diagram.relationships &&
+        cached.databaseType === diagram.databaseType
+    ) {
+        return cached.result;
+    }
+    const result = computeStructureMap(diagram);
+    structureCache.set(tables, {
+        relationships: diagram.relationships,
+        databaseType: diagram.databaseType,
+        result,
+    });
+    return result;
+};
+
+const computeStructureMap = (diagram: Diagram): MapTableStructure[] => {
     const tables = diagram.tables ?? [];
     const typeOf = (f: DBField) => fieldTypeToString(f, diagram.databaseType);
     const byId = new Map(tables.map((t) => [t.id, t]));
