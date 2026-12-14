@@ -1,6 +1,6 @@
 ---
 name: postgresql-design
-description: PostgreSQL / CockroachDB 表结构设计规范：schema、主键、类型、约束和索引。设计或审查 PostgreSQL 表时加载。
+description: PostgreSQL / CockroachDB 表结构设计规范：schema、主键、类型、约束和索引，以及写查询的注意事项。设计、审查 PostgreSQL 表或写查询时加载。
 ---
 
 # PostgreSQL 设计规范
@@ -30,3 +30,12 @@ description: PostgreSQL / CockroachDB 表结构设计规范：schema、主键、
 
 - 给大表加带默认值的列在 11 以上版本很快，但改类型会重写表。
 - 建索引用 `CREATE INDEX CONCURRENTLY` 避免锁表。
+
+## 写查询
+
+- 不加引号的名字会转成小写；库里是大小写混合的名字（如 `"UserId"`）要加双引号。
+- 不在默认 `public` 下的表写成 `schema.table`。
+- 时间范围用左闭右开，避免对索引列套函数：上个月写成 `created_at >= date_trunc('month', now()) - interval '1 month' AND created_at < date_trunc('month', now())`。`timestamptz` 按会话时区换算，结果按天统计时注意时区。
+- 两个整数相除结果取整，要小数时写 `a::numeric / b`；除数可能为 0 时用 `NULLIF(b, 0)`。
+- `count(col)` 不计 NULL；不区分大小写的模糊匹配用 `ILIKE`。
+- 明细查询带 `ORDER BY` 和 `LIMIT`；`jsonb` 取值用 `->>`，结果是文本。

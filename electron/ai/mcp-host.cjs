@@ -325,11 +325,92 @@ TOOLS.push(
     }
 );
 
+const connectionArg = {
+    type: 'string',
+    description: 'list_connections 返回的连接名',
+};
+
+TOOLS.push(
+    {
+        name: 'list_connections',
+        description:
+            '列出本项目里允许 AI 使用的数据库连接：名称、数据库类型、环境（dev 开发 / test 测试 / staging 预发 / prod 生产）、是否只读、默认库，以及查询结果会不会带行数据给你。不含地址和账号。要查真实数据或真实库结构前先调用；没有可用的连接时，告诉用户在“数据库”页的连接设置里勾选“允许 AI 使用”。',
+        inputSchema: { type: 'object', properties: {} },
+    },
+    {
+        name: 'get_db_schema',
+        description:
+            '读取真实数据库的结构（不是关系图）。只传 connection：列出库；再传 database：PostgreSQL 列出模式，其他数据库列出表和视图；PostgreSQL 传 schema：列出该模式的表和视图；传 tables：返回这些表的列（类型、非空、主键、注释）和索引。结果会缓存，库结构刚改过时传 refresh: true。写查询以真实库为准；关系图里有、真实库里没有的字段，提醒用户用“与数据库比较”核对。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                connection: connectionArg,
+                database: {
+                    type: 'string',
+                    description: '库名，不传则用连接的默认库',
+                },
+                schema: {
+                    type: 'string',
+                    description: 'PostgreSQL 的模式名',
+                },
+                tables: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    maxItems: 20,
+                    description:
+                        '表名，可写 schema.table（PostgreSQL，默认 public）或 database.table（MySQL、ClickHouse）',
+                },
+                refresh: { type: 'boolean' },
+            },
+            required: ['connection'],
+        },
+    },
+    {
+        name: 'run_query',
+        description:
+            '在允许 AI 使用的连接上执行一条只读查询（SELECT、SHOW、DESCRIBE、不带 ANALYZE 的 EXPLAIN），写语句会被拦截。用户在卡片上确认后才执行（连接开启了自动执行时直接执行），也可能拒绝；结果显示在用户的卡片里。返回给你的默认只有列名、行数和报错，连接开启了“发送样本行”时才带前几行。查明细时加 LIMIT（建议不超过 200 行），统计用聚合。报错时根据错误修正后再调用，不要重复提交相同的语句。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                connection: connectionArg,
+                sql: { type: 'string', description: '一条查询语句' },
+                summary: {
+                    type: 'string',
+                    description: '给用户看的一句话，说明这条查询查什么',
+                },
+            },
+            required: ['connection', 'sql', 'summary'],
+        },
+    },
+    {
+        name: 'propose_sql',
+        description:
+            '提交要修改数据或结构的语句（INSERT、UPDATE、DELETE、DDL 等），只生成标明“写入”的卡片，由用户确认两次后执行，你不会收到执行结果。生产连接和只读连接不能提交。修改数据前先用 run_query 确认影响范围；UPDATE、DELETE 要带 WHERE。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                connection: connectionArg,
+                sql: {
+                    type: 'string',
+                    description: '要执行的语句，多条用分号分隔',
+                },
+                summary: {
+                    type: 'string',
+                    description:
+                        '给用户看的一句话，说明这些语句做什么、影响多少数据',
+                },
+            },
+            required: ['connection', 'sql', 'summary'],
+        },
+    }
+);
+
 /** Tools that may run for minutes; answered as an event stream with keep-alives. */
 const LONG_TOOLS = new Set([
     'delegate_to_agent',
     'install_skill',
     'install_plugin',
+    'run_query',
 ]);
 const KEEPALIVE_MS = 15000;
 

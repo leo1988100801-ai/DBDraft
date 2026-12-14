@@ -40,6 +40,7 @@ import { AiComposer } from './ai-composer';
 import { AiProposalCard } from './ai-proposal-card';
 import { AiDelegationCard } from './ai-delegation-card';
 import { AiSkillInstallCard } from './ai-skill-install-card';
+import { AiSqlCard } from './ai-sql-card';
 import { AiPluginInstallCard } from './ai-plugin-install-card';
 import {
     AiAssistantMessage,
@@ -335,6 +336,14 @@ export const AiPanel: React.FC = () => {
                             case 'plugin-install':
                                 return (
                                     <AiPluginInstallCard
+                                        key={item.id}
+                                        sessionKey={sessionKey}
+                                        item={item}
+                                    />
+                                );
+                            case 'sql-card':
+                                return (
+                                    <AiSqlCard
                                         key={item.id}
                                         sessionKey={sessionKey}
                                         item={item}

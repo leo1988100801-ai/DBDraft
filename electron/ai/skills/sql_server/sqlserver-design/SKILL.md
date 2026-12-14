@@ -1,6 +1,6 @@
 ---
 name: sqlserver-design
-description: SQL Server 表结构设计规范：主键与聚集索引、类型、命名。设计或审查 SQL Server 表时加载。
+description: SQL Server 表结构设计规范：主键与聚集索引、类型、命名，以及写查询的注意事项。设计、审查 SQL Server 表或写查询时加载。
 ---
 
 # SQL Server 设计规范
@@ -12,3 +12,11 @@ description: SQL Server 表结构设计规范：主键与聚集索引、类型�
 - 布尔用 `bit`。
 - 外键列建非聚集索引；覆盖查询可用 `INCLUDE` 列。
 - 注释用扩展属性 `MS_Description`，DBDraft 里写在表和字段的注释上即可。
+
+## 写查询
+
+- 名字用方括号，表名写成 `架构.表名`（默认 `dbo`）；中文字符串常量写成 `N'…'`。
+- 限制行数用 `TOP (n)`，分页用 `ORDER BY … OFFSET m ROWS FETCH NEXT n ROWS ONLY`，没有 `LIMIT`。
+- 时间范围：上个月写成 `created_at >= DATEADD(month, DATEDIFF(month, 0, GETDATE()) - 1, 0) AND created_at < DATEADD(month, DATEDIFF(month, 0, GETDATE()), 0)`。
+- 两个整数相除结果取整，要小数时写 `a * 1.0 / b`；除数可能为 0 时用 `NULLIF(b, 0)`。
+- 不要默认加 `WITH (NOLOCK)`，它可能读到未提交或重复的数据。

@@ -14,7 +14,7 @@ import {
     setSentMemory,
     useChat,
 } from '@/lib/ai/ai-chat-store';
-import { runAiTool } from '@/lib/ai/ai-tools';
+import { runAiTool, type AiToolResult } from '@/lib/ai/ai-tools';
 import {
     addMemory,
     projectMemoryText,
@@ -31,6 +31,13 @@ import {
     requestPluginInstall,
 } from '@/lib/ai/plugin-install';
 import { getProjectAi } from '@/lib/desktop/project/project-store';
+import { getDbSchemaTool, listConnectionsTool } from '@/lib/ai/db-tools';
+import {
+    abortSqlQueries,
+    proposeSql,
+    requestSqlQuery,
+} from '@/lib/ai/sql-cards';
+import type { DatabaseType } from '@/lib/domain/database-type';
 import { restoreLatestChat, startChatPersistence } from '@/lib/ai/chat-history';
 import { CONSOLIDATE_IDLE_MS, runConsolidation } from './memory-upkeep';
 
@@ -64,6 +71,7 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
         abortDelegations(sessionKey);
         abortSkillInstalls(sessionKey);
         abortPluginInstalls(sessionKey);
+        abortSqlQueries(sessionKey);
     }, [chat.status, sessionKey]);
 
     useEffect(
@@ -71,6 +79,7 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
             abortDelegations(sessionKey);
             abortSkillInstalls(sessionKey);
             abortPluginInstalls(sessionKey);
+            abortSqlQueries(sessionKey);
         },
         [sessionKey]
     );
@@ -107,6 +116,38 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
                         text: '这个项目已经关闭',
                         isError: true,
                     });
+                    return;
+                }
+                const dbTools: Record<
+                    string,
+                    | ((
+                          type: DatabaseType,
+                          input: Record<string, unknown>
+                      ) => Promise<AiToolResult>)
+                    | undefined
+                > = {
+                    list_connections: (type) => listConnectionsTool(type),
+                    get_db_schema: getDbSchemaTool,
+                    run_query: (type, input) =>
+                        requestSqlQuery(sessionKey, type, input),
+                    propose_sql: (type, input) =>
+                        proposeSql(sessionKey, type, input),
+                };
+                const dbTool = dbTools[request.name];
+                if (dbTool) {
+                    dbTool(
+                        diagramRef.current.databaseType,
+                        request.args && typeof request.args === 'object'
+                            ? (request.args as Record<string, unknown>)
+                            : {}
+                    )
+                        .catch((error) => ({
+                            text: `执行失败：${error instanceof Error ? error.message : String(error)}`,
+                            isError: true,
+                        }))
+                        .then((result) =>
+                            aiBridge?.respondTool(request.requestId, result)
+                        );
                     return;
                 }
                 if (

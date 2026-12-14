@@ -36,13 +36,31 @@ const bumpList = () => {
     listListeners.forEach((listener) => listener());
 };
 
+/** 查询结果的行只显示在当时的卡片里，不写进对话记录。 */
+export const withoutResultRows = (item: ChatItem): ChatItem => {
+    if (item.kind !== 'sql-card') return item;
+    const hadRows =
+        !!item.result?.rows?.length ||
+        !!item.writeResults?.some((r) => r.rows?.length);
+    if (!hadRows) return item;
+    return {
+        ...item,
+        result: item.result ? { ...item.result, rows: undefined } : undefined,
+        writeResults: item.writeResults?.map((r) => ({
+            ...r,
+            rows: undefined,
+        })),
+        rowsDropped: true,
+    };
+};
+
 const toRecord = (chat: ChatState): ChatRecord => ({
     id: chat.chatId!,
     title: chat.title ?? '未命名对话',
     createdAt: chat.createdAt ?? Date.now(),
     updatedAt: Date.now(),
     dshSessionId: chat.dshSessionId,
-    items: chat.items,
+    items: chat.items.map(withoutResultRows),
     proposals: chat.proposals,
     proposalCount: chat.proposalCount,
     consolidatedUpTo: chat.consolidatedUpTo,
@@ -73,6 +91,16 @@ const settle = (item: ChatItem): ChatItem => {
             token: undefined,
             error: '对话已中断，没有安装',
         };
+    }
+    if (item.kind === 'sql-card' && item.status === 'running') {
+        return { ...item, status: 'failed', error: '对话已中断，结果不确定' };
+    }
+    if (
+        item.kind === 'sql-card' &&
+        item.mode === 'read' &&
+        item.status === 'confirm'
+    ) {
+        return { ...item, status: 'cancelled' };
     }
     if (item.kind === 'tool' && item.result === undefined) {
         return { ...item, result: '对话已中断，没有结果', isError: true };

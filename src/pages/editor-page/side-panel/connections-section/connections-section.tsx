@@ -224,7 +224,13 @@ export const ConnectionsSection: React.FC = () => {
                                             </span>
                                         ) : null}
                                         {local?.ai ? (
-                                            <span title="已允许 AI 使用">
+                                            <span
+                                                title={`已允许 AI 使用；${
+                                                    local.aiOptions?.sampleRows
+                                                        ? `查询结果带前 ${local.aiOptions.sampleRows} 行发给 AI`
+                                                        : '查询结果不带行数据'
+                                                }${local.aiOptions?.autoRun ? '；只读查询自动执行' : ''}`}
+                                            >
                                                 <Bot className="size-3.5 shrink-0 text-muted-foreground" />
                                             </span>
                                         ) : null}

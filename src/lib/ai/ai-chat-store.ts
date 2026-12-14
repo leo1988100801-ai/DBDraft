@@ -7,6 +7,7 @@ import type {
     AiPluginTool,
 } from './ai-bridge';
 import type { AiProposalItem } from './proposal';
+import type { AiQueryResult } from '@/lib/desktop/desktop-bridge';
 import type { MemoryChange } from './memory-consolidation';
 
 export type ChatItem =
@@ -48,7 +49,43 @@ export type ChatItem =
       }
     | DelegationItem
     | SkillInstallItem
-    | PluginInstallItem;
+    | PluginInstallItem
+    | SqlCardItem;
+
+export type SqlCardStatus =
+    | 'confirm'
+    | 'running'
+    | 'done'
+    | 'failed'
+    | 'rejected'
+    | 'cancelled';
+
+/** AI 提交的 SQL：read 为 run_query 的只读查询，write 为 propose_sql 的写语句。 */
+export interface SqlCardItem {
+    kind: 'sql-card';
+    id: string;
+    mode: 'read' | 'write';
+    connectionId: string;
+    connectionName: string;
+    env: string;
+    database?: string;
+    sql: string;
+    summary: string;
+    status: SqlCardStatus;
+    /** 按连接设置没等确认就执行了 */
+    auto?: boolean;
+    result?: AiQueryResult;
+    writeResults?: (AiQueryResult & {
+        statement: string;
+        affectedRows?: number;
+    })[];
+    /** 发给模型的内容 */
+    modelText?: string;
+    sentData?: boolean;
+    /** 对话记录里不保存结果行，重新打开后为 true */
+    rowsDropped?: boolean;
+    error?: string;
+}
 
 export interface PluginInstallItem {
     kind: 'plugin-install';
@@ -375,6 +412,35 @@ export const updatePluginInstall = (
                 : item
         ),
     }));
+
+export const appendSqlCard = (
+    key: string,
+    item: Omit<SqlCardItem, 'kind' | 'id'>
+): string => {
+    const id = generateId();
+    push(key, { kind: 'sql-card', id, ...item });
+    return id;
+};
+
+export const updateSqlCard = (
+    key: string,
+    itemId: string,
+    patch: Partial<SqlCardItem>
+) =>
+    update(key, (chat) => ({
+        ...chat,
+        items: chat.items.map((item) =>
+            item.kind === 'sql-card' && item.id === itemId
+                ? { ...item, ...patch }
+                : item
+        ),
+    }));
+
+export const findSqlCard = (key: string, itemId: string) =>
+    getChat(key).items.find(
+        (item): item is SqlCardItem =>
+            item.kind === 'sql-card' && item.id === itemId
+    );
 
 export const resetChat = (key: string) => {
     chats.delete(key);

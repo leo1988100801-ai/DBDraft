@@ -29,6 +29,7 @@ const { registerAiIpc } = require('./ai/ai-service.cjs');
 const {
     registerConnectionSecretsIpc,
     withSavedPassword,
+    getGrants,
 } = require('./connection-secrets.cjs');
 
 const SCHEME = 'app';
@@ -288,6 +289,7 @@ if (!app.requestSingleInstanceLock()) {
         registerConnectionSecretsIpc(ipcMain, guardInternal);
         registerQueryIpc(ipcMain, guardInternal, {
             withSavedPassword,
+            getGrants,
             dialog,
             shell,
             app,

@@ -1,7 +1,11 @@
 const { app, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { normalizeGuard, grantStillValid } = require('./connection-guard.cjs');
+const {
+    normalizeGuard,
+    grantStillValid,
+    normalizeAiOptions,
+} = require('./connection-guard.cjs');
 
 /**
  * Connection passwords and the per-connection grants ("allow AI", "allow
@@ -117,6 +121,9 @@ function setGrants(scope, id, grants, guard) {
         store.grants[key] = {
             ai,
             cli,
+            ...(ai
+                ? { aiOptions: normalizeAiOptions(grants?.aiOptions, guard) }
+                : {}),
             guard: normalizeGuard(guard),
             grantedAt: new Date().toISOString(),
         };
@@ -129,12 +136,21 @@ function setGrants(scope, id, grants, guard) {
 
 function grantsFor(store, key, guard) {
     const grant = store.grants[key];
-    if (!grant) return { ai: false, cli: false, stale: false };
+    if (!grant) {
+        return {
+            ai: false,
+            cli: false,
+            stale: false,
+            aiOptions: normalizeAiOptions(null, guard),
+        };
+    }
     const valid = grantStillValid(grant.guard, guard);
+    const ai = valid && grant.ai === true;
     return {
-        ai: valid && grant.ai === true,
+        ai,
         cli: valid && grant.cli === true,
         stale: !valid,
+        aiOptions: normalizeAiOptions(ai ? grant.aiOptions : null, guard),
     };
 }
 

@@ -191,6 +191,58 @@ export interface CatalogBridge {
     }) => Promise<string>;
 }
 
+/** AI 查询请求：连接、项目里的环境和只读设置（主进程据此核对“允许 AI 使用”） */
+export interface AiQueryTarget {
+    databaseType: DatabaseType;
+    connection: DatabaseConnection;
+    guard: { env: string; readOnly: boolean };
+}
+
+/** 卡片里显示的一条语句的结果 */
+export interface AiQueryResult {
+    columns?: QueryColumn[];
+    /** 最多 200 行 */
+    rows?: QueryCell[][];
+    /** 读到的行数，最多 1000 */
+    fetched?: number;
+    more?: boolean;
+    ms?: number;
+    error?: string;
+    errorOffset?: number;
+}
+
+export interface AiQueryRunResult extends AiQueryResult {
+    /** 发给模型的内容，原样展示给用户 */
+    modelText: string;
+    /** 是否带了行数据 */
+    sentData: boolean;
+}
+
+export interface AiQueryBridge {
+    schema: (
+        request: AiQueryTarget & { node: CatalogRef }
+    ) => Promise<CatalogItem[]>;
+    /** 出卡片前检查授权和语句，不连接数据库；不通过时抛出原因 */
+    check: (
+        request: AiQueryTarget & { mode: 'read' | 'write'; sql: string }
+    ) => Promise<{ ok: true }>;
+    run: (
+        request: AiQueryTarget & { cardId: string; sql: string }
+    ) => Promise<AiQueryRunResult>;
+    write: (
+        request: AiQueryTarget & { cardId: string; sql: string }
+    ) => Promise<{
+        statementCount: number;
+        results: (AiQueryResult & {
+            statement: string;
+            affectedRows?: number;
+        })[];
+    }>;
+    cancel: (request: {
+        cardId: string;
+    }) => Promise<{ status: 'idle' | 'cancelled' | 'forced' }>;
+}
+
 export type ExportFormat = 'csv' | 'xlsx' | 'json' | 'markdown' | 'sql';
 
 export interface ExportOptions {
@@ -270,9 +322,20 @@ export interface ConnectionRef {
     id: string;
 }
 
+/** AI 使用连接时的选项，只存本机，随授权一起失效 */
+export interface AiConnectionOptions {
+    /** 发给模型的样本行数，0 为不发送行数据，最多 50 */
+    sampleRows: number;
+    /** 不发送值的列名，支持 * 通配 */
+    excludeColumns: string[];
+    /** 只读查询不用确认直接执行；生产连接总是 false */
+    autoRun: boolean;
+}
+
 export interface ConnectionGrants {
     ai: boolean;
     cli: boolean;
+    aiOptions?: AiConnectionOptions;
 }
 
 /** Where a connection points and how strict it is, as a grant was given. */
@@ -286,6 +349,7 @@ export interface ConnectionGuard {
 }
 
 export interface ConnectionLocalStatus extends ConnectionGrants {
+    aiOptions: AiConnectionOptions;
     hasPassword: boolean;
     /** Typed in without "remember", kept by main until the app quits */
     hasSessionPassword?: boolean;
@@ -346,6 +410,7 @@ export interface DesktopBridge {
     connections?: ConnectionSecretsBridge;
     query?: QueryBridge;
     catalog?: CatalogBridge;
+    aiQuery?: AiQueryBridge;
     exports?: ExportBridge;
     projects?: ProjectFilesBridge;
     ai?: AiBridge;

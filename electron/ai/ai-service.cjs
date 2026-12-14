@@ -143,7 +143,8 @@ const mcpHost = createMcpHost({
                 },
                 name === 'delegate_to_agent' ||
                     name === 'install_skill' ||
-                    name === 'install_plugin'
+                    name === 'install_plugin' ||
+                    name === 'run_query'
                     ? DELEGATE_TIMEOUT_MS
                     : TOOL_TIMEOUT_MS
             );

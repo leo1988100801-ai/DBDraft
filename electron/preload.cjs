@@ -60,6 +60,13 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
             ipcRenderer.invoke('query:close-result', request),
         closeTab: (request) => ipcRenderer.invoke('query:close-tab', request),
     },
+    aiQuery: {
+        schema: (request) => ipcRenderer.invoke('ai-query:schema', request),
+        check: (request) => ipcRenderer.invoke('ai-query:check', request),
+        run: (request) => ipcRenderer.invoke('ai-query:run', request),
+        write: (request) => ipcRenderer.invoke('ai-query:write', request),
+        cancel: (request) => ipcRenderer.invoke('ai-query:cancel', request),
+    },
     catalog: {
         children: (request) => ipcRenderer.invoke('catalog:children', request),
         ddl: (request) => ipcRenderer.invoke('catalog:ddl', request),

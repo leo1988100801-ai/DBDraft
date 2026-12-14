@@ -70,6 +70,19 @@ const toolTitle = (name: string, args: string) => {
             return `安装插件：${String(a.name ?? '')}`;
         case 'delegate_to_agent':
             return `委派 ${agentInfo(String(a.agent)).label}：${String(a.summary ?? '')}`;
+        case 'list_connections':
+            return '查看可用的数据库连接';
+        case 'get_db_schema': {
+            const tables = Array.isArray(a.tables) ? a.tables.join('、') : '';
+            const where = [a.database, a.schema]
+                .filter((v) => typeof v === 'string' && v)
+                .join('.');
+            return `读取真实库结构（${String(a.connection ?? '')}）${tables ? `：${tables}` : where ? `：${where}` : ''}`;
+        }
+        case 'run_query':
+            return `查询：${String(a.summary ?? '')}`;
+        case 'propose_sql':
+            return `提交写入语句：${String(a.summary ?? '')}`;
         default: {
             const [plugin, tool] = shortToolName(name).split('__');
             return tool

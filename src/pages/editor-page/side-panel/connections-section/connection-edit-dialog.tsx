@@ -40,6 +40,12 @@ import {
 } from '@/lib/desktop/connection-env';
 import { toProjectConnection } from '@/lib/desktop/project/project-file';
 import { useProject } from '@/lib/desktop/project/project-store';
+import {
+    DEFAULT_SAMPLE_ROWS,
+    MAX_SAMPLE_ROWS,
+    parseColumnList,
+    parseSampleRows,
+} from '@/lib/desktop/ai-connection-options';
 
 export interface ConnectionEditDialogProps {
     open: boolean;
@@ -84,6 +90,10 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
     const [readOnly, setReadOnly] = useState<boolean>();
     const [allowAi, setAllowAi] = useState(false);
     const [allowCli, setAllowCli] = useState(false);
+    const [sendRows, setSendRows] = useState(false);
+    const [sampleRows, setSampleRows] = useState(String(DEFAULT_SAMPLE_ROWS));
+    const [excludeText, setExcludeText] = useState('');
+    const [autoRun, setAutoRun] = useState(false);
     const canEncrypt = useCanEncrypt();
     const [testing, setTesting] = useState(false);
     const [status, setStatus] = useState<{ ok: boolean; message: string }>();
@@ -99,6 +109,10 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
             setReadOnly(undefined);
             setAllowAi(false);
             setAllowCli(false);
+            setSendRows(false);
+            setSampleRows(String(DEFAULT_SAMPLE_ROWS));
+            setExcludeText('');
+            setAutoRun(false);
             return;
         }
         const saved = toProjectConnection(profile);
@@ -115,6 +129,11 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
         setRemember(hasPassword);
         setAllowAi(!!localStatus?.ai);
         setAllowCli(!!localStatus?.cli);
+        const options = localStatus?.ai ? localStatus.aiOptions : undefined;
+        setSendRows(!!options?.sampleRows);
+        setSampleRows(String(options?.sampleRows || DEFAULT_SAMPLE_ROWS));
+        setExcludeText(options?.excludeColumns.join(', ') ?? '');
+        setAutoRun(!!options?.autoRun);
         // Only re-initialise when the dialog opens or switches connection.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, profile, databaseType]);
@@ -192,6 +211,11 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
             await saveGrants(databaseType, saved, {
                 ai: allowAi,
                 cli: allowCli,
+                aiOptions: {
+                    sampleRows: sendRows ? parseSampleRows(sampleRows) : 0,
+                    excludeColumns: parseColumnList(excludeText),
+                    autoRun: autoRun && effectiveEnv !== 'prod',
+                },
             });
         }
         onSaved?.(saved);
@@ -376,6 +400,86 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                                         允许命令行使用
                                     </label>
                                 </div>
+                                {allowAi ? (
+                                    <div
+                                        className="flex flex-col gap-1.5 rounded-md border bg-muted/40 p-2"
+                                        data-testid="conn-ai-options"
+                                    >
+                                        <label className="flex items-center gap-2">
+                                            <Checkbox
+                                                data-testid="conn-ai-send-rows"
+                                                checked={sendRows}
+                                                onCheckedChange={(v) =>
+                                                    setSendRows(v === true)
+                                                }
+                                            />
+                                            查询结果发给 AI 时带前
+                                            <Input
+                                                className="h-6 w-14 px-1.5 text-xs"
+                                                type="number"
+                                                min={1}
+                                                max={MAX_SAMPLE_ROWS}
+                                                disabled={!sendRows}
+                                                aria-label="样本行数"
+                                                data-testid="conn-ai-sample-rows"
+                                                value={sampleRows}
+                                                onChange={(e) =>
+                                                    setSampleRows(
+                                                        e.target.value
+                                                    )
+                                                }
+                                                onBlur={() =>
+                                                    setSampleRows(
+                                                        String(
+                                                            parseSampleRows(
+                                                                sampleRows
+                                                            )
+                                                        )
+                                                    )
+                                                }
+                                            />
+                                            行
+                                        </label>
+                                        {sendRows ? (
+                                            <div className="flex items-center gap-2 pl-6">
+                                                <span className="shrink-0 text-xs">
+                                                    不发送的列
+                                                </span>
+                                                <Input
+                                                    className="h-6 text-xs"
+                                                    placeholder="如 phone, *id_card*, password（* 为通配）"
+                                                    data-testid="conn-ai-exclude"
+                                                    value={excludeText}
+                                                    onChange={(e) =>
+                                                        setExcludeText(
+                                                            e.target.value
+                                                        )
+                                                    }
+                                                />
+                                            </div>
+                                        ) : null}
+                                        <div className="pl-6 text-xs text-muted-foreground">
+                                            {sendRows
+                                                ? '列名、行数和报错之外，还会把前几行发给模型；不发送的列只发列名。'
+                                                : '默认只把列名、行数和报错发给模型，不发送任何行数据。'}
+                                        </div>
+                                        {effectiveEnv === 'prod' ? null : (
+                                            <label
+                                                className="flex items-center gap-2"
+                                                title="AI 提交的只读查询不用点确认，直接执行；写语句仍要确认"
+                                            >
+                                                <Checkbox
+                                                    data-testid="conn-ai-auto-run"
+                                                    checked={autoRun}
+                                                    onCheckedChange={(v) =>
+                                                        setAutoRun(v === true)
+                                                    }
+                                                />
+                                                只读查询自动执行（写语句仍要确认）
+                                            </label>
+                                        )}
+                                    </div>
+                                ) : null}
                                 <div className="text-xs text-muted-foreground">
                                     只保存在本机，不写进项目文件，别人打开项目需要自己授权。
                                     {effectiveEnv === 'prod'

@@ -1,6 +1,6 @@
 ---
 name: oracle-design
-description: Oracle 表结构设计规范：命名长度、主键序列、类型选择。设计或审查 Oracle 表时加载。
+description: Oracle 表结构设计规范：命名长度、主键序列、类型选择，以及写查询的注意事项。设计、审查 Oracle 表或写查询时加载。
 ---
 
 # Oracle 设计规范
@@ -13,3 +13,12 @@ description: Oracle 表结构设计规范：命名长度、主键序列、类型
 - 没有布尔列类型（23c 以前），用 `NUMBER(1)` 加检查约束。
 - 空字符串等同于 NULL，非空字符串字段要有默认值或业务保证。
 - 外键列建索引，避免删除主表时锁子表。
+
+## 写查询
+
+- 不加引号的名字会转成大写；库里是小写或大小写混合的名字要加双引号。
+- 其他用户下的表写成 `用户名.表名`。
+- 限制行数用 `FETCH FIRST n ROWS ONLY`（12c 起），更早的版本用 `ROWNUM`（先排序再在外层取 `ROWNUM`）。
+- 时间范围：上个月写成 `created_at >= ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1) AND created_at < TRUNC(SYSDATE, 'MM')`；`DATE` 也带时分秒。
+- 空字符串就是 NULL，判断“为空”要用 `IS NULL`。
+- 字符串比较区分大小写；不区分时两边都套 `UPPER()`，大表上注意索引失效。

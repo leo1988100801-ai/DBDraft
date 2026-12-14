@@ -1,6 +1,6 @@
 ---
 name: mysql-design
-description: MySQL / MariaDB 表结构设计规范：主键、类型、字符集、索引和命名。设计或审查 MySQL、MariaDB 表时加载。
+description: MySQL / MariaDB 表结构设计规范：主键、类型、字符集、索引和命名，以及写查询的注意事项。设计、审查 MySQL、MariaDB 表或写查询时加载。
 ---
 
 # MySQL / MariaDB 设计规范
@@ -32,3 +32,12 @@ description: MySQL / MariaDB 表结构设计规范：主键、类型、字符集
 
 - 大表加字段、改类型会锁表或重建表，提醒用户在低峰期或用在线 DDL 工具执行。
 - 避免 `NULL` 字段参与唯一索引。
+
+## 写查询
+
+- 名字用反引号，字符串用单引号；常用排序规则下字符串比较不区分大小写。
+- 跨库查询写成 `库名.表名`。
+- 时间范围用左闭右开，避免对索引列套函数：上个月写成 `created_at >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01') AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01')`。
+- 开启 `ONLY_FULL_GROUP_BY` 时，`SELECT` 里的非聚合列必须出现在 `GROUP BY` 中。
+- `/` 的结果是小数，整除用 `DIV`；除数为 0 时结果是 NULL。
+- 明细查询带 `ORDER BY` 和 `LIMIT`；`LIMIT` 写法为 `LIMIT 行数 OFFSET 跳过行数`。

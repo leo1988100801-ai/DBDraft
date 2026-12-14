@@ -12,6 +12,7 @@ const { closeTab } = require('./sessions.cjs');
 const { listChildren, objectDdl } = require('./catalog.cjs');
 const exportJobs = require('./export/jobs.cjs');
 const { FORMATS } = require('./export/writer.cjs');
+const { createAiQuery } = require('./ai-query.cjs');
 
 const TAB_ID = /^[\w.:-]{1,80}$/;
 const COLUMN_KINDS = new Set([
@@ -200,9 +201,66 @@ function registerExportIpc(
     });
 }
 
+// 界面传来的项目设置只取环境和只读，地址、账号以连接本身为准。
+const connectionGuardOf = (raw) => ({
+    env: typeof raw?.env === 'string' ? raw.env : undefined,
+    readOnly: raw?.readOnly === true,
+});
+
+function registerAiQueryIpc(ipcMain, guard, { withSavedPassword, getGrants }) {
+    const ai = createAiQuery({ getGrants, withSavedPassword });
+    const common = (event, request) => ({
+        owner: event.sender.id,
+        databaseType: request?.databaseType,
+        connection: request?.connection,
+        guard: connectionGuardOf(request?.guard),
+    });
+    ipcMain.handle('ai-query:schema', async (event, request) => {
+        guard(event);
+        return ai.schema({
+            ...common(event, request),
+            node: objectRef(request?.node),
+        });
+    });
+    ipcMain.handle('ai-query:check', async (event, request) => {
+        guard(event);
+        return ai.check({
+            ...common(event, request),
+            mode: request?.mode === 'write' ? 'write' : 'read',
+            sql: String(request?.sql ?? ''),
+        });
+    });
+    ipcMain.handle('ai-query:run', async (event, request) => {
+        guard(event);
+        return ai.run({
+            ...common(event, request),
+            cardId: request?.cardId,
+            sql: String(request?.sql ?? ''),
+        });
+    });
+    ipcMain.handle('ai-query:write', async (event, request) => {
+        guard(event);
+        return ai.write({
+            ...common(event, request),
+            cardId: request?.cardId,
+            sql: String(request?.sql ?? ''),
+        });
+    });
+    ipcMain.handle('ai-query:cancel', async (event, request) => {
+        guard(event);
+        return {
+            status: await ai.cancel({
+                owner: event.sender.id,
+                cardId: request?.cardId,
+            }),
+        };
+    });
+}
+
 function registerQueryIpc(ipcMain, guard, deps) {
     const { withSavedPassword } = deps;
     registerExportIpc(ipcMain, guard, deps);
+    registerAiQueryIpc(ipcMain, guard, deps);
     ipcMain.handle('query:execute', async (event, request) => {
         guard(event);
         return executeQuery({
