@@ -1,0 +1,56 @@
+// DBDraft 命令行启动脚本：用安装包自带的 Node 拉起无窗口的 DBDraft（--cli），
+// 转发标准输出、标准错误和退出码。直接运行图形程序时终端不等待它结束，也拿不到退出码。
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+
+const resources = path.resolve(__dirname, '..');
+const defaultExe =
+    {
+        win32: path.join(resources, '..', 'DBDraft.exe'),
+        darwin: path.join(resources, '..', 'MacOS', 'DBDraft'),
+    }[process.platform] ?? path.join(resources, '..', 'dbdraft');
+const exe = process.env.DBDRAFT_EXE || defaultExe;
+
+const env = { ...process.env };
+delete env.ELECTRON_RUN_AS_NODE;
+const userData = process.env.DBDRAFT_USER_DATA_DIR;
+
+const child = spawn(
+    exe,
+    [
+        ...(userData ? [`--user-data-dir=${userData}`] : []),
+        '--cli',
+        ...process.argv.slice(2),
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, env }
+);
+// Windows 上 Electron 启动时会先往标准输出写一个换行，去掉它，免得 JSON 和 MCP 消息前多一行。
+let started = false;
+child.stdout.on('data', (chunk) => {
+    let data = chunk;
+    if (!started) {
+        const text = data.toString('latin1');
+        const skip = text.startsWith('\r\n')
+            ? 2
+            : text.startsWith('\n')
+              ? 1
+              : 0;
+        data = data.subarray(skip);
+        if (!data.length) return;
+        started = true;
+    }
+    if (!process.stdout.write(data)) {
+        child.stdout.pause();
+        process.stdout.once('drain', () => child.stdout.resume());
+    }
+});
+child.stderr.pipe(process.stderr);
+child.on('error', (error) => {
+    process.stderr.write(
+        `错误：无法启动 DBDraft（${exe}）：${error.message}\n`
+    );
+    process.exitCode = 1;
+});
+child.on('close', (code) => {
+    process.exitCode = code ?? 1;
+});

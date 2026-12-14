@@ -1,5 +1,7 @@
 * text=auto
 src/lib/dbml/dbml-export/__tests__/cases/* text eol=lf
+electron/cli/bin/dbdraft text eol=lf
+*.cmd text eol=crlf
 *.png binary
 *.ico binary
 *.gif binary

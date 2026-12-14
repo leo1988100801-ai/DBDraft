@@ -238,4 +238,5 @@ module.exports = {
     withSavedPassword,
     getPassword,
     getGrants,
+    connectionStatus,
 };

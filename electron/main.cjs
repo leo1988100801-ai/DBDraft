@@ -26,6 +26,7 @@ const {
     installCloseFlush,
 } = require('./projects.cjs');
 const { registerAiIpc } = require('./ai/ai-service.cjs');
+const { cliArgsOf, runCliMode } = require('./cli/cli-main.cjs');
 const {
     registerConnectionSecretsIpc,
     withSavedPassword,
@@ -238,7 +239,11 @@ const guardInternal = (event) => {
     if (!isInternal(event.senderFrame?.url ?? '')) throw new Error('Forbidden');
 };
 
-if (!app.requestSingleInstanceLock()) {
+const cliArgs = cliArgsOf(process.argv);
+
+if (cliArgs) {
+    runCliMode(cliArgs);
+} else if (!app.requestSingleInstanceLock()) {
     app.quit();
 } else {
     app.on('second-instance', (_event, argv) => {

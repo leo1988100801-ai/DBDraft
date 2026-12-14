@@ -1,0 +1,12 @@
+#!/bin/sh
+# DBDraft 命令行：可能通过 /usr/local/bin 里的链接调用，先找到脚本的真实位置。
+SELF="$0"
+while [ -L "$SELF" ]; do
+    TARGET="$(readlink "$SELF")"
+    case "$TARGET" in
+        /*) SELF="$TARGET" ;;
+        *) SELF="$(dirname "$SELF")/$TARGET" ;;
+    esac
+done
+DIR="$(cd "$(dirname "$SELF")" && pwd -P)"
+exec "$DIR/../ai-runtime/node/bin/node" "$DIR/dbdraft.cjs" "$@"

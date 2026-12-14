@@ -1,0 +1,93 @@
+import {
+    parseProject,
+    type ProjectFile,
+} from '@/lib/desktop/project/project-file';
+import { CliError, EXIT } from './args';
+import type { CliHost } from './host';
+
+export interface LoadedProject {
+    path: string;
+    file: ProjectFile;
+}
+
+export const ENV_LABEL: Record<string, string> = {
+    dev: '开发',
+    test: '测试',
+    staging: '预发',
+    prod: '生产',
+};
+
+/** 没传 --project 时，当前目录里只有一个 .dbm 就用它。 */
+export const resolveProjectPath = (
+    host: CliHost,
+    option: string | true | undefined
+) => {
+    if (typeof option === 'string') {
+        return host.resolvePath(host.cwd, option);
+    }
+    const found = host
+        .listDir(host.cwd)
+        .filter((f) => f.toLowerCase().endsWith('.dbm'));
+    if (found.length === 1) return host.resolvePath(host.cwd, found[0]);
+    throw new CliError(
+        found.length
+            ? `当前目录有多个项目文件（${found.join('、')}），请用 --project 指定`
+            : '请用 --project 指定项目文件（.dbm），当前目录下没有找到',
+        EXIT.USAGE
+    );
+};
+
+export const loadProject = (
+    host: CliHost,
+    option: string | true | undefined
+): LoadedProject => {
+    const path = resolveProjectPath(host, option);
+    if (!host.exists(path)) {
+        throw new CliError(`找不到项目文件：${path}`, EXIT.USAGE);
+    }
+    try {
+        return { path, file: parseProject(host.readText(path)) };
+    } catch (error) {
+        throw new CliError(
+            `读取项目文件失败：${error instanceof Error ? error.message : String(error)}`
+        );
+    }
+};
+
+/** 项目里的连接和本机的授权状态，不含账号和密码。 */
+export const projectConnections = (host: CliHost, project: LoadedProject) => {
+    const { file } = project;
+    const status =
+        host.connectionStatus?.(`project-${file.id}`, file.connections) ?? {};
+    return file.connections.map((c) => {
+        const s = status[c.id];
+        const allowCli = !!s?.cli;
+        const passwordSaved = !!s?.hasPassword;
+        return {
+            name: c.name,
+            env: c.env,
+            readOnly: c.readOnly,
+            host: c.host,
+            port: c.port,
+            database: c.database,
+            allowCli,
+            passwordSaved,
+            ...(s?.stale ? { grantStale: true } : {}),
+            usable: allowCli && passwordSaved,
+        };
+    });
+};
+
+export type ProjectConnectionInfo = ReturnType<
+    typeof projectConnections
+>[number];
+
+/** 连接不可用时给人看的原因。 */
+export const connectionProblem = (c: ProjectConnectionInfo) =>
+    c.grantStale
+        ? '连接在授权后被改过，需要在 DBDraft 里重新勾选“允许命令行使用”'
+        : !c.allowCli
+          ? '没有在 DBDraft 里勾选“允许命令行使用”'
+          : !c.passwordSaved
+            ? '本机没有保存密码，请在 DBDraft 里填写'
+            : undefined;
