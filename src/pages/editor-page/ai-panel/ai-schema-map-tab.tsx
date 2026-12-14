@@ -283,7 +283,10 @@ export const SchemaMapTab: React.FC = () => {
                 </span>
                 <Select
                     value={String(getCheckHours())}
-                    onValueChange={(v) => setCheckHours(Number(v))}
+                    onValueChange={(v) => {
+                        // 对话框关闭时下拉框会传来空值，不能当成“不检查”。
+                        if (v) setCheckHours(Number(v));
+                    }}
                 >
                     <SelectTrigger
                         className="h-7 w-28 text-xs"

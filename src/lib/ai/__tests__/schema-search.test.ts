@@ -259,5 +259,13 @@ describe('库表地图搜索', () => {
         expect(
             projectMemoryText({ enabled: true, schemaMap: { entries } })
         ).toContain('库表地图：共 3 张表');
+        const huge = Array.from({ length: 400 }, (_, i) =>
+            entry(`public.t${i}`, `业务域${i % 40}`, [])
+        );
+        const long = schemaMapDirectory(huge);
+        expect(long).toContain('共 400 张表');
+        expect(long).toContain('等 40 个');
+        expect(long.match(/（\d+）/g)).toHaveLength(30);
+        expect(long.length).toBeLessThan(600);
     });
 });
