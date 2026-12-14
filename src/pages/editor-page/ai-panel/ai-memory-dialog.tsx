@@ -33,6 +33,7 @@ import {
     updateMemory,
 } from '@/lib/ai/project-memory';
 import { MEMORY_BUDGET_CHARS } from '@/lib/ai/memory-consolidation';
+import { SchemaMapTab } from './ai-schema-map-tab';
 
 const SOURCE_BADGE: Record<ProjectAiMemory['source'], string> = {
     user: '手动',
@@ -126,6 +127,12 @@ export const AiMemoryDialog: React.FC<{
                             历史摘要（{archives.length}）
                         </TabsTrigger>
                         <TabsTrigger value="rules">项目规范</TabsTrigger>
+                        <TabsTrigger
+                            value="schema-map"
+                            data-testid="schema-map-tab"
+                        >
+                            库表地图
+                        </TabsTrigger>
                         <TabsTrigger value="files">文件访问</TabsTrigger>
                     </TabsList>
 
@@ -388,6 +395,10 @@ export const AiMemoryDialog: React.FC<{
                                 保存规范
                             </Button>
                         </div>
+                    </TabsContent>
+
+                    <TabsContent value="schema-map">
+                        <SchemaMapTab />
                     </TabsContent>
 
                     <TabsContent value="files">

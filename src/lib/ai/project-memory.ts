@@ -10,6 +10,7 @@ import {
     getProjectAi,
     updateProjectAi,
 } from '@/lib/desktop/project/project-store';
+import { schemaMapDirectory } from './schema-search';
 
 const SECRET_PATTERNS: [RegExp, string | ((...m: string[]) => string)][] = [
     [/\bsk-[A-Za-z0-9_-]{8,}/g, 'sk-***'],
@@ -145,6 +146,8 @@ export const projectMemoryText = (ai?: ProjectAiSettings) => {
             `历史对话摘要：共 ${archives.length} 条，需要时用 search_memory 查询。最近：${recent}`
         );
     }
+    const directory = schemaMapDirectory(ai?.schemaMap?.entries);
+    if (directory) parts.push(directory);
     return parts.join('\n\n');
 };
 

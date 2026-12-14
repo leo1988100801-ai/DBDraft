@@ -70,6 +70,8 @@ const toolTitle = (name: string, args: string) => {
             return `安装插件：${String(a.name ?? '')}`;
         case 'delegate_to_agent':
             return `委派 ${agentInfo(String(a.agent)).label}：${String(a.summary ?? '')}`;
+        case 'search_schema':
+            return `在库表地图里找表：${[a.query, a.domain].filter((v) => typeof v === 'string' && v).join(' · ')}`;
         case 'list_connections':
             return '查看可用的数据库连接';
         case 'get_db_schema': {

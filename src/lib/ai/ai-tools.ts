@@ -24,6 +24,8 @@ export interface AiToolContext {
     ) => { ok: true; masked: boolean } | { ok: false; error: string };
     /** Searches long-term memory and conversation digests. */
     searchMemory?: (query: string) => { kind: string; text: string }[];
+    /** 按业务说法在库表地图里找表。 */
+    searchSchema?: (input: Record<string, unknown>) => AiToolResult;
 }
 
 const MAX_OVERVIEW_TABLES = 500;
@@ -212,6 +214,13 @@ export const runAiTool = (
                     .join('\n\n'),
             };
         }
+        case 'search_schema':
+            return (
+                context.searchSchema?.(input) ?? {
+                    text: '当前无法查找库表地图',
+                    isError: true,
+                }
+            );
         default:
             return { text: `未知工具：${name}`, isError: true };
     }

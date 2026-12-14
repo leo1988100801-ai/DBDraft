@@ -223,6 +223,29 @@ const TOOLS = [
         },
     },
     {
+        name: 'search_schema',
+        description:
+            '在库表地图里按业务说法找表：匹配表名、表注释、字段，以及自动生成或用户整理的业务说明、业务域和业务词（同义词）。返回最相关的表和匹配原因，附主键、时间字段、状态字段、软删除、关系（含推断），以及真实库检查得到的行数量级、ClickHouse 引擎和键、设计与真实库的差异。用户用业务说法（如“会员”“下单记录”“风控规则”）提到表、不确定是哪张表时先用它；只传 domain 时列出该业务域的表。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                query: {
+                    type: 'string',
+                    description: '业务说法或关键词，空格分隔，中英文都可以',
+                },
+                domain: {
+                    type: 'string',
+                    description:
+                        '只在这个业务域里找，取消息里库表地图列出的业务域',
+                },
+                limit: {
+                    type: 'number',
+                    description: '最多返回几张表，默认 8，最多 20',
+                },
+            },
+        },
+    },
+    {
         name: 'delegate_to_agent',
         description:
             '把任务委派给用户本机安装的 AI 编程助手（以只读方式运行）：cursor = Cursor CLI，claude = Claude Code，codex = Codex CLI，gemini = Gemini CLI，qwen = Qwen Code。用户点名哪个就用哪个；没点名时用 cursor，不可用再换别的。适合需要第二意见或超出你能力的任务：深度审查一批表结构或 DDL、从用户的代码仓库（MyBatis、JPA、GORM 等）反推表结构、分析复杂业务。调用前系统会弹出确认，用户可能拒绝。它只返回文字结论，要改关系图仍需你整理成 propose_changes。不要为简单问题委派；每次委派是独立的，追问时需带上之前的结果。',

@@ -32,6 +32,8 @@ import {
 } from '@/lib/ai/plugin-install';
 import { getProjectAi } from '@/lib/desktop/project/project-store';
 import { getDbSchemaTool, listConnectionsTool } from '@/lib/ai/db-tools';
+import { searchSchemaTool } from '@/lib/ai/schema-search';
+import { loadDbState } from '@/lib/ai/schema-map-db';
 import {
     abortSqlQueries,
     proposeSql,
@@ -201,6 +203,13 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
                         },
                         searchMemory: (query) =>
                             searchMemory(getProjectAi(), query),
+                        searchSchema: (input) =>
+                            searchSchemaTool(
+                                diagramRef.current,
+                                getProjectAi()?.schemaMap?.entries ?? [],
+                                loadDbState(sessionKey),
+                                input
+                            ),
                     });
                 } catch (error) {
                     result = {
