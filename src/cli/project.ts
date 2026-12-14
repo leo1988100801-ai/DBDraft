@@ -82,10 +82,40 @@ export type ProjectConnectionInfo = ReturnType<
     typeof projectConnections
 >[number];
 
+/** 按 --conn 找项目里的连接，并确认命令行可以用它；不可用时以退出码 3 拒绝。 */
+export const requireConnection = (
+    host: CliHost,
+    project: LoadedProject,
+    name: string
+) => {
+    if (!name) {
+        throw new CliError(
+            '请用 --conn 指定连接名，可用的连接见 dbdraft info',
+            EXIT.USAGE
+        );
+    }
+    const wanted = name.trim().toLowerCase();
+    const index = project.file.connections.findIndex(
+        (c) => c.name.trim().toLowerCase() === wanted
+    );
+    if (index < 0) {
+        throw new CliError(
+            `项目里没有名为「${name}」的连接，可用的连接见 dbdraft info`,
+            EXIT.USAGE
+        );
+    }
+    const connection = project.file.connections[index];
+    const problem = connectionProblem(projectConnections(host, project)[index]);
+    if (problem) {
+        throw new CliError(`连接「${connection.name}」${problem}`, EXIT.DENIED);
+    }
+    return connection;
+};
+
 /** 连接不可用时给人看的原因。 */
 export const connectionProblem = (c: ProjectConnectionInfo) =>
     c.grantStale
-        ? '连接在授权后被改过，需要在 DBDraft 里重新勾选“允许命令行使用”'
+        ? '在授权后被改过，需要在 DBDraft 里重新勾选“允许命令行使用”'
         : !c.allowCli
           ? '没有在 DBDraft 里勾选“允许命令行使用”'
           : !c.passwordSaved

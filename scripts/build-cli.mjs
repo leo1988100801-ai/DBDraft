@@ -22,6 +22,13 @@ await build({
         '.css': 'empty',
     },
     define: { 'import.meta.env': '{}' },
-    // 界面代码里有少量模块级的 window 读取，命令行里给一个空对象。
-    banner: { js: 'var window = globalThis.window ?? {};' },
+    // 读视图依赖时只用 PostgreSQL 语法解析，不带其他数据库的语法（完整版约 2.5 MB）。
+    alias: { 'node-sql-parser': 'node-sql-parser/build/postgresql' },
+    // 界面代码里有少量 window、localStorage 读取（如生成关系图编号），命令行里给空对象和只在内存里的存储。
+    banner: {
+        js: [
+            'var window = globalThis.window ?? {};',
+            'var localStorage = globalThis.localStorage ?? (() => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => void m.set(k, String(v)), removeItem: (k) => void m.delete(k), clear: () => m.clear(), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; } }; })();',
+        ].join('\n'),
+    },
 });

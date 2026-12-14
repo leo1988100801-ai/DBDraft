@@ -1,8 +1,9 @@
 import { tableDetails } from '@/lib/ai/ai-tools';
 import { searchSchema } from '@/lib/ai/schema-search';
-import type { DBTable } from '@/lib/domain/db-table';
 import type { ProjectSchemaMapEntry } from '@/lib/desktop/project/project-file';
 import { CliError, EXIT, type CliOptionDef } from './args';
+import { diff, schema } from './db-commands';
+import { ddl, dict } from './export-commands';
 import type { CliHost } from './host';
 import {
     connectionProblem,
@@ -10,6 +11,7 @@ import {
     projectConnections,
     type LoadedProject,
 } from './project';
+import { str, tableKind, tableName } from './util';
 
 export interface CliArgDef {
     name: string;
@@ -61,11 +63,6 @@ export const GLOBAL_OPTIONS: CliOptionDef[] = [
     { name: 'help', description: '显示这条命令的说明' },
 ];
 
-const tableName = (t: DBTable) => (t.schema ? `${t.schema}.${t.name}` : t.name);
-const tableKind = (t: DBTable) =>
-    t.isMaterializedView ? 'materialized_view' : t.isView ? 'view' : 'table';
-const str = (v: string | true | undefined) =>
-    typeof v === 'string' ? v.trim() : '';
 const mapDomains = (entries: ProjectSchemaMapEntry[]) => [
     ...new Set(entries.map((e) => e.domain).filter(Boolean)),
 ];
@@ -306,11 +303,15 @@ const search: CliCommand = {
     },
 };
 
-/** 9.1 起的命令；每一项后续加入的命令都写在这里，帮助和说明自动生成。 */
+/** 每一项后续加入的命令都写在这里，帮助和说明自动生成。 */
 export const PROJECT_COMMANDS: CliCommand[] = [
     info,
     tables,
     table,
     search,
     rules,
+    ddl,
+    dict,
+    schema,
+    diff,
 ];

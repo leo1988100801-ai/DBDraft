@@ -3,8 +3,9 @@ import type { CliCommand } from './commands';
 import { GLOBAL_OPTIONS } from './commands';
 
 export const LIMITS = [
-    '只读取项目文件，不修改项目文件。',
+    '只读取项目文件，不修改项目文件；--out 只写导出文件，已有同名文件时要加 --force 才覆盖。',
     '数据库连接只能用用户在 DBDraft 界面里勾选过“允许命令行使用”、并在本机保存了密码的；命令行不能自己开启授权，也不接受传入密码。',
+    '`diff` 只输出增量 DDL，不执行；其中的 DROP 语句只保留为注释。',
     '输出默认是 JSON；出错时退出码不为 0，原因写在标准错误里。',
 ];
 
@@ -12,7 +13,9 @@ export const WORKFLOW = [
     '`dbdraft info` 看项目概况和哪些连接可用；',
     '用户用业务说法提到表时（如“会员”“下单记录”），先 `dbdraft search "<说法>"` 在库表地图里找表；',
     '`dbdraft table <表名>` 看完整的字段、类型、备注和索引；',
-    '写 SQL 或改结构前先 `dbdraft rules` 看项目规范。',
+    '写 SQL 或改结构前先 `dbdraft rules` 看项目规范；',
+    '要确认真实库和设计是否一致，用 `dbdraft diff --conn <连接名>`，按输出的增量 DDL 由用户决定是否执行；',
+    '需要建表脚本或文档时用 `dbdraft ddl`、`dbdraft dict --out <文件.docx>`。',
 ];
 
 export const EXIT_CODES: [number, string][] = [

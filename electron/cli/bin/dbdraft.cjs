@@ -44,7 +44,24 @@ child.stdout.on('data', (chunk) => {
         process.stdout.once('drain', () => child.stdout.resume());
     }
 });
-child.stderr.pipe(process.stderr);
+// Chromium 自己的日志（如 "[1234:1214/185358.781:ERROR:...]"）不是命令的输出，设置 DBDRAFT_CLI_DEBUG 时才显示。
+const chromiumLog = /^\[\d+:\d+\/\d+\.\d+:[A-Z]+:/;
+let pendingErr = '';
+const writeErr = (lines) => {
+    const kept = lines.filter(
+        (line) => process.env.DBDRAFT_CLI_DEBUG || !chromiumLog.test(line)
+    );
+    if (kept.length) process.stderr.write(`${kept.join('\n')}\n`);
+};
+child.stderr.setEncoding('utf8');
+child.stderr.on('data', (text) => {
+    const lines = (pendingErr + text).split(/\r?\n/);
+    pendingErr = lines.pop();
+    writeErr(lines);
+});
+child.stderr.on('end', () => {
+    if (pendingErr) writeErr([pendingErr]);
+});
 child.on('error', (error) => {
     process.stderr.write(
         `错误：无法启动 DBDraft（${exe}）：${error.message}\n`

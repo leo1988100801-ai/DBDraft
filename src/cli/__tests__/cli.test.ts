@@ -114,9 +114,71 @@ const makeProject = (): ProjectFile => {
     return p;
 };
 
+const column = (
+    table: string,
+    name: string,
+    position: number,
+    type: string,
+    extra: Record<string, unknown> = {}
+) => ({
+    schema: 'public',
+    table,
+    name,
+    ordinal_position: position,
+    type,
+    character_maximum_length: null,
+    precision: null,
+    nullable: true,
+    default: '',
+    collation: '',
+    comment: '',
+    ...extra,
+});
+
+/** 真实库：auth_role 的 role_name 长度不同、多一个字段；没有 act_info；多一张 audit_log。 */
+const dbMetadata = {
+    database_name: 'risk',
+    version: '16',
+    fk_info: [],
+    pk_info: [
+        {
+            schema: 'public',
+            table: 'auth_role',
+            column: 'role_id',
+            pk_def: 'PRIMARY KEY (role_id)',
+        },
+    ],
+    columns: [
+        column('auth_role', 'role_id', 1, 'bigint', { nullable: false }),
+        column('auth_role', 'role_name', 2, 'character varying', {
+            character_maximum_length: '32',
+            comment: '角色名',
+        }),
+        column('auth_role', 'created_at', 3, 'timestamp'),
+        column('audit_log', 'id', 1, 'bigint'),
+    ],
+    indexes: [],
+    tables: [
+        { schema: 'public', table: 'auth_role', comment: '角色' },
+        { schema: 'public', table: 'audit_log' },
+    ],
+    views: [],
+};
+
+const written: Record<string, string | Uint8Array> = {};
+const metadataRequests: { scope: string; connection: string }[] = [];
+
 const host = (files: Record<string, string>, cwd = 'd:/work'): CliHost => ({
     version: '3.0.0-test',
     cwd,
+    writeFile: (file, data) => {
+        written[file] = data;
+    },
+    fetchMetadata: async ({ scope, connection, query }) => {
+        expect(query).not.toBe('');
+        metadataRequests.push({ scope, connection: connection.name });
+        return JSON.stringify(dbMetadata);
+    },
     resolvePath: (base, target) =>
         /^[a-z]:\//i.test(target) ? target : `${base}/${target}`,
     readText: (file) => {
@@ -304,5 +366,125 @@ describe('命令行', () => {
         expect(guide).toContain('## 典型流程');
         const noProject = await runCli(['capabilities'], host({}));
         expect(JSON.parse(noProject.stdout).project).toBeUndefined();
+    });
+
+    it('ddl：与界面导出一致，可只导出部分表、换方言、写文件', async () => {
+        const all = await json(['ddl']);
+        expect(all).toMatchObject({
+            databaseType: 'postgresql',
+            dialect: 'postgresql',
+            tableCount: 2,
+        });
+        expect(all.sql).toContain('CREATE TABLE "public"."auth_role"');
+        expect(all.sql).toContain('"public"."act_info"');
+        const one = await json(['ddl', 'auth_role', '--dialect', 'mysql']);
+        expect(one.tableCount).toBe(1);
+        expect(one.sql).not.toContain('act_info');
+        const text = await run(['ddl', 'auth_role', '--format', 'table']);
+        expect(text.stdout.startsWith('CREATE SCHEMA')).toBe(true);
+        const bad = await run(['ddl', '--dialect', 'oracle']);
+        expect(bad.code).toBe(2);
+        expect(bad.stderr).toContain('可选：');
+        const out = await json(['ddl', '--out', '建表.sql']);
+        expect(out.file).toBe('d:/work/建表.sql');
+        expect(written['d:/work/建表.sql']).toBe(all.sql);
+        const exists = await run(['ddl', '--out', '权限.dbm']);
+        expect(exists.code).toBe(2);
+        expect(exists.stderr).toContain('要覆盖请加 --force');
+    });
+
+    it('dict：生成 Word 数据字典，必须指定 --out', async () => {
+        expect((await run(['dict'])).code).toBe(2);
+        expect((await run(['dict', '--out', 'a.txt'])).stderr).toContain(
+            '.docx'
+        );
+        const data = await json(['dict', '--out', '字典.docx']);
+        expect(data).toMatchObject({
+            file: 'd:/work/字典.docx',
+            title: '权限 数据字典',
+            tableCount: 2,
+            groups: ['账户', '未分组'],
+        });
+        const bytes = written['d:/work/字典.docx'] as Uint8Array;
+        expect(bytes.length).toBe(data.bytes);
+        expect(String.fromCharCode(bytes[0], bytes[1])).toBe('PK');
+        const group = await json([
+            'dict',
+            '--group',
+            '账户',
+            '--out',
+            '账户.docx',
+        ]);
+        expect(group.tableCount).toBe(1);
+        expect(
+            (await run(['dict', '--group', '无', '--out', 'b.docx'])).code
+        ).toBe(1);
+    });
+
+    it('schema、diff：只用允许命令行使用的连接，diff 只输出不执行', async () => {
+        metadataRequests.length = 0;
+        const denied = await run(['schema', '--conn', '生产库']);
+        expect(denied.code).toBe(3);
+        expect(denied.stderr).toContain('允许命令行使用');
+        expect((await run(['schema'])).code).toBe(2);
+        expect((await run(['schema', '--conn', '没有'])).code).toBe(2);
+        expect(metadataRequests).toEqual([]);
+
+        const list = await json(['schema', '--conn', '测试库']);
+        expect(list).toMatchObject({
+            connection: '测试库',
+            database: 'risk',
+            tableCount: 2,
+        });
+        const detail = await json(['schema', 'auth_role', '--conn', '测试库']);
+        expect(
+            detail.tables[0].fields.map((f: { name: string }) => f.name)
+        ).toEqual(['role_id', 'role_name', 'created_at']);
+        expect(metadataRequests[0]).toEqual({
+            scope: 'project-proj1',
+            connection: '测试库',
+        });
+
+        const result = await json(['diff', '--conn', '测试库']);
+        expect(result.summary).toMatchObject({
+            designOnlyTables: 1,
+            dbOnlyTables: 1,
+            dbOnlyFields: 1,
+            changedFields: 1,
+        });
+        expect(result.tables).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    table: 'public.auth_role',
+                    status: 'changed',
+                    dbOnlyFields: ['created_at'],
+                    changedFields: [
+                        expect.objectContaining({
+                            name: 'role_name',
+                            changes: ['类型'],
+                        }),
+                    ],
+                }),
+                expect.objectContaining({
+                    table: 'public.act_info',
+                    status: 'designOnly',
+                }),
+                expect.objectContaining({
+                    table: 'public.audit_log',
+                    status: 'dbOnly',
+                }),
+            ])
+        );
+        expect(result.sql).toContain('ALTER TABLE "public"."auth_role"');
+        expect(result.sql).toContain('-- DROP TABLE "public"."audit_log";');
+        const out = await json([
+            'diff',
+            '--conn',
+            '测试库',
+            '--out',
+            '变更.sql',
+        ]);
+        expect(out.sql).toBeUndefined();
+        expect(written['d:/work/变更.sql']).toContain('ALTER TABLE');
     });
 });

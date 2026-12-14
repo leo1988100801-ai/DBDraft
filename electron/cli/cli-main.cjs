@@ -3,8 +3,13 @@
 const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { connectionStatus } = require('../connection-secrets.cjs');
+const {
+    connectionStatus,
+    getGrants,
+    getPassword,
+} = require('../connection-secrets.cjs');
 const { closeAll: closeAllSessions } = require('../db/sessions.cjs');
+const { fetchMetadata } = require('../db/index.cjs');
 
 /** 返回 --cli 之后的参数；不是命令行模式时返回 null。 */
 function cliArgsOf(argv) {
@@ -17,6 +22,28 @@ const write = (stream, text) =>
         if (!text) return resolve();
         stream.write(text, () => resolve());
     });
+
+// 核心已经检查过授权，这里再查一次：没勾“允许命令行使用”或没存密码时，主进程不填密码。
+function cliConnection(scope, connection) {
+    if (!getGrants(scope, connection?.id, connection).cli) {
+        throw new Error(
+            '这个连接没有允许命令行使用，请在 DBDraft 里勾选“允许命令行使用”'
+        );
+    }
+    const password = getPassword(scope, connection.id);
+    if (!password) {
+        throw new Error('本机没有保存这个连接的密码，请在 DBDraft 里填写');
+    }
+    return {
+        name: connection.name,
+        host: connection.host,
+        port: connection.port,
+        user: connection.user,
+        database: connection.database,
+        ssl: connection.ssl,
+        password,
+    };
+}
 
 function createHost() {
     return {
@@ -32,11 +59,34 @@ function createHost() {
                 return [];
             }
         },
+        writeFile: (file, data) => {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, data);
+        },
         connectionStatus,
+        fetchMetadata: ({ scope, connection, databaseType, query }) =>
+            fetchMetadata({
+                databaseType,
+                connection: cliConnection(scope, connection),
+                query,
+            }),
     };
 }
 
+// 共用的界面代码里有调试输出，混进标准输出会破坏 JSON；设置 DBDRAFT_CLI_DEBUG 时改写到标准错误。
+function quietConsole() {
+    const debug = !!process.env.DBDRAFT_CLI_DEBUG;
+    for (const level of ['log', 'info', 'debug', 'warn', 'error', 'trace']) {
+        console[level] = debug
+            ? (...items) => process.stderr.write(`${items.join(' ')}\n`)
+            : () => {};
+    }
+}
+
 function runCliMode(args) {
+    quietConsole();
+    // 不能改 sessionData：密码的加密密钥（Local State）跟着它走。界面开着时缓存目录被占用的报错由启动脚本过滤。
+    app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
     app.disableHardwareAcceleration();
     app.dock?.hide();
     let exitCode = 1;
