@@ -111,6 +111,63 @@ const projectByWindow = new Map();
 const projectPathFor = (webContents) =>
     projectByWindow.get(webContents.id) ?? null;
 
+// 界面当前打开的项目记在本机文件里，命令行改写项目前据此判断，避免被界面的自动保存覆盖。
+const openByWindow = new Map();
+const openRegistryFile = () =>
+    path.join(app.getPath('userData'), 'open-projects.json');
+
+function syncOpenRegistry() {
+    try {
+        fs.mkdirSync(path.dirname(openRegistryFile()), { recursive: true });
+        fs.writeFileSync(
+            openRegistryFile(),
+            JSON.stringify({
+                pid: process.pid,
+                paths: [...new Set(openByWindow.values())],
+            })
+        );
+    } catch {
+        // 写不了时命令行只是少一道检查。
+    }
+}
+
+function markOpen(webContents, filePath) {
+    if (!openByWindow.has(webContents.id)) {
+        const id = webContents.id;
+        webContents.once('destroyed', () => {
+            openByWindow.delete(id);
+            syncOpenRegistry();
+        });
+    }
+    openByWindow.set(webContents.id, filePath);
+    syncOpenRegistry();
+}
+
+const pidAlive = (pid) => {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (error) {
+        return error?.code === 'EPERM';
+    }
+};
+
+/** 命令行用：这个项目是否正在另一个 DBDraft 界面里打开。 */
+function isOpenInGui(filePath) {
+    try {
+        const data = JSON.parse(fs.readFileSync(openRegistryFile(), 'utf8'));
+        if (!Number.isInteger(data?.pid) || data.pid === process.pid) {
+            return false;
+        }
+        if (!pidAlive(data.pid)) return false;
+        return (Array.isArray(data.paths) ? data.paths : []).some(
+            (p) => typeof p === 'string' && samePath(p, filePath)
+        );
+    } catch {
+        return false;
+    }
+}
+
 /** Called for a second launch (e.g. double-clicking a project file). */
 function handleSecondInstance(argv, win) {
     const filePath = findProjectArg(argv);
@@ -171,6 +228,25 @@ function registerProjectIpc(ipcMain, guard) {
         touchRecent(target, projectSummary(content));
         if (isProjectFile(target)) projectByWindow.set(event.sender.id, target);
         return content;
+    });
+
+    handle('project:opened', (event, filePath) => {
+        markOpen(event.sender, assertProjectPath(filePath));
+        return true;
+    });
+
+    // 只在记录的还是这个文件时才移除，避免和随后打开的项目搞混。
+    handle('project:closed', (event, filePath) => {
+        const current = openByWindow.get(event.sender.id);
+        if (
+            current &&
+            typeof filePath === 'string' &&
+            samePath(current, filePath)
+        ) {
+            openByWindow.delete(event.sender.id);
+            syncOpenRegistry();
+        }
+        return true;
     });
 
     handle('project:write', (event, filePath, content) => {
@@ -236,4 +312,8 @@ module.exports = {
     handleOpenFile,
     installCloseFlush,
     projectPathFor,
+    isOpenInGui,
+    writeAtomic,
+    touchRecent,
+    projectSummary,
 };

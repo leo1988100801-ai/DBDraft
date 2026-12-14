@@ -2,22 +2,38 @@ import type { CliOptionDef } from './args';
 import type { CliCommand } from './commands';
 import { GLOBAL_OPTIONS } from './commands';
 
+export const CONN_FILE_EXAMPLE = [
+    '[测试库]',
+    'type = postgresql',
+    'host = 10.0.0.1',
+    'port = 5432',
+    'user = reader',
+    'database = risk',
+    'ssl = false',
+    '; 环境：dev、test、staging、prod',
+    'env = test',
+    'readonly = true',
+];
+
 export const LIMITS = [
-    '只读取项目文件，不修改项目文件；--out 只写导出文件，已有同名文件时要加 --force 才覆盖。',
-    '数据库连接只能用用户在 DBDraft 界面里勾选过“允许命令行使用”、并在本机保存了密码的；命令行不能自己开启授权，也不接受传入密码。',
+    '只有 `new`、`conn add` 会写项目文件，其余命令只读取；项目正在 DBDraft 界面里打开时拒绝写入（先在界面里关闭项目）；`new --force` 覆盖前在同目录留一份带时间的备份。--out 只写导出文件，已有同名文件时要加 --force 才覆盖。',
+    '数据库连接只能用用户在 DBDraft 界面里勾选过“允许命令行使用”、并在本机保存了密码的；命令行不能自己开启授权，也不接受用参数、环境变量或配置文件传入密码。`conn add`、`new --conn-file` 只在交互终端里让用户亲手输入密码，不是交互终端时只加连接、之后在界面里填写。',
+    '`new --from-conn --project <旧项目>` 复制连接时，密码和仍有效的“允许命令行使用”一起复制，“允许 AI 使用”不复制。',
     '`diff` 只输出增量 DDL，不执行；其中的 DROP 语句只保留为注释。',
     '`query` 一次只执行一条只读语句（SELECT、SHOW、DESCRIBE、不带 ANALYZE 的 EXPLAIN 等），任何连接都不执行写语句和 DDL，并按只读会话执行；默认最多返回 1000 行，全部结果用 --out 导出到文件。每次执行都会记进项目的执行历史，标注“命令行”。',
     '输出默认是 JSON；出错时退出码不为 0，原因写在标准错误里。',
 ];
 
 export const WORKFLOW = [
+    '没有项目时用 `dbdraft new` 新建（空白、--from-ddl 或 --from-conn）；',
     '`dbdraft info` 看项目概况和哪些连接可用；',
     '用户用业务说法提到表时（如“会员”“下单记录”），先 `dbdraft search "<说法>"` 在库表地图里找表；',
     '`dbdraft table <表名>` 看完整的字段、类型、备注和索引；',
     '写 SQL 或改结构前先 `dbdraft rules` 看项目规范；',
     '要看真实数据时用 `dbdraft query "<只读 SQL>" --conn <连接名>`，先用 count 或 limit 控制行数，大量结果用 --out 导出；',
     '要确认真实库和设计是否一致，用 `dbdraft diff --conn <连接名>`，按输出的增量 DDL 由用户决定是否执行；',
-    '需要建表脚本或文档时用 `dbdraft ddl`、`dbdraft dict --out <文件.docx>`。',
+    '需要建表脚本或文档时用 `dbdraft ddl`、`dbdraft dict --out <文件.docx>`；',
+    '需要用户在界面里查看或授权时用 `dbdraft open` 打开项目。',
 ];
 
 export const EXIT_CODES: [number, string][] = [
@@ -148,6 +164,14 @@ export const renderGuide = (version: string, commands: CliCommand[]) =>
         ...GLOBAL_OPTIONS.map(
             (o) => `- \`${optionLabel(o)}\`：${o.description}`
         ),
+        '',
+        '## 连接配置文件',
+        '',
+        '`new --conn-file`、`conn add --conn-file` 读取手写的 `.ini` 文件，每段一个连接，段名就是连接名；以 `;` 或 `#` 开头的行是注释。不能写密码，密码在终端里输入或在 DBDraft 里填写。',
+        '',
+        '```ini',
+        ...CONN_FILE_EXAMPLE,
+        '```',
         '',
         '## 限制',
         '',

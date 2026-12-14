@@ -154,6 +154,25 @@ function grantsFor(store, key, guard) {
     };
 }
 
+/**
+ * 命令行从旧项目复制连接时用：仍然有效的“允许命令行使用”跟着复制，授权时的连接条件不变；
+ * AI 授权不复制。返回是否复制了。
+ */
+function copyCliGrant(from, to, guard) {
+    const store = readStore();
+    const fromKey = keyOf(from?.scope, from?.id);
+    if (!grantsFor(store, fromKey, guard).cli) return false;
+    store.grants[keyOf(to?.scope, to?.id)] = {
+        ai: false,
+        cli: true,
+        guard: normalizeGuard(store.grants[fromKey].guard),
+        grantedAt: new Date().toISOString(),
+        copiedFrom: fromKey,
+    };
+    writeStore(store);
+    return true;
+}
+
 /** Effective grants for one connection as it is described right now. */
 function getGrants(scope, id, guard) {
     return grantsFor(readStore(), keyOf(scope, id), guard);
@@ -237,6 +256,10 @@ module.exports = {
     registerConnectionSecretsIpc,
     withSavedPassword,
     getPassword,
+    setPassword,
+    copyPassword,
+    copyCliGrant,
+    removeConnection,
     getGrants,
     connectionStatus,
 };

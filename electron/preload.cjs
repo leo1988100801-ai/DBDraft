@@ -106,6 +106,8 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
             ipcRenderer.invoke('project:recent-remove', filePath),
         reveal: (filePath) => ipcRenderer.invoke('project:reveal', filePath),
         takePendingOpen: () => ipcRenderer.invoke('project:take-pending-open'),
+        opened: (filePath) => ipcRenderer.invoke('project:opened', filePath),
+        closed: (filePath) => ipcRenderer.invoke('project:closed', filePath),
         onOpenRequest: (listener) => {
             openRequestListeners.add(listener);
             return () => openRequestListeners.delete(listener);

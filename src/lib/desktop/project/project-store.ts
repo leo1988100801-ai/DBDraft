@@ -64,6 +64,7 @@ export const setCurrentProject = (path: string, project: ProjectFile) => {
     snapshotSource = null;
     lastSnapshot = null;
     sessionStorage.setItem(SESSION_KEY, path);
+    desktopBridge?.projects?.opened?.(path).catch(() => {});
     setState({
         path,
         project,
@@ -74,6 +75,7 @@ export const setCurrentProject = (path: string, project: ProjectFile) => {
 
 export const closeCurrentProject = async () => {
     const closing = state?.project.id;
+    const closingPath = state?.path;
     await flushProject();
     // Another project may have been opened while the flush was running.
     if (state?.project.id !== closing) return;
@@ -81,6 +83,9 @@ export const closeCurrentProject = async () => {
     snapshotSource = null;
     lastSnapshot = null;
     setState(null);
+    if (closingPath) {
+        desktopBridge?.projects?.closed?.(closingPath).catch(() => {});
+    }
 };
 
 /** The editor registers where the live diagram can be read from. */

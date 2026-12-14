@@ -462,6 +462,9 @@ export interface ProjectFilesBridge {
     reveal: (path: string) => Promise<boolean>;
     /** A .chartdb path the app was launched with, consumed once */
     takePendingOpen: () => Promise<string | null>;
+    /** 告诉主进程这个窗口打开、关闭了哪个项目；打开期间命令行不改写它 */
+    opened?: (path: string) => Promise<boolean>;
+    closed?: (path: string) => Promise<boolean>;
     onOpenRequest: (listener: (path: string) => void) => () => void;
     /** Main asks the renderer to flush pending saves before closing */
     setFlushHandler: (handler: (() => Promise<void>) | null) => void;

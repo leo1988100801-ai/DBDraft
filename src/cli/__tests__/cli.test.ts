@@ -9,6 +9,8 @@ import {
 } from '@/lib/desktop/project/project-file';
 import { parseArgs, CliError } from '../args';
 import { runCli, type CliHost } from '../index';
+import { importSql } from '../sql-import-entry';
+import { parseProject } from '@/lib/desktop/project/project-file';
 
 let seq = 0;
 const field = (name: string, extra: Partial<DBField> = {}): DBField => ({
@@ -177,12 +179,49 @@ const fakeReadOnly = (sql: string) => {
     }
 };
 
+/** 项目写入相关的假实现：记录调用，可设定“用户输入了密码”“界面正打开”。 */
+const fake = {
+    typed: false,
+    openInGui: new Set<string>(),
+    calls: [] as { name: string; [key: string]: unknown }[],
+};
+
 const host = (files: Record<string, string>, cwd = 'd:/work'): CliHost => ({
     version: '3.0.0-test',
     cwd,
     writeFile: (file, data) => {
         written[file] = data;
     },
+    askPassword: async ({ scope, connectionId, label }) => {
+        fake.calls.push({ name: 'askPassword', scope, connectionId, label });
+        return fake.typed;
+    },
+    copyConnection: ({ from, to }) => {
+        fake.calls.push({
+            name: 'copyConnection',
+            from: from.scope,
+            to: to.scope,
+            connection: to.connection.name,
+        });
+        return { password: true, cli: true };
+    },
+    forgetConnection: ({ scope }) => {
+        fake.calls.push({ name: 'forgetConnection', scope });
+    },
+    projectOpenInGui: (file) => fake.openInGui.has(file),
+    writeProject: ({ file, content, overwrite, backup = true }) => {
+        if (file in files && !overwrite) {
+            throw Object.assign(new Error('文件已存在'), { exitCode: 2 });
+        }
+        const existed = file in files;
+        written[file] = content;
+        files[file] = content;
+        return existed && backup ? { backup: `${file}.bak` } : {};
+    },
+    openInGui: (file) => {
+        fake.calls.push({ name: 'openInGui', file });
+    },
+    importSql: ({ sql, databaseType }) => importSql({ sql, databaseType }),
     fetchMetadata: async ({ scope, connection, query }) => {
         expect(query).not.toBe('');
         metadataRequests.push({ scope, connection: connection.name });
@@ -641,5 +680,317 @@ describe('命令行', () => {
             withFile
         );
         expect(exists.code).toBe(2);
+    });
+
+    const resetFake = () => {
+        fake.typed = false;
+        fake.openInGui.clear();
+        fake.calls.length = 0;
+        metadataRequests.length = 0;
+    };
+
+    it('new：空白项目、--force 覆盖前备份、参数检查', async () => {
+        resetFake();
+        const f = files();
+        const created = await runCli(
+            ['new', '订单.dbm', '--db', 'postgresql'],
+            host(f)
+        );
+        expect(created.code).toBe(0);
+        const data = JSON.parse(created.stdout);
+        expect(data).toMatchObject({
+            file: 'd:/work/订单.dbm',
+            name: '订单',
+            databaseType: 'postgresql',
+            tableCount: 0,
+            connections: [],
+        });
+        const project = parseProject(written['d:/work/订单.dbm'] as string);
+        expect(project.diagram.databaseType).toBe('postgresql');
+
+        const again = await runCli(
+            ['new', '订单.dbm', '--db', 'postgresql'],
+            host(f)
+        );
+        expect(again.code).toBe(2);
+        expect(again.stderr).toContain('--force');
+        const forced = await runCli(
+            ['new', '订单.dbm', '--db', 'mysql', '--force'],
+            host(f)
+        );
+        expect(JSON.parse(forced.stdout).backup).toBe('d:/work/订单.dbm.bak');
+
+        for (const argv of [
+            ['new'],
+            ['new', '订单.txt', '--db', 'postgresql'],
+            ['new', '新.dbm'],
+            ['new', '新.dbm', '--db', 'access'],
+        ]) {
+            expect((await runCli(argv, host(f))).code).toBe(2);
+        }
+        fake.openInGui.add('d:/work/订单.dbm');
+        const open = await runCli(
+            ['new', '订单.dbm', '--db', 'mysql', '--force'],
+            host(f)
+        );
+        expect(open.code).toBe(3);
+        expect(open.stderr).toContain('关闭');
+    });
+
+    it('new --from-ddl：解析建表语句', async () => {
+        resetFake();
+        const f = {
+            ...files(),
+            'd:/work/建表.sql': [
+                'CREATE TABLE users (id bigint PRIMARY KEY, name varchar(50));',
+                'CREATE TABLE orders (id bigint PRIMARY KEY, user_id bigint REFERENCES users(id));',
+            ].join('\n'),
+            'd:/work/空.sql': 'select 1;',
+        };
+        const r = await runCli(
+            ['new', '订单.dbm', '--db', 'postgresql', '--from-ddl', '建表.sql'],
+            host(f)
+        );
+        expect(r.stderr).toBe('');
+        expect(JSON.parse(r.stdout)).toMatchObject({
+            tableCount: 2,
+            relationshipCount: 1,
+        });
+        const empty = await runCli(
+            ['new', '空.dbm', '--db', 'postgresql', '--from-ddl', '空.sql'],
+            host(f)
+        );
+        expect(empty.code).toBe(1);
+        expect(empty.stderr).toContain('CREATE TABLE');
+    });
+
+    it('new --from-conn：从已有项目复制已授权的连接并读库结构', async () => {
+        resetFake();
+        const f = files();
+        const denied = await runCli(
+            ['new', '新.dbm', '--from-conn', '生产库', '--project', '权限.dbm'],
+            host(f)
+        );
+        expect(denied.code).toBe(3);
+        expect(fake.calls).toEqual([]);
+
+        const r = await runCli(
+            ['new', '新.dbm', '--from-conn', '测试库', '--project', '权限.dbm'],
+            host(f)
+        );
+        expect(r.stderr).toBe('');
+        const data = JSON.parse(r.stdout);
+        expect(data).toMatchObject({
+            databaseType: 'postgresql',
+            tableCount: 2,
+            connections: [
+                {
+                    name: '测试库',
+                    env: 'test',
+                    allowCli: true,
+                    passwordSaved: true,
+                },
+            ],
+        });
+        const project = parseProject(written['d:/work/新.dbm'] as string);
+        expect(project.id).not.toBe('proj1');
+        expect(project.connections[0].id).not.toBe('c1');
+        expect(fake.calls[0]).toEqual({
+            name: 'copyConnection',
+            from: 'project-proj1',
+            to: `project-${project.id}`,
+            connection: '测试库',
+        });
+        expect(metadataRequests).toEqual([
+            { scope: `project-${project.id}`, connection: '测试库' },
+        ]);
+        expect(
+            (
+                await runCli(
+                    [
+                        'new',
+                        '新2.dbm',
+                        '--from-conn',
+                        '测试库',
+                        '--project',
+                        '权限.dbm',
+                        '--db',
+                        'mysql',
+                    ],
+                    host(f)
+                )
+            ).code
+        ).toBe(2);
+    });
+
+    it('new --from-conn --conn-file：配置文件不能写密码，密码只在终端输入', async () => {
+        resetFake();
+        const ini = [
+            '; 测试用',
+            '[测试库]',
+            'type = postgresql',
+            'host = 10.0.0.9',
+            'user = reader',
+            'database = risk',
+            'env = test',
+            'readonly = true',
+            '',
+            '[另一个]',
+            'type = mysql',
+            'host = 10.0.0.8',
+        ].join('\r\n');
+        const f = {
+            ...files(),
+            'd:/work/连接.ini': `\uFEFF${ini}`,
+            'd:/work/带密码.ini': '[库]\nhost = h\npassword = x',
+        };
+        const noTty = await runCli(
+            [
+                'new',
+                'a.dbm',
+                '--from-conn',
+                '测试库',
+                '--conn-file',
+                '连接.ini',
+            ],
+            host(f)
+        );
+        expect(noTty.stderr).toBe('');
+        const a = JSON.parse(noTty.stdout);
+        expect(a).toMatchObject({
+            tableCount: 0,
+            connections: [
+                {
+                    name: '测试库',
+                    host: '10.0.0.9',
+                    port: '5432',
+                    readOnly: true,
+                    allowCli: false,
+                    passwordSaved: false,
+                },
+            ],
+        });
+        expect(a.notes.join()).toContain('没有输入密码');
+        expect(metadataRequests).toEqual([]);
+        expect(fake.calls[0]).toMatchObject({ name: 'askPassword' });
+        expect(String(fake.calls[0].label)).toContain('reader@10.0.0.9:5432');
+
+        fake.typed = true;
+        const typed = await runCli(
+            [
+                'new',
+                'b.dbm',
+                '--from-conn',
+                '测试库',
+                '--conn-file',
+                '连接.ini',
+            ],
+            host(f)
+        );
+        expect(JSON.parse(typed.stdout)).toMatchObject({
+            tableCount: 2,
+            connections: [{ passwordSaved: true, allowCli: false }],
+        });
+        expect(metadataRequests).toHaveLength(1);
+
+        const secret = await runCli(
+            ['new', 'c.dbm', '--from-conn', '库', '--conn-file', '带密码.ini'],
+            host(f)
+        );
+        expect(secret.code).toBe(3);
+        expect(secret.stderr).toContain('不能写密码');
+        const missing = await runCli(
+            ['new', 'c.dbm', '--from-conn', '没有', '--conn-file', '连接.ini'],
+            host(f)
+        );
+        expect(missing.code).toBe(2);
+        expect(missing.stderr).toContain('测试库、另一个');
+    });
+
+    it('conn add：加连接、密码只在终端输入、不开启授权', async () => {
+        resetFake();
+        const f = files();
+        const r = await runCli(
+            [
+                'conn',
+                'add',
+                '--name',
+                '预发库',
+                '--host',
+                '10.0.0.3',
+                '--user',
+                'reader',
+                '--database',
+                'risk',
+                '--env',
+                'staging',
+            ],
+            host(f)
+        );
+        expect(r.stderr).toBe('');
+        expect(JSON.parse(r.stdout)).toMatchObject({
+            project: 'd:/work/权限.dbm',
+            connection: {
+                name: '预发库',
+                env: 'staging',
+                readOnly: false,
+                port: '5432',
+            },
+            passwordSaved: false,
+            allowCli: false,
+        });
+        const project = parseProject(f['d:/work/权限.dbm']);
+        expect(project.connections.map((c) => c.name)).toEqual([
+            '测试库',
+            '生产库',
+            '预发库',
+        ]);
+        expect(
+            (
+                await runCli(
+                    ['conn', 'add', '--name', '预发库', '--host', 'h'],
+                    host(f)
+                )
+            ).code
+        ).toBe(2);
+        expect((await runCli(['conn', 'list'], host(f))).code).toBe(2);
+        expect(
+            (
+                await runCli(
+                    [
+                        'conn',
+                        'add',
+                        '--name',
+                        'x',
+                        '--host',
+                        'h',
+                        '--env',
+                        'qa',
+                    ],
+                    host(f)
+                )
+            ).code
+        ).toBe(2);
+        fake.openInGui.add('d:/work/权限.dbm');
+        const open = await runCli(
+            ['conn', 'add', '--name', '新', '--host', 'h'],
+            host(f)
+        );
+        expect(open.code).toBe(3);
+    });
+
+    it('open：用图形界面打开项目', async () => {
+        resetFake();
+        const r = await runCli(['open', '权限.dbm'], host(files()));
+        expect(JSON.parse(r.stdout)).toEqual({
+            file: 'd:/work/权限.dbm',
+            opened: true,
+        });
+        expect(fake.calls).toEqual([
+            { name: 'openInGui', file: 'd:/work/权限.dbm' },
+        ]);
+        expect((await runCli(['open', '没有.dbm'], host(files()))).code).toBe(
+            2
+        );
     });
 });

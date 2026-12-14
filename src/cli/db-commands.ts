@@ -14,12 +14,14 @@ import {
     summarizeComparison,
     type FieldChangeKind,
 } from '@/lib/desktop/schema-compare';
+import type { ProjectConnection } from '@/lib/desktop/project/project-file';
 import { CliError, EXIT } from './args';
 import type { CliCommand, CliContext } from './commands';
+import type { CliHost } from './host';
 import { requireConnection } from './project';
 import { byteLength, outputPath, str, tableKind, tableName } from './util';
 
-const DIRECT_TYPES = new Set<DatabaseType>([
+export const DIRECT_TYPES = new Set<DatabaseType>([
     DatabaseType.POSTGRESQL,
     DatabaseType.COCKROACHDB,
     DatabaseType.MYSQL,
@@ -27,7 +29,7 @@ const DIRECT_TYPES = new Set<DatabaseType>([
     DatabaseType.CLICKHOUSE,
 ]);
 
-const CONN = {
+export const CONN = {
     name: 'conn',
     value: '<连接名>',
     description: '项目里的连接（须在 DBDraft 里勾选过“允许命令行使用”）',
@@ -54,18 +56,25 @@ const directProject = ({ host, project, options }: CliContext) => {
     return { p, databaseType, connection };
 };
 
-/** 用项目里的连接读取真实库结构，转换成和关系图同样的结构。 */
-const readDatabase = async (ctx: CliContext) => {
-    const { host } = ctx;
-    const { p, databaseType, connection } = directProject(ctx);
-    const { diagram } = p.file;
+/** 执行读结构脚本，把真实库结构转换成和关系图同样的结构。 */
+export const readDatabaseSchema = async ({
+    host,
+    databaseType,
+    databaseEdition,
+    scope,
+    connection,
+}: {
+    host: CliHost;
+    databaseType: DatabaseType;
+    databaseEdition?: Diagram['databaseEdition'];
+    scope: string;
+    connection: ProjectConnection;
+}) => {
     if (!host.fetchMetadata) throw new CliError('当前环境不能连接数据库');
     const script =
-        importMetadataScripts[databaseType]?.({
-            databaseEdition: diagram.databaseEdition,
-        }) ?? '';
+        importMetadataScripts[databaseType]?.({ databaseEdition }) ?? '';
     const raw = await host.fetchMetadata({
-        scope: `project-${p.file.id}`,
+        scope,
         connection,
         databaseType,
         query: script,
@@ -79,14 +88,26 @@ const readDatabase = async (ctx: CliContext) => {
     const db = await loadFromDatabaseMetadata({
         databaseType,
         databaseMetadata: metadata,
-        databaseEdition: diagram.databaseEdition,
+        databaseEdition,
     });
     return {
-        connection: connection.name,
         database: metadata.database_name || connection.database || undefined,
-        design: diagram,
         db,
     };
+};
+
+/** 用项目里的连接读取真实库结构。 */
+const readDatabase = async (ctx: CliContext) => {
+    const { p, databaseType, connection } = directProject(ctx);
+    const { diagram } = p.file;
+    const { database, db } = await readDatabaseSchema({
+        host: ctx.host,
+        databaseType,
+        databaseEdition: diagram.databaseEdition,
+        scope: `project-${p.file.id}`,
+        connection,
+    });
+    return { connection: connection.name, database, design: diagram, db };
 };
 
 const QUERY_LIMIT = 1000;

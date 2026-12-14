@@ -75,8 +75,61 @@ child.on('error', (error) => {
     );
     process.exitCode = 1;
 });
-child.on('close', (code) => {
+// DBDraft 拉起的进程（如 open 打开的界面）会继承输出管道，管道可能一直不关；
+// 所以以 DBDraft 退出为准，再给半秒读完管道里剩下的输出。
+let drainTimer;
+const finish = () => {
+    clearTimeout(drainTimer);
+    child.stdout.destroy();
+    child.stderr.destroy();
+    if (pendingErr) writeErr([pendingErr]);
+    pendingErr = '';
+    if (child.connected) child.disconnect();
+};
+child.on('exit', (code) => {
     process.exitCode = code ?? 1;
+    drainTimer = setTimeout(finish, 500);
+});
+child.on('close', finish);
+// DBDraft 要密码时在终端里读，不回显；不是交互终端（如被 Agent 调用）时回答 null。
+function readSecret(label) {
+    const input = process.stdin;
+    if (!input.isTTY) return Promise.resolve(null);
+    return new Promise((resolve) => {
+        process.stderr.write(label);
+        input.setRawMode(true);
+        input.setEncoding('utf8');
+        input.resume();
+        let value = '';
+        const finish = (result) => {
+            input.removeListener('data', onData);
+            input.setRawMode(false);
+            input.pause();
+            process.stderr.write('\n');
+            resolve(result);
+        };
+        const onData = (text) => {
+            for (const ch of text) {
+                if (ch === '\r' || ch === '\n') return finish(value || null);
+                if (ch === '\u0003') {
+                    finish(null);
+                    child.kill();
+                    process.exit(130);
+                }
+                if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1);
+                else if (ch >= ' ') value += ch;
+            }
+        };
+        input.on('data', onData);
+    });
+}
+child.on('message', (message) => {
+    if (message?.type !== 'prompt-secret') return;
+    readSecret(String(message.label ?? '密码：')).then((value) => {
+        if (child.connected) {
+            child.send({ type: 'prompt-result', id: message.id, value });
+        }
+    });
 });
 // 第一次 Ctrl+C 让 DBDraft 停下数据库里正在执行的语句再退出；再按一次或 10 秒没退出就直接结束。
 let interrupted = false;

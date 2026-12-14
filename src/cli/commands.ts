@@ -4,6 +4,7 @@ import type { ProjectSchemaMapEntry } from '@/lib/desktop/project/project-file';
 import { CliError, EXIT, type CliOptionDef } from './args';
 import { diff, query, schema } from './db-commands';
 import { ddl, dict } from './export-commands';
+import { PROJECT_FILE_COMMANDS } from './project-commands';
 import type { CliHost } from './host';
 import {
     connectionProblem,
@@ -206,7 +207,7 @@ const table: CliCommand = {
                     `${t.name}${t.comment ? `  ${t.comment}` : ''}`,
                     ...t.fields.map(
                         (f) =>
-                            `  ${f.name}  ${f.type}${f.primaryKey ? '  主键' : ''}${f.nullable ? '' : '  非空'}${f.default !== undefined ? `  默认 ${f.default}` : ''}${f.comment ? `  ${f.comment}` : ''}`
+                            `  ${f.name}  ${f.type}${f.primaryKey ? '  主键' : ''}${f.nullable ? '' : '  非空'}${f.default !== undefined && f.default !== '' ? `  默认 ${f.default}` : ''}${f.comment ? `  ${f.comment}` : ''}`
                     ),
                     ...t.indexes.map(
                         (i) =>
@@ -315,4 +316,5 @@ export const PROJECT_COMMANDS: CliCommand[] = [
     schema,
     diff,
     query,
+    ...PROJECT_FILE_COMMANDS,
 ];

@@ -3,15 +3,33 @@
 const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const {
     connectionStatus,
     getGrants,
     getPassword,
+    setPassword,
+    copyPassword,
+    copyCliGrant,
+    removeConnection,
 } = require('../connection-secrets.cjs');
 const { closeAll: closeAllSessions } = require('../db/sessions.cjs');
 const { fetchMetadata } = require('../db/index.cjs');
+const {
+    isOpenInGui,
+    writeAtomic,
+    touchRecent,
+    projectSummary,
+} = require('../projects.cjs');
 const { runQuery, exportQuery, cancelRunning } = require('./cli-query.cjs');
 const { addCliHistory } = require('./cli-history.cjs');
+
+const withExit = (message, exitCode) =>
+    Object.assign(new Error(message), { exitCode });
+
+// 本次运行里用户在终端亲手输入过密码的连接：读一次库结构建项目不需要“允许命令行使用”。
+const typedThisRun = new Set();
+const secretKey = (scope, id) => `${scope}/${id}`;
 
 /** 返回 --cli 之后的参数；不是命令行模式时返回 null。 */
 function cliArgsOf(argv) {
@@ -26,13 +44,13 @@ const write = (stream, text) =>
     });
 
 // 核心已经检查过授权，这里再查一次：没勾“允许命令行使用”或没存密码时，主进程不填密码。
-function cliConnection(scope, connection) {
-    if (!getGrants(scope, connection?.id, connection).cli) {
-        throw Object.assign(
-            new Error(
-                '这个连接没有允许命令行使用，请在 DBDraft 里勾选“允许命令行使用”'
-            ),
-            { exitCode: 3 }
+function cliConnection(scope, connection, { allowTyped = false } = {}) {
+    const typed =
+        allowTyped && typedThisRun.has(secretKey(scope, connection?.id));
+    if (!typed && !getGrants(scope, connection?.id, connection).cli) {
+        throw withExit(
+            '这个连接没有允许命令行使用，请在 DBDraft 里勾选“允许命令行使用”',
+            3
         );
     }
     const password = getPassword(scope, connection.id);
@@ -84,6 +102,60 @@ async function recorded(request, run, summarize) {
     }
 }
 
+// 密码由启动脚本在终端里读（不回显），经 IPC 传过来；不是交互终端时得到 null。
+let promptSeq = 0;
+const promptWaiters = new Map();
+
+function promptSecret(label) {
+    if (!process.send || !process.connected) return Promise.resolve(null);
+    const id = ++promptSeq;
+    return new Promise((resolve) => {
+        promptWaiters.set(id, resolve);
+        process.send({ type: 'prompt-secret', id, label });
+    });
+}
+
+const backupStamp = () => {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+};
+
+function writeProject({ file, content, overwrite, backup = true }) {
+    if (isOpenInGui(file)) {
+        throw withExit(
+            `项目正在 DBDraft 里打开：${file}。请先在界面里关闭这个项目再执行`,
+            3
+        );
+    }
+    let backupFile;
+    if (fs.existsSync(file)) {
+        if (!overwrite) {
+            throw withExit(`文件已存在：${file}。要覆盖请加 --force`, 2);
+        }
+        if (backup) {
+            backupFile = `${file}.${backupStamp()}.bak`;
+            fs.copyFileSync(file, backupFile);
+        }
+    }
+    writeAtomic(file, content);
+    touchRecent(file, projectSummary(content));
+    return backupFile ? { backup: backupFile } : {};
+}
+
+// 打开图形界面：已经开着时由单实例机制转给现有窗口。
+function openInGui(file) {
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const userData = app.commandLine.getSwitchValue('user-data-dir');
+    const child = spawn(
+        process.execPath,
+        [...(userData ? [`--user-data-dir=${userData}`] : []), file],
+        { detached: true, stdio: 'ignore', env }
+    );
+    child.unref();
+}
+
 function createHost() {
     return {
         version: app.getVersion(),
@@ -106,8 +178,37 @@ function createHost() {
         fetchMetadata: ({ scope, connection, databaseType, query }) =>
             fetchMetadata({
                 databaseType,
-                connection: cliConnection(scope, connection),
+                connection: cliConnection(scope, connection, {
+                    allowTyped: true,
+                }),
                 query,
+            }),
+        askPassword: async ({ scope, connectionId, label }) => {
+            const password = await promptSecret(label);
+            if (!password) return false;
+            setPassword(scope, connectionId, password);
+            typedThisRun.add(secretKey(scope, connectionId));
+            return true;
+        },
+        copyConnection: ({ from, to }) => {
+            const fromRef = { scope: from.scope, id: from.connection.id };
+            const toRef = { scope: to.scope, id: to.connection.id };
+            return {
+                password: copyPassword(fromRef, toRef),
+                cli: copyCliGrant(fromRef, toRef, from.connection),
+            };
+        },
+        forgetConnection: ({ scope, connectionId }) => {
+            removeConnection(scope, connectionId);
+            typedThisRun.delete(secretKey(scope, connectionId));
+        },
+        projectOpenInGui: (file) => isOpenInGui(file),
+        writeProject,
+        openInGui,
+        importSql: ({ sql, databaseType }) =>
+            require(path.join(__dirname, 'cli-sql-import.cjs')).importSql({
+                sql,
+                databaseType,
             }),
         query: (request) => {
             const connection = cliConnection(request.scope, request.connection);
@@ -150,6 +251,12 @@ function listenForCancel() {
     process.stderr.on('error', () => {});
     process.on('message', (message) => {
         if (message?.type === 'cancel') cancelRunning().catch(() => {});
+        if (message?.type === 'prompt-result') {
+            promptWaiters.get(message.id)?.(
+                typeof message.value === 'string' ? message.value : null
+            );
+            promptWaiters.delete(message.id);
+        }
     });
     process.on('disconnect', () => {
         cancelRunning()
