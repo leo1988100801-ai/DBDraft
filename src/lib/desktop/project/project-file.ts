@@ -65,6 +65,24 @@ export interface ProjectAiSkill {
     content: string;
 }
 
+/** 库表地图里一张表的语义部分；`manual` 的条目不会被自动生成覆盖。 */
+export interface ProjectSchemaMapEntry {
+    table: string;
+    /** 生成或修改时这张表的结构指纹。 */
+    fingerprint: string;
+    summary: string;
+    domain: string;
+    terms: string[];
+    manual?: boolean;
+    updatedAt: string;
+}
+
+export interface ProjectSchemaMap {
+    entries: ProjectSchemaMapEntry[];
+    /** 结构变化后自动调用模型生成，除非为 false。 */
+    auto?: boolean;
+}
+
 /** Travels with the project; keys and local model ids never do. */
 export interface ProjectAiSettings {
     enabled: boolean;
@@ -83,7 +101,14 @@ export interface ProjectAiSettings {
     disabledSkills?: string[];
     /** Lets the assistant read text files next to the project file. */
     allowProjectFiles?: boolean;
+    schemaMap?: ProjectSchemaMap;
 }
+
+export const MAX_MAP_ENTRIES = 3000;
+export const MAX_MAP_SUMMARY = 200;
+export const MAX_MAP_DOMAIN = 20;
+export const MAX_MAP_TERMS = 12;
+export const MAX_MAP_TERM = 30;
 
 export const MAX_AI_RULES_LENGTH = 20000;
 export const MAX_AI_MEMORY_LENGTH = 500;
@@ -152,6 +177,28 @@ const parseArchives = (value: unknown): ProjectAiArchive[] =>
             createdAt: isoOr(a.createdAt, new Date().toISOString())!,
         }));
 
+const parseSchemaMap = (value: unknown): ProjectSchemaMap | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    const v = value as Record<string, unknown>;
+    const seen = new Set<string>();
+    const entries = records(v.entries, 'table')
+        .filter((e) => typeof e.fingerprint === 'string')
+        .map((e) => ({
+            table: String(e.table).slice(0, 256),
+            fingerprint: String(e.fingerprint).slice(0, 64),
+            summary: String(e.summary ?? '').slice(0, MAX_MAP_SUMMARY),
+            domain: String(e.domain ?? '').slice(0, MAX_MAP_DOMAIN),
+            terms: stringList(e.terms, MAX_MAP_TERMS, MAX_MAP_TERM),
+            ...(e.manual === true ? { manual: true } : {}),
+            updatedAt: isoOr(e.updatedAt, new Date().toISOString())!,
+        }))
+        .filter((e) => !seen.has(e.table) && !!seen.add(e.table))
+        .slice(0, MAX_MAP_ENTRIES)
+        .sort((a, b) => a.table.localeCompare(b.table));
+    if (!entries.length && v.auto !== false) return undefined;
+    return { entries, ...(v.auto === false ? { auto: false } : {}) };
+};
+
 export interface ProjectMeta {
     id: string;
     name: string;
@@ -168,7 +215,9 @@ export interface ProjectFile extends ProjectMeta {
     diagram: Diagram;
 }
 
-const parseAiSettings = (value: unknown): ProjectAiSettings | undefined => {
+export const parseAiSettings = (
+    value: unknown
+): ProjectAiSettings | undefined => {
     if (!value || typeof value !== 'object') return undefined;
     const v = value as Record<string, unknown>;
     const preferred = v.preferredModel as Record<string, unknown> | undefined;
@@ -176,6 +225,7 @@ const parseAiSettings = (value: unknown): ProjectAiSettings | undefined => {
     const archives = parseArchives(v.archives);
     const skills = parseSkills(v.skills);
     const disabledSkills = stringList(v.disabledSkills, 200, 64);
+    const schemaMap = parseSchemaMap(v.schemaMap);
     return {
         enabled: v.enabled === true,
         ...(typeof v.rules === 'string' && v.rules.trim()
@@ -197,6 +247,7 @@ const parseAiSettings = (value: unknown): ProjectAiSettings | undefined => {
                   },
               }
             : {}),
+        ...(schemaMap ? { schemaMap } : {}),
     };
 };
 

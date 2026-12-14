@@ -18,6 +18,7 @@ import { AiSettingsDialog } from '@/dialogs/ai-settings-dialog/ai-settings-dialo
 import { DataDictionaryDialog } from '@/dialogs/data-dictionary-dialog/data-dictionary-dialog';
 import { AiPanel } from './ai-panel/ai-panel';
 import { AiToolHost } from './ai-panel/ai-tool-host';
+import { SchemaMapUpkeep } from './ai-panel/schema-map-upkeep';
 import { useAiPanelOpen } from './ai-panel/ai-panel-store';
 import { WorkArea } from './work-area/work-area';
 import { desktopBridge } from '@/lib/desktop/desktop-bridge';
@@ -42,6 +43,7 @@ export const EditorDesktopLayout: React.FC<EditorDesktopLayoutProps> = ({
             {aiAvailable ? (
                 <>
                     <AiToolHost sessionKey={project.project.id} />
+                    <SchemaMapUpkeep projectId={project.project.id} />
                     <AiSettingsDialog />
                 </>
             ) : null}
