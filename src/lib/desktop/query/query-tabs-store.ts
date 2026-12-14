@@ -199,6 +199,14 @@ export const sqlTargetTab = (s: TabsState = state) => {
     );
 };
 
+/** 切到最近用过的查询标签，没有时新建一个。 */
+export const goToQueryTab = () => {
+    const target = sqlTargetTab();
+    if (!target) return openTab();
+    activateTab(target.id);
+    return target.id;
+};
+
 /** 插到编辑器光标处；编辑器还没就绪时返回 false。 */
 type SqlInserter = (sql: string) => boolean;
 const sqlInserters = new Map<string, SqlInserter>();

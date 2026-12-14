@@ -282,6 +282,19 @@ export const ConnectionsSection: React.FC = () => {
                                     </div>
                                     <div className="mt-2 grid grid-cols-2 gap-1.5 pl-6">
                                         <Button
+                                            className="col-span-2 h-7 gap-1 px-2 text-xs"
+                                            title="用这个连接新建查询标签，写 SQL 并执行"
+                                            data-testid="connection-new-query"
+                                            onClick={() =>
+                                                openTab({
+                                                    connectionId: profile.id,
+                                                })
+                                            }
+                                        >
+                                            <SquareTerminal className="size-3.5" />
+                                            新建查询
+                                        </Button>
+                                        <Button
                                             variant="outline"
                                             className="h-7 gap-1 px-2 text-xs"
                                             onClick={() => importFrom(profile)}

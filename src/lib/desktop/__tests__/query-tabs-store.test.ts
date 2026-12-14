@@ -166,6 +166,20 @@ describe('把别处的 SQL 放进查询标签', () => {
         expect(store.sqlTargetTab()?.id).toBe('q1');
     });
 
+    it('“查询”入口：切到最近的查询标签，没有时新建', () => {
+        store.switchTabsProject('p1');
+        const a = store.goToQueryTab();
+        expect(a).toBeTruthy();
+        store.flushTabs();
+        expect(read('p1').tabs).toHaveLength(1);
+        expect(read('p1').activeId).toBe(a);
+        store.activateTab(store.DIAGRAM_TAB);
+        expect(store.goToQueryTab()).toBe(a);
+        store.flushTabs();
+        expect(read('p1').tabs).toHaveLength(1);
+        expect(read('p1').activeId).toBe(a);
+    });
+
     it('换项目后不再指向上一个项目的标签', () => {
         store.switchTabsProject('p1');
         store.openTab();
