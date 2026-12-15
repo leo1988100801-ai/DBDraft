@@ -22,7 +22,7 @@
 
 ## 和一键安装二选一
 
-DBDraft 菜单“帮助 → 命令行与 Agent 工具 → 安装到 Cursor”会直接写入同样的 Skill 和 MCP 配置（用 DBDraft 的完整路径启动，不依赖 PATH，升级后会提示更新）。两种方式只用一种，否则 Cursor 里会有两份相同的 Skill 和两个 MCP 服务。
+DBDraft 菜单“帮助 → 命令行与 Agent 工具 → 安装到 Agent 工具”勾选 Cursor 时会直接写入同样的 Skill 和 MCP 配置（用 DBDraft 的完整路径启动，不依赖 PATH，升级后会提示更新）。两种方式只用一种，否则 Cursor 里会有两份相同的 Skill 和两个 MCP 服务。
 
 ## 更新
 

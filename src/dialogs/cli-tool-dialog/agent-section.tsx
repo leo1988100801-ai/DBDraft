@@ -5,6 +5,8 @@ import {
     desktopBridge,
     type AgentInstallPreviewFile,
     type AgentInstallStatus,
+    type AgentSkillState,
+    type AgentToolState,
 } from '@/lib/desktop/desktop-bridge';
 import { agentNeedsUpdate } from './agent-status';
 
@@ -13,6 +15,10 @@ const ACTION_LABEL: Record<AgentInstallPreviewFile['action'], string> = {
     update: '更新',
     add: '加入 dbdraft 一项',
     unchanged: '没有变化',
+    delete: '删除',
+    remove: '删除 dbdraft 一项',
+    command: '执行命令',
+    manual: '需要手动配置',
 };
 
 const errorText = (e: unknown) =>
@@ -21,14 +27,47 @@ const errorText = (e: unknown) =>
         ''
     );
 
-type Pending =
-    | { kind: 'install'; files: AgentInstallPreviewFile[] }
-    | { kind: 'remove' };
+const skillText = (s: AgentSkillState, version: string) =>
+    s.installed
+        ? `已安装（${s.version ?? '未知版本'}${s.current ? '' : '，当前版本 ' + version}）`
+        : '未安装';
+
+const toolText = (t: AgentToolState) =>
+    t.problem
+        ? `不能自动修改：${t.problem}`
+        : t.installed
+          ? t.current
+              ? '已加入'
+              : '已加入，命令路径需要更新'
+          : t.detected
+            ? '未加入'
+            : '本机没有检测到';
+
+type Pending = { remove: boolean; files: AgentInstallPreviewFile[] };
+
+/** 默认勾选：本机检测到或已经装过的。 */
+const defaultSelection = (s: AgentInstallStatus) => {
+    const claude = s.tools.find((t) => t.id === 'claude-code');
+    return new Set([
+        ...s.skills
+            .filter(
+                (k) =>
+                    k.id === 'agents' ||
+                    k.installed ||
+                    claude?.detected ||
+                    claude?.installed
+            )
+            .map((k) => `skill:${k.id}`),
+        ...s.tools
+            .filter((t) => t.detected || t.installed)
+            .map((t) => `tool:${t.id}`),
+    ]);
+};
 
 export const AgentSection: React.FC<{ open: boolean }> = ({ open }) => {
     const bridge = desktopBridge?.agentInstall;
     const [status, setStatus] = useState<AgentInstallStatus | null>(null);
-    const [withMcp, setWithMcp] = useState(true);
+    const [selected, setSelected] = useState<Set<string>>(new Set());
     const [pending, setPending] = useState<Pending | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -51,7 +90,7 @@ export const AgentSection: React.FC<{ open: boolean }> = ({ open }) => {
         void run(async () => {
             const s = await bridge.status();
             setStatus(s);
-            if (s.cursor.skill.installed) setWithMcp(s.cursor.mcp.installed);
+            setSelected(defaultSelection(s));
         });
     }, [open, bridge, run]);
 
@@ -59,28 +98,76 @@ export const AgentSection: React.FC<{ open: boolean }> = ({ open }) => {
     if (!status) {
         return (
             <p className="text-sm text-muted-foreground">
-                {error || '正在检查 Cursor……'}
+                {error || '正在检查本机的 Agent 工具……'}
             </p>
         );
     }
-    const { skill, mcp } = status.cursor;
-    const installed = skill.installed || mcp.installed;
-    const outdated = agentNeedsUpdate(status);
 
-    const preview = () =>
+    const installed =
+        status.skills.some((s) => s.installed) ||
+        status.tools.some((t) => t.installed) ||
+        status.legacySkill.installed;
+    const outdated = agentNeedsUpdate(status);
+    const selection = {
+        skills: status.skills
+            .filter((s) => selected.has(`skill:${s.id}`))
+            .map((s) => s.id),
+        tools: status.tools
+            .filter((t) => selected.has(`tool:${t.id}`))
+            .map((t) => t.id),
+    };
+    const nothingSelected = !selection.skills.length && !selection.tools.length;
+    const toggle = (key: string, on: boolean) =>
+        setSelected((prev) => {
+            const next = new Set(prev);
+            if (on) next.add(key);
+            else next.delete(key);
+            return next;
+        });
+
+    const preview = (remove: boolean) =>
         run(async () => {
-            const { files } = await bridge.preview({ mcp: withMcp });
-            setPending({ kind: 'install', files });
+            const { files } = await bridge.preview({ ...selection, remove });
+            setPending({ remove, files });
         });
     const confirm = () =>
         run(async () => {
-            const next =
-                pending?.kind === 'remove'
-                    ? await bridge.remove()
-                    : await bridge.install({ mcp: withMcp });
+            const next = pending?.remove
+                ? await bridge.remove(selection)
+                : await bridge.install(selection);
             setStatus(next);
             setPending(null);
         });
+    const runnable = pending?.files.some(
+        (f) => f.action !== 'unchanged' && f.action !== 'manual'
+    );
+
+    const row = (
+        key: string,
+        label: string,
+        state: string,
+        path: string,
+        extra?: string
+    ) => (
+        <label key={key} className="flex items-start gap-2">
+            <Checkbox
+                className="mt-0.5"
+                checked={selected.has(key)}
+                disabled={!!pending || busy}
+                onCheckedChange={(v) => toggle(key, v === true)}
+                data-testid={`agent-${key.replace(':', '-')}`}
+            />
+            <span className="flex flex-col">
+                <span>
+                    <span className="font-medium">{label}</span>：{state}
+                </span>
+                <span className="break-all text-xs text-muted-foreground">
+                    {path}
+                    {extra ? `（${extra}）` : ''}
+                </span>
+            </span>
+        </label>
+    );
 
     return (
         <div
@@ -94,7 +181,7 @@ export const AgentSection: React.FC<{ open: boolean }> = ({ open }) => {
                         : !installed
                           ? '未安装'
                           : outdated
-                            ? '已安装，有新版本'
+                            ? '已安装，有需要更新的内容'
                             : '已安装'}
                 </span>
                 {status.supported && !pending ? (
@@ -104,24 +191,22 @@ export const AgentSection: React.FC<{ open: boolean }> = ({ open }) => {
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                disabled={busy}
-                                onClick={() => setPending({ kind: 'remove' })}
+                                disabled={busy || nothingSelected}
+                                onClick={() => void preview(true)}
                                 data-testid="agent-remove-button"
                             >
-                                移除
+                                移除所选...
                             </Button>
                         ) : null}
-                        {!installed || outdated ? (
-                            <Button
-                                type="button"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => void preview()}
-                                data-testid="agent-install-button"
-                            >
-                                {installed ? '更新...' : '安装...'}
-                            </Button>
-                        ) : null}
+                        <Button
+                            type="button"
+                            size="sm"
+                            disabled={busy || nothingSelected}
+                            onClick={() => void preview(false)}
+                            data-testid="agent-install-button"
+                        >
+                            安装或更新所选...
+                        </Button>
                     </div>
                 ) : null}
             </div>
@@ -131,47 +216,44 @@ export const AgentSection: React.FC<{ open: boolean }> = ({ open }) => {
             ) : (
                 <>
                     <p className="text-muted-foreground">
-                        把 DBDraft 的使用说明（Skill）装到 Cursor，可选同时加入
-                        MCP 服务。之后在 Cursor
-                        的任何项目里都能让它读设计、查询和导出；每次调用由
-                        Cursor 指定项目文件。
-                        {status.cursor.detected
-                            ? ''
-                            : ' 本机没有找到 Cursor 的配置目录（~/.cursor），安装时会新建。'}
+                        把 DBDraft 的使用说明（Skill）和 MCP 服务装到 Agent
+                        工具里，之后在任何项目里都能让它读设计、查询和导出；每次调用由
+                        Agent 指定项目文件。不在列表里的工具，用
+                        <code className="mx-1">dbdraft agent-config</code>
+                        查看配置写法。
                     </p>
-                    <ul className="list-disc pl-5 text-muted-foreground">
-                        <li>
-                            Skill：
-                            {skill.installed
-                                ? `已安装（${skill.version ?? '未知版本'}${skill.current ? '' : '，当前版本 ' + status.version}）`
-                                : '未安装'}
-                            <span className="break-all">（{skill.path}）</span>
-                        </li>
-                        <li>
-                            MCP：
-                            {mcp.installed
-                                ? mcp.current
-                                    ? '已加入'
-                                    : '已加入，命令路径需要更新'
-                                : '未加入'}
-                            <span className="break-all">（{mcp.path}）</span>
-                        </li>
-                    </ul>
-                    {mcp.error ? (
+                    <p className="font-medium">使用说明（Skill）</p>
+                    <div className="flex flex-col gap-1.5 pl-1">
+                        {status.skills.map((s) =>
+                            row(
+                                `skill:${s.id}`,
+                                s.label,
+                                skillText(s, status.version),
+                                s.path,
+                                `${s.readers} 读取`
+                            )
+                        )}
+                    </div>
+                    {status.legacySkill.installed ? (
                         <p className="text-amber-600 dark:text-amber-400">
-                            {mcp.error}
+                            Cursor 旧位置还有一份（{status.legacySkill.path}
+                            ），安装通用位置时会删除它。
                         </p>
                     ) : null}
-                    {!pending && (!installed || outdated) ? (
-                        <label className="flex items-center gap-2">
-                            <Checkbox
-                                checked={withMcp}
-                                onCheckedChange={(v) => setWithMcp(v === true)}
-                                data-testid="agent-with-mcp"
-                            />
-                            同时写入 Cursor 的 MCP 配置
-                        </label>
-                    ) : null}
+                    <p className="font-medium">MCP 服务</p>
+                    <div className="flex flex-col gap-1.5 pl-1">
+                        {status.tools.map((t) =>
+                            row(
+                                `tool:${t.id}`,
+                                t.label,
+                                toolText(t),
+                                t.path,
+                                t.via === 'cli'
+                                    ? '用 Claude Code 自己的命令修改'
+                                    : undefined
+                            )
+                        )}
+                    </div>
                 </>
             )}
 
@@ -180,49 +262,45 @@ export const AgentSection: React.FC<{ open: boolean }> = ({ open }) => {
                     className="flex flex-col gap-2 border-t pt-2"
                     data-testid="agent-preview"
                 >
-                    {pending.kind === 'remove' ? (
-                        <>
-                            <p className="font-medium">将要删除：</p>
-                            <ul className="list-disc pl-5">
-                                {skill.installed ? (
-                                    <li className="break-all">{skill.path}</li>
-                                ) : null}
-                                {mcp.installed ? (
-                                    <li className="break-all">
-                                        {mcp.path} 里的 dbdraft
-                                        一项（其他条目不变，改动前留一份备份）
-                                    </li>
-                                ) : null}
-                            </ul>
-                        </>
-                    ) : (
-                        <>
-                            <p className="font-medium">
-                                将要写入以下文件，确认后才会改动：
-                            </p>
-                            {pending.files.map((f) => (
-                                <div
-                                    key={f.path}
-                                    className="flex flex-col gap-1"
-                                >
-                                    <p className="break-all">
-                                        <span className="font-medium">
-                                            {ACTION_LABEL[f.action]}
-                                        </span>
-                                        ：{f.path}
-                                    </p>
-                                    {f.note ? (
-                                        <p className="text-muted-foreground">
-                                            {f.note}
-                                        </p>
-                                    ) : null}
-                                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/40 p-2 text-xs">
-                                        {f.content}
-                                    </pre>
-                                </div>
-                            ))}
-                        </>
+                    <p className="font-medium">
+                        {pending.remove
+                            ? '将要删除以下内容，确认后才会改动：'
+                            : '将要写入以下内容，确认后才会改动：'}
+                    </p>
+                    {pending.files.length ? null : (
+                        <p className="text-muted-foreground">
+                            所选的项目里没有要改动的内容。
+                        </p>
                     )}
+                    {pending.files.map((f) => (
+                        <div
+                            key={`${f.target}:${f.path}`}
+                            className="flex flex-col gap-1"
+                        >
+                            <p className="break-all">
+                                <span className="font-medium">
+                                    {f.target} · {ACTION_LABEL[f.action]}
+                                </span>
+                                ：{f.path}
+                            </p>
+                            {f.note ? (
+                                <p
+                                    className={
+                                        f.action === 'manual'
+                                            ? 'text-amber-600 dark:text-amber-400'
+                                            : 'text-muted-foreground'
+                                    }
+                                >
+                                    {f.note}
+                                </p>
+                            ) : null}
+                            {f.content ? (
+                                <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/40 p-2 text-xs">
+                                    {f.content}
+                                </pre>
+                            ) : null}
+                        </div>
+                    ))}
                     <div className="flex justify-end gap-2">
                         <Button
                             type="button"
@@ -231,34 +309,34 @@ export const AgentSection: React.FC<{ open: boolean }> = ({ open }) => {
                             disabled={busy}
                             onClick={() => setPending(null)}
                         >
-                            取消
+                            {runnable ? '取消' : '返回'}
                         </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant={
-                                pending.kind === 'remove'
-                                    ? 'destructive'
-                                    : 'default'
-                            }
-                            disabled={busy}
-                            onClick={() => void confirm()}
-                            data-testid="agent-confirm-button"
-                        >
-                            {busy
-                                ? '请稍候……'
-                                : pending.kind === 'remove'
-                                  ? '确认删除'
-                                  : '确认写入'}
-                        </Button>
+                        {runnable ? (
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant={
+                                    pending.remove ? 'destructive' : 'default'
+                                }
+                                disabled={busy}
+                                onClick={() => void confirm()}
+                                data-testid="agent-confirm-button"
+                            >
+                                {busy
+                                    ? '请稍候……'
+                                    : pending.remove
+                                      ? '确认删除'
+                                      : '确认写入'}
+                            </Button>
+                        ) : null}
                     </div>
                 </div>
             ) : null}
 
-            {!pending && installed && !outdated && status.supported ? (
+            {!pending && installed && status.supported ? (
                 <p className="text-muted-foreground">
-                    Cursor 需要在设置的 MCP 页里启用 dbdraft
-                    才能调用；新开的对话里生效。
+                    有的工具需要在设置里启用 dbdraft
+                    或在第一次调用时确认；新开的对话里生效。
                 </p>
             ) : null}
             {error ? <p className="text-destructive">{error}</p> : null}

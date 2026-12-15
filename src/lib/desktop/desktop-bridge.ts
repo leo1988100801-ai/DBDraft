@@ -441,46 +441,73 @@ export interface DesktopBridge {
     agentInstall?: AgentInstallBridge;
 }
 
+export interface AgentSkillState {
+    id: 'agents' | 'claude';
+    label: string;
+    /** 会读这个位置的工具 */
+    readers: string;
+    path: string;
+    installed: boolean;
+    /** 已装的 Skill 是哪个版本生成的 */
+    version: string | null;
+    /** 与当前版本生成的内容相同 */
+    current: boolean;
+}
+
+export interface AgentToolState {
+    id: string;
+    label: string;
+    /** 本机有这个工具的配置目录 */
+    detected: boolean;
+    path: string;
+    installed: boolean;
+    /** 命令与当前安装位置一致 */
+    current: boolean;
+    /** cli：用工具自己的命令修改（Claude Code）；file：直接改配置文件 */
+    via: 'cli' | 'file';
+    /** 不能自动修改的原因（格式判断不了、文件有注释等） */
+    problem?: string;
+}
+
 export interface AgentInstallStatus {
     version: string;
     supported: boolean;
     reason?: string;
-    cursor: {
-        /** 本机有 ~/.cursor 目录 */
-        detected: boolean;
-        skill: {
-            path: string;
-            installed: boolean;
-            /** 已装的 Skill 是哪个版本生成的 */
-            version: string | null;
-            /** 与当前版本生成的内容相同 */
-            current: boolean;
-        };
-        mcp: {
-            path: string;
-            installed: boolean;
-            current: boolean;
-            /** mcp.json 解析不了时的说明 */
-            error?: string;
-        };
-    };
+    skills: AgentSkillState[];
+    /** 3.0.0-beta.4 装在 ~/.cursor/skills 的那份，安装通用位置时迁走 */
+    legacySkill: { path: string; installed: boolean };
+    tools: AgentToolState[];
+}
+
+export interface AgentInstallSelection {
+    skills: string[];
+    tools: string[];
 }
 
 export interface AgentInstallPreviewFile {
+    target: string;
     path: string;
-    action: 'create' | 'update' | 'add' | 'unchanged';
+    action:
+        | 'create'
+        | 'update'
+        | 'add'
+        | 'unchanged'
+        | 'delete'
+        | 'remove'
+        | 'command'
+        | 'manual';
     content: string;
     note?: string;
 }
 
-/** 把 Skill 和 MCP 配置装到 Agent 工具（目前只有 Cursor） */
+/** 把 Skill 和 MCP 配置装到 Agent 工具 */
 export interface AgentInstallBridge {
     status: () => Promise<AgentInstallStatus>;
-    preview: (options: {
-        mcp: boolean;
-    }) => Promise<{ files: AgentInstallPreviewFile[] }>;
-    install: (options: { mcp: boolean }) => Promise<AgentInstallStatus>;
-    remove: () => Promise<AgentInstallStatus>;
+    preview: (
+        options: AgentInstallSelection & { remove?: boolean }
+    ) => Promise<{ files: AgentInstallPreviewFile[] }>;
+    install: (options: AgentInstallSelection) => Promise<AgentInstallStatus>;
+    remove: (options: AgentInstallSelection) => Promise<AgentInstallStatus>;
 }
 
 export interface CliInstallStatus {

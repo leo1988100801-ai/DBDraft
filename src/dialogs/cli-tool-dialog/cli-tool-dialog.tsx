@@ -118,7 +118,7 @@ export const CliToolDialog: React.FC<CliToolDialogProps> = ({
 
                 {desktopBridge?.agentInstall ? (
                     <div className="flex flex-col gap-2 text-sm">
-                        <p className="font-medium">安装到 Cursor</p>
+                        <p className="font-medium">安装到 Agent 工具</p>
                         <AgentSection open={open} />
                     </div>
                 ) : null}

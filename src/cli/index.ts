@@ -23,6 +23,14 @@ import { loadProject, projectConnections, type LoadedProject } from './project';
 
 export type { CliHost } from './host';
 export { renderSkill, SKILL_VERSION_MARK } from './help';
+export {
+    AGENT_TOOLS,
+    findTool,
+    legacySkillDir,
+    MCP_FORMATS,
+    sameCommand,
+    SKILL_LOCATIONS,
+} from './agent-targets';
 
 export interface CliResult {
     code: number;

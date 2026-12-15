@@ -54,18 +54,34 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 - 只有 `new`、`conn add` 会写项目文件；项目正在界面里打开时拒绝写入。`--out` 遇到同名文件要加 `--force` 才覆盖。
 - 按 Ctrl+C 或直接关掉终端时，正在执行的查询会在数据库里取消。
 
-## 在 Cursor 等 Agent 里使用（MCP）
+## 在 Agent 工具里使用（MCP）
 
-### 一键装到 Cursor
+### 一键装到 Agent 工具
 
-“帮助 → 命令行与 Agent 工具...”的“安装到 Cursor”：
+“帮助 → 命令行与 Agent 工具...”的“安装到 Agent 工具”，列出两处 Skill 位置和下面这些工具的 MCP 配置，本机检测到的默认勾选：
 
-1. 点“安装...”，对话框列出要写入的文件和内容：`~/.cursor/skills/dbdraft/SKILL.md`（DBDraft 的使用说明），勾选“同时写入 Cursor 的 MCP 配置”时还有 `~/.cursor/mcp.json` 里的 `dbdraft` 一项；
-2. 点“确认写入”才会改动。`mcp.json` 里其他条目的内容不变，改动前在同目录留一份 `mcp.json.dbdraft-backup`；这个文件格式有误时不做改动，提示先修正；
-3. 在 Cursor 设置的 MCP 页里启用 `dbdraft`，新开的对话里生效。
+| 工具               | Skill 从哪里读     | MCP 配置写到哪里                                     |
+| ------------------ | ------------------ | ---------------------------------------------------- |
+| Cursor             | 通用位置           | `~/.cursor/mcp.json`                                 |
+| Claude Code        | `~/.claude/skills` | `~/.claude.json`                                     |
+| Codex              | 通用位置           | `~/.codex/config.toml` 的 `[mcp_servers.dbdraft]`    |
+| VS Code（Copilot） | 通用位置           | `~/.copilot/mcp-config.json`（Copilot 命令行也用它） |
+| Gemini 命令行      | 通用位置           | `~/.gemini/settings.json`                            |
+| OpenCode           | 通用位置           | `~/.config/opencode/opencode.json`                   |
+| Kimi Code          | 通用位置           | `~/.kimi/mcp.json`                                   |
+| Claude 桌面版      | 不支持本机 Skill   | `%APPDATA%\Claude\claude_desktop_config.json`        |
 
-- 装好的配置不带项目，Cursor 每次调用时指定项目文件；在项目目录执行 `dbdraft agent-init`，生成的 `AGENTS.md` 会告诉 Cursor 用哪个项目。
-- “移除”只删除上面的 Skill 和 `dbdraft` 一项，同样先列出再确认。
+通用位置是 `~/.agents/skills/dbdraft/SKILL.md`，多个工具都会读取，只装一份。
+
+1. 勾选要装的位置和工具，点“安装或更新所选...”，对话框列出每个文件的路径、动作和要写入的内容；
+2. 点“确认写入”才会改动。只加入或更新 `dbdraft` 一项，其他内容不变，改动前在同目录留一份 `<文件名>.dbdraft-backup`；
+3. 有的工具要在设置里启用 `dbdraft`，或在第一次调用时确认；新开的对话里生效。
+
+- 配置文件格式判断不了时不改动，预览里给出要手动粘贴的内容：文件有注释、不是合法的 JSON、Codex 用了内联写法，或 OpenCode 看不出新旧写法（新版放在 `mcp.servers` 下，旧版直接放在 `mcp` 下）。
+- Claude Code：本机能找到 `claude` 程序时用它自己的命令添加和移除；找不到时直接改 `~/.claude.json`，请先关掉 Claude Code 再确认，否则它运行时会改写这个文件。
+- 3.0.0-beta.4 装在 `~/.cursor/skills` 的那份，安装通用位置时会删除，避免 Cursor 里出现两份。
+- 装好的配置不带项目，Agent 每次调用时指定项目文件；在项目目录执行 `dbdraft agent-init`，生成的 `AGENTS.md` 会告诉 Agent 用哪个项目。
+- “移除所选...”只删除所选位置的 Skill 和所选工具里的 `dbdraft` 一项，同样先列出再确认。
 - 升级 DBDraft 后，如果装过的内容是旧版本生成的，启动后会提示一次，点“更新”打开对话框，确认后更新。
 
 ### Cursor 插件
@@ -75,7 +91,7 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 - 插件用 PATH 上的 `dbdraft mcp` 启动，使用前要先在对话框里把命令行安装到 PATH，再重新打开 Cursor；
 - 本机安装：把 `plugins/dbdraft` 复制到 `~/.cursor/plugins/local/dbdraft` 后重启 Cursor；团队版可由管理员在 Cursor 后台导入这个仓库；
 - MCP 服务在 Cursor 里显示为 `plugin-dbdraft-dbdraft`；
-- 插件和“一键装到 Cursor”只用一种，否则会有两份相同的 Skill 和两个 MCP 服务。DBDraft 升级后插件不会自动提示，需重新复制或由管理员更新。
+- 插件和“一键装到 Agent 工具”里的 Cursor 只用一种，否则会有两份相同的 Skill 和两个 MCP 服务。DBDraft 升级后插件不会自动提示，需重新复制或由管理员更新。
 
 ### 手动配置
 

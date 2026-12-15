@@ -46,7 +46,8 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
             ipcRenderer.invoke('agent-install:preview', options),
         install: (options) =>
             ipcRenderer.invoke('agent-install:install', options),
-        remove: () => ipcRenderer.invoke('agent-install:remove'),
+        remove: (options) =>
+            ipcRenderer.invoke('agent-install:remove', options),
     },
     connections: {
         canEncrypt: () => ipcRenderer.invoke('conn:can-encrypt'),
