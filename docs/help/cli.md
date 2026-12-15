@@ -68,6 +68,15 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 - “移除”只删除上面的 Skill 和 `dbdraft` 一项，同样先列出再确认。
 - 升级 DBDraft 后，如果装过的内容是旧版本生成的，启动后会提示一次，点“更新”打开对话框，确认后更新。
 
+### Cursor 插件
+
+仓库的 `plugins/dbdraft` 目录是同样内容的 Cursor 插件（Skill 加 `dbdraft` MCP 服务），适合团队统一分发：
+
+- 插件用 PATH 上的 `dbdraft mcp` 启动，使用前要先在对话框里把命令行安装到 PATH，再重新打开 Cursor；
+- 本机安装：把 `plugins/dbdraft` 复制到 `~/.cursor/plugins/local/dbdraft` 后重启 Cursor；团队版可由管理员在 Cursor 后台导入这个仓库；
+- MCP 服务在 Cursor 里显示为 `plugin-dbdraft-dbdraft`；
+- 插件和“一键装到 Cursor”只用一种，否则会有两份相同的 Skill 和两个 MCP 服务。DBDraft 升级后插件不会自动提示，需重新复制或由管理员更新。
+
 ### 手动配置
 
 在 `.cursor/mcp.json`（或其他 Agent 的 MCP 配置）里加入 `dbdraft mcp --project <项目.dbm>`，固定使用这个项目。不同系统的写法不同，请从对话框的“只给当前项目用的 MCP 配置”里复制；Windows 上用的是安装目录里的 `node.exe` 加启动脚本，不依赖 PATH。

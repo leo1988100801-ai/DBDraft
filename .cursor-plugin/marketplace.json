@@ -1,0 +1,16 @@
+{
+    "name": "dbdraft",
+    "owner": {
+        "name": "DBDraft contributors"
+    },
+    "metadata": {
+        "description": "DBDraft 数据库设计工具的 Cursor 插件"
+    },
+    "plugins": [
+        {
+            "name": "dbdraft",
+            "source": "plugins/dbdraft",
+            "description": "让 Cursor 的 Agent 读取 DBDraft 数据库设计项目，并在授权的连接上执行只读查询"
+        }
+    ]
+}

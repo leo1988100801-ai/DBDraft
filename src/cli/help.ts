@@ -148,15 +148,15 @@ export const MCP_COMMAND_PAIRS: [string, string, string][] = [
 
 export const SKILL_VERSION_MARK = 'dbdraft-skill-version';
 
-/** 装到 Agent 工具里的 Skill（SKILL.md）。 */
-export const renderSkill = (version: string) =>
+/** 装到 Agent 工具里的 Skill（SKILL.md）。from 为 plugin 时是仓库里 Cursor 插件包自带的那份。 */
+export const renderSkill = (version: string, from: 'app' | 'plugin' = 'app') =>
     [
         '---',
         'name: dbdraft',
         'description: 读取和查询 DBDraft 数据库设计项目（.dbm 文件）：看表结构、按业务说法找表、看项目规范、在用户授权的连接上执行只读查询、导出数据或 DDL 或数据字典、比较设计与真实库、新建项目。用户提到数据库表结构、表设计、.dbm、DBDraft，或要查询、导出数据库里的数据时使用。',
         '---',
         '',
-        `<!-- ${SKILL_VERSION_MARK}: ${version}（由 DBDraft 生成，升级后会提示更新） -->`,
+        `<!-- ${SKILL_VERSION_MARK}: ${version}（${from === 'plugin' ? 'DBDraft 插件包自带，随插件更新' : '由 DBDraft 生成，升级后会提示更新'}） -->`,
         '',
         '# DBDraft',
         '',
