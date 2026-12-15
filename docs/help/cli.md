@@ -25,7 +25,7 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 
 - 不写 `--project` 时使用当前目录里唯一的 `.dbm`；目录里没有或有多个时报错。
 - 输出默认是 JSON，方便 Agent 读取；加 `--format table` 给人看。
-- `dbdraft --help` 列出全部命令，`dbdraft <命令> --help` 查看参数，`dbdraft guide` 输出给 Agent 看的完整说明。
+- `dbdraft --help` 列出全部命令，`dbdraft <命令> --help` 查看参数，`dbdraft guide` 输出给 Agent 看的完整说明。每条命令的参数、输出和示例见 [命令行参考](./cli-reference.md)。
 
 | 命令                            | 作用                                                                                                                                              |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -42,6 +42,7 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 | `open <文件.dbm>`               | 用 DBDraft 界面打开项目                                                                                                                           |
 | `agent-init`                    | 在项目所在目录的 `AGENTS.md` 里写入 DBDraft 段落（项目文件、数据库类型、业务域、连接名），让 Agent 知道怎么用；原有内容不变，再次执行只更新这一段 |
 | `skill`                         | 输出给 Agent 工具用的 Skill（SKILL.md）                                                                                                           |
+| `agent-config [工具名]`         | 输出接入 Agent 工具的配置写法（只输出，不改文件），见 [接入 Agent 工具](./agents.md)                                                              |
 | `mcp`                           | 以 MCP 服务运行                                                                                                                                   |
 
 退出码：0 成功，1 执行出错，2 命令或参数写错，3 被拒绝（连接没有授权、执行写语句等）。出错原因写在标准错误里。
@@ -55,6 +56,8 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 - 按 Ctrl+C 或直接关掉终端时，正在执行的查询会在数据库里取消。
 
 ## 在 Agent 工具里使用（MCP）
+
+各工具的配置位置、手动配置和其他 Agent 的接入方法见 [接入 Agent 工具](./agents.md)；每个 MCP 工具的参数见 [MCP 工具参考](./mcp-reference.md)。
 
 ### 一键装到 Agent 工具
 
@@ -95,11 +98,13 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 
 ### 手动配置
 
-在 `.cursor/mcp.json`（或其他 Agent 的 MCP 配置）里加入 `dbdraft mcp --project <项目.dbm>`，固定使用这个项目。不同系统的写法不同，请从对话框的“只给当前项目用的 MCP 配置”里复制；Windows 上用的是安装目录里的 `node.exe` 加启动脚本，不依赖 PATH。
+`dbdraft agent-config <工具名> --format table` 输出某个工具的配置文件位置和要加入的内容，不写工具名时输出标准 MCP 配置，详见 [接入 Agent 工具](./agents.md#手动配置)。
+
+也可以在 `.cursor/mcp.json`（或其他 Agent 的 MCP 配置）里加入 `dbdraft mcp --project <项目.dbm>`，固定使用这个项目。不同系统的写法不同，请从对话框的“只给当前项目用的 MCP 配置”里复制；Windows 上用的是安装目录里的 `node.exe` 加启动脚本，不依赖 PATH。
 
 不写 `--project` 时一份配置给所有项目用：Agent 每次调用都要传 `project`（`.dbm` 的绝对路径），`out` 等相对路径按项目文件所在的目录解析。
 
-MCP 提供 14 个工具：
+MCP 提供 14 个工具（参数见 [MCP 工具参考](./mcp-reference.md)）：
 
 - 读设计：`get_diagram_overview`、`get_tables`、`search_schema`、`search_memory`、`get_rules`，与 DBDraft 内置 AI 的同名工具相同；
 - 连库：`list_connections`、`get_db_schema`、`run_query`（默认返回 200 行，最多 1000 行）、`export_query`（全部结果导出到文件）、`compare_db`；

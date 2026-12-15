@@ -1,1 +1,3 @@
 **/*.yaml
+docs/help/cli-reference.md
+docs/help/mcp-reference.md

@@ -1057,6 +1057,92 @@ describe('命令行', () => {
         }
         expect(r.stdout).toContain('允许命令行使用');
     });
+
+    const configHost = (): CliHost => ({
+        ...host(files()),
+        mcpCommand: () => ({
+            command: 'C:\\DBDraft\\node.exe',
+            args: ['C:\\DBDraft\\dbdraft.cjs', 'mcp'],
+        }),
+        agentEnv: () => ({
+            home: 'C:\\Users\\u',
+            appData: 'C:\\Users\\u\\AppData\\Roaming',
+            platform: 'win32',
+            join: (...parts) => parts.join('\\'),
+            exists: () => false,
+        }),
+    });
+
+    it('agent-config：不写工具时给出标准 MCP 配置、Skill 位置和支持的工具', async () => {
+        const r = await runCli(['agent-config'], configHost());
+        expect(r.code).toBe(0);
+        const data = JSON.parse(r.stdout);
+        expect(JSON.parse(data.standard)).toEqual({
+            mcpServers: {
+                dbdraft: {
+                    command: 'C:\\DBDraft\\node.exe',
+                    args: ['C:\\DBDraft\\dbdraft.cjs', 'mcp'],
+                },
+            },
+        });
+        expect(data.skill.map((s: { dir: string }) => s.dir)).toEqual([
+            'C:\\Users\\u\\.agents\\skills\\dbdraft',
+            'C:\\Users\\u\\.claude\\skills\\dbdraft',
+        ]);
+        expect(data.tools.map((t: { id: string }) => t.id)).toContain('codex');
+
+        const text = await runCli(
+            ['agent-config', '--format', 'table'],
+            configHost()
+        );
+        expect(text.stdout).toContain('标准 MCP 配置');
+        expect(text.stdout).toContain(
+            '- codex：Codex，C:\\Users\\u\\.codex\\config.toml'
+        );
+    });
+
+    it('agent-config <工具>：给出配置文件位置和这个工具格式的内容；工具名写错时报错', async () => {
+        const codex = JSON.parse(
+            (await runCli(['agent-config', 'codex'], configHost())).stdout
+        );
+        expect(codex.file).toBe('C:\\Users\\u\\.codex\\config.toml');
+        expect(codex.snippet).toBe(
+            '[mcp_servers.dbdraft]\ncommand = "C:\\\\DBDraft\\\\node.exe"\nargs = ["C:\\\\DBDraft\\\\dbdraft.cjs", "mcp"]'
+        );
+        expect(codex.skill.map((s: { label: string }) => s.label)).toEqual([
+            '通用位置',
+        ]);
+
+        const claude = JSON.parse(
+            (await runCli(['agent-config', 'claude-code'], configHost())).stdout
+        );
+        expect(JSON.parse(claude.snippet).mcpServers.dbdraft.type).toBe(
+            'stdio'
+        );
+        expect(claude.skill.map((s: { label: string }) => s.label)).toEqual([
+            'Claude Code',
+        ]);
+
+        const desktop = await runCli(
+            ['agent-config', 'claude-desktop', '--format', 'table'],
+            configHost()
+        );
+        expect(desktop.stdout).toContain('不支持本机 Skill');
+
+        const wrong = await runCli(['agent-config', 'foo'], configHost());
+        expect(wrong.code).toBe(2);
+        expect(wrong.stderr).toContain('没有这个工具：foo');
+    });
+
+    it('agent-config：宿主没提供本机信息时用 PATH 上的 dbdraft', async () => {
+        const data = JSON.parse(
+            (await runCli(['agent-config', 'cursor'], host(files()))).stdout
+        );
+        expect(JSON.parse(data.snippet).mcpServers.dbdraft).toEqual({
+            command: 'dbdraft',
+            args: ['mcp'],
+        });
+    });
 });
 
 describe('dbdraft mcp', () => {

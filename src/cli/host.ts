@@ -1,5 +1,6 @@
 import type { ProjectConnection } from '@/lib/desktop/project/project-file';
 import type { Diagram } from '@/lib/domain/diagram';
+import type { AgentEnv, McpCommand } from './agent-targets';
 
 export interface CliConnectionStatus {
     hasPassword: boolean;
@@ -10,6 +11,10 @@ export interface CliConnectionStatus {
 /** 命令行核心需要主进程提供的能力；核心本身不直接碰文件系统和系统加密存储。 */
 export interface CliHost extends CliProjectHost {
     version: string;
+    /** 本机启动 dbdraft mcp 的完整命令（给 agent-config 用） */
+    mcpCommand?: () => McpCommand;
+    /** 计算各 Agent 工具配置位置用的本机信息 */
+    agentEnv?: () => AgentEnv;
     cwd: string;
     resolvePath: (base: string, target: string) => string;
     readText: (file: string) => string;

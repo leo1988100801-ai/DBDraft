@@ -2,8 +2,18 @@ import {
     MAX_DIRECTORY_DOMAINS,
     schemaMapDomains,
 } from '@/lib/ai/schema-search';
+import {
+    AGENT_TOOLS,
+    findTool,
+    MCP_FORMATS,
+    SKILL_LOCATIONS,
+    standardMcpSnippet,
+    type AgentEnv,
+    type McpCommand,
+} from './agent-targets';
 import { CliError, EXIT } from './args';
 import type { CliCommand } from './commands';
+import type { CliHost } from './host';
 import { ENV_LABEL, type LoadedProject } from './project';
 
 export const AGENTS_BEGIN =
@@ -117,5 +127,110 @@ export const agentInit: CliCommand = {
             unchanged: '内容没有变化，未改动',
         }[action];
         return { data: { file, action }, text: `${label} ${file}` };
+    },
+};
+
+/** 宿主没提供本机信息时（如测试），用 PATH 上的 dbdraft 和 ~ 开头的路径。 */
+const fallbackEnv: AgentEnv = {
+    home: '~',
+    appData: '%APPDATA%',
+    platform: 'linux',
+    join: (...parts) => parts.join('/'),
+    exists: () => false,
+};
+
+const hostMcpCommand = (host: CliHost): McpCommand =>
+    host.mcpCommand?.() ?? { command: 'dbdraft', args: ['mcp'] };
+
+const SKILL_HINT =
+    'Skill：把 dbdraft skill 的输出保存为 SKILL.md，放到下面的位置（文件夹名 dbdraft）';
+
+export const agentConfig: CliCommand = {
+    name: 'agent-config',
+    summary:
+        '输出接入 Agent 工具的配置写法：不写工具名时给出标准 MCP 配置和 Skill 位置，写工具名时给出这个工具的配置文件位置和要加入的内容。只输出，不改动任何文件',
+    args: [
+        {
+            name: '工具',
+            description: `可选：${AGENT_TOOLS.map((t) => t.id).join('、')}`,
+        },
+    ],
+    output: '不写工具：{ command, standard, skill, tools: [{ id, label, file }] }；写工具：{ id, label, file, format, snippet, skill }',
+    examples: [
+        'dbdraft agent-config --format table',
+        'dbdraft agent-config codex --format table',
+    ],
+    run: ({ host, positionals }) => {
+        const env = host.agentEnv?.() ?? fallbackEnv;
+        const cmd = hostMcpCommand(host);
+        const skill = SKILL_LOCATIONS.map((l) => ({
+            label: l.label,
+            dir: l.dir(env),
+            readers: l.readers,
+        }));
+        const skillLines = skill.map((s) => `- ${s.dir}（${s.readers} 读取）`);
+        const [name] = positionals;
+        if (!name) {
+            const standard = standardMcpSnippet(cmd);
+            const tools = AGENT_TOOLS.map((t) => ({
+                id: t.id,
+                label: t.label,
+                file: t.file(env),
+            }));
+            return {
+                data: { command: cmd, standard, skill, tools },
+                text: [
+                    '标准 MCP 配置（mcpServers 格式），不在下面列表里的 Agent 照这个填：',
+                    '',
+                    standard,
+                    '',
+                    SKILL_HINT,
+                    ...skillLines,
+                    '',
+                    '可以在 DBDraft 菜单“帮助 → 命令行与 Agent 工具”里一键安装的工具（用 dbdraft agent-config <工具> 查看写法）：',
+                    ...tools.map((t) => `- ${t.id}：${t.label}，${t.file}`),
+                ].join('\n'),
+            };
+        }
+        const tool = findTool(name);
+        if (!tool) {
+            throw new CliError(
+                `没有这个工具：${name}。可选：${AGENT_TOOLS.map((t) => t.id).join('、')}；不在列表里的用 dbdraft agent-config 查看标准写法`,
+                EXIT.USAGE
+            );
+        }
+        const file = tool.file(env);
+        const snippet = MCP_FORMATS[tool.format].snippet(cmd, tool.extra);
+        const toolSkill = skill.filter((s) =>
+            tool.id === 'claude-code'
+                ? s.label === 'Claude Code'
+                : tool.id !== 'claude-desktop' && s.label !== 'Claude Code'
+        );
+        const where =
+            tool.format === 'toml'
+                ? '在这个文件末尾加入下面一段'
+                : tool.format === 'opencode'
+                  ? '在这个文件的 mcp.servers 里加入 dbdraft 一项（旧版 OpenCode 直接放在 mcp 下，并加 "enabled": true）'
+                  : '在这个文件的 mcpServers 里加入 dbdraft 一项，其他条目不变';
+        return {
+            data: {
+                id: tool.id,
+                label: tool.label,
+                file,
+                format: tool.format,
+                snippet,
+                skill: toolSkill,
+            },
+            text: [
+                `${tool.label}的 MCP 配置：${file}`,
+                `${where}：`,
+                '',
+                snippet,
+                '',
+                ...(toolSkill.length
+                    ? [SKILL_HINT, ...toolSkill.map((s) => `- ${s.dir}`)]
+                    : [`${tool.label}不支持本机 Skill，只配置 MCP。`]),
+            ].join('\n'),
+        };
     },
 };

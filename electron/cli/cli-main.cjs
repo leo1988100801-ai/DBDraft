@@ -23,6 +23,7 @@ const {
 } = require('../projects.cjs');
 const { runQuery, exportQuery, cancelRunning } = require('./cli-query.cjs');
 const { addCliHistory } = require('./cli-history.cjs');
+const { agentEnv, serverCommand } = require('./agent-install.cjs');
 
 const withExit = (message, exitCode) =>
     Object.assign(new Error(message), { exitCode });
@@ -159,6 +160,8 @@ function openInGui(file) {
 function createHost() {
     return {
         version: app.getVersion(),
+        mcpCommand: serverCommand,
+        agentEnv,
         cwd: process.cwd(),
         resolvePath: (base, target) => path.resolve(base, target),
         readText: (file) => fs.readFileSync(file, 'utf8'),

@@ -342,6 +342,8 @@ function registerAgentInstallIpc(ipcMain, guardInternal) {
 }
 
 module.exports = {
+    agentEnv,
+    serverCommand,
     agentStatus,
     agentPreview,
     registerAgentInstallIpc,

@@ -1,5 +1,6 @@
 // db-table 与 db-index 互相引用，必须先加载 db-table，否则表的校验规则里索引部分是空的。
 import '@/lib/domain/db-table';
+import { agentConfig } from './agent-commands';
 import { CliError, EXIT, parseArgs } from './args';
 import {
     GLOBAL_OPTIONS,
@@ -20,6 +21,7 @@ import {
 import type { CliHost } from './host';
 import { createMcpSession, MCP_TOOL_NAMES } from './mcp';
 import { loadProject, projectConnections, type LoadedProject } from './project';
+import { renderCliReference, renderMcpReference } from './reference';
 
 export type { CliHost } from './host';
 export { renderSkill, SKILL_VERSION_MARK } from './help';
@@ -142,8 +144,16 @@ const ALL_COMMANDS: CliCommand[] = [
     capabilities,
     guide,
     skill,
+    agentConfig,
     help,
 ];
+
+/** docs/help 下由定义生成的调用文档。 */
+export const renderReferences = () => ({
+    cli: renderCliReference(ALL_COMMANDS),
+    mcp: renderMcpReference(),
+});
+export { mergeAgentTable } from './reference';
 
 const isText = (data: unknown) => typeof data === 'string';
 
