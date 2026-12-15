@@ -91,7 +91,7 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 
 仓库的 `plugins/dbdraft` 目录是同样内容的 Cursor 插件（Skill 加 `dbdraft` MCP 服务），适合团队统一分发：
 
-- 插件用 PATH 上的 `dbdraft mcp` 启动，使用前要先在对话框里把命令行安装到 PATH，再重新打开 Cursor；
+- 插件用 PATH 上的 `dbdraft mcp` 启动，使用前要先在对话框里把命令行安装到 PATH，再完全退出 Cursor（菜单“文件 → 退出”，只关窗口不行）后重新打开，否则 Cursor 找不到 `dbdraft`；
 - 本机安装：把 `plugins/dbdraft` 复制到 `~/.cursor/plugins/local/dbdraft` 后重启 Cursor；团队版可由管理员在 Cursor 后台导入这个仓库；
 - MCP 服务在 Cursor 里显示为 `plugin-dbdraft-dbdraft`；
 - 插件和“一键装到 Agent 工具”里的 Cursor 只用一种，否则会有两份相同的 Skill 和两个 MCP 服务。DBDraft 升级后插件不会自动提示，需重新复制或由管理员更新。
