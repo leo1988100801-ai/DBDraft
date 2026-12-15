@@ -438,6 +438,49 @@ export interface DesktopBridge {
     projects?: ProjectFilesBridge;
     ai?: AiBridge;
     cliInstall?: CliInstallBridge;
+    agentInstall?: AgentInstallBridge;
+}
+
+export interface AgentInstallStatus {
+    version: string;
+    supported: boolean;
+    reason?: string;
+    cursor: {
+        /** 本机有 ~/.cursor 目录 */
+        detected: boolean;
+        skill: {
+            path: string;
+            installed: boolean;
+            /** 已装的 Skill 是哪个版本生成的 */
+            version: string | null;
+            /** 与当前版本生成的内容相同 */
+            current: boolean;
+        };
+        mcp: {
+            path: string;
+            installed: boolean;
+            current: boolean;
+            /** mcp.json 解析不了时的说明 */
+            error?: string;
+        };
+    };
+}
+
+export interface AgentInstallPreviewFile {
+    path: string;
+    action: 'create' | 'update' | 'add' | 'unchanged';
+    content: string;
+    note?: string;
+}
+
+/** 把 Skill 和 MCP 配置装到 Agent 工具（目前只有 Cursor） */
+export interface AgentInstallBridge {
+    status: () => Promise<AgentInstallStatus>;
+    preview: (options: {
+        mcp: boolean;
+    }) => Promise<{ files: AgentInstallPreviewFile[] }>;
+    install: (options: { mcp: boolean }) => Promise<AgentInstallStatus>;
+    remove: () => Promise<AgentInstallStatus>;
 }
 
 export interface CliInstallStatus {

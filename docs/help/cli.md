@@ -4,7 +4,7 @@
 
 ## 安装
 
-菜单“帮助 → 命令行工具...”打开对话框，点“安装”：
+菜单“帮助 → 命令行与 Agent 工具...”打开对话框，在“命令行（PATH）”里点“安装”：
 
 | 系统    | 安装位置                                                                      |
 | ------- | ----------------------------------------------------------------------------- |
@@ -56,9 +56,23 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 
 ## 在 Cursor 等 Agent 里使用（MCP）
 
-在 Cursor 的 `.cursor/mcp.json`（或其他 Agent 的 MCP 配置）里加入 `dbdraft mcp --project <项目.dbm>`。不同系统的写法不同，请从“命令行工具”对话框的“MCP 配置”里复制；Windows 上用的是安装目录里的 `node.exe` 加启动脚本，不依赖 PATH。
+### 一键装到 Cursor
 
-也可以不写 `--project`，一份配置给所有项目用：这时 Agent 每次调用都要传 `project`（`.dbm` 的绝对路径），`out` 等相对路径按项目文件所在的目录解析。在项目目录执行 `dbdraft agent-init`，生成的 `AGENTS.md` 会告诉 Agent 用哪个项目。
+“帮助 → 命令行与 Agent 工具...”的“安装到 Cursor”：
+
+1. 点“安装...”，对话框列出要写入的文件和内容：`~/.cursor/skills/dbdraft/SKILL.md`（DBDraft 的使用说明），勾选“同时写入 Cursor 的 MCP 配置”时还有 `~/.cursor/mcp.json` 里的 `dbdraft` 一项；
+2. 点“确认写入”才会改动。`mcp.json` 里其他条目的内容不变，改动前在同目录留一份 `mcp.json.dbdraft-backup`；这个文件格式有误时不做改动，提示先修正；
+3. 在 Cursor 设置的 MCP 页里启用 `dbdraft`，新开的对话里生效。
+
+- 装好的配置不带项目，Cursor 每次调用时指定项目文件；在项目目录执行 `dbdraft agent-init`，生成的 `AGENTS.md` 会告诉 Cursor 用哪个项目。
+- “移除”只删除上面的 Skill 和 `dbdraft` 一项，同样先列出再确认。
+- 升级 DBDraft 后，如果装过的内容是旧版本生成的，启动后会提示一次，点“更新”打开对话框，确认后更新。
+
+### 手动配置
+
+在 `.cursor/mcp.json`（或其他 Agent 的 MCP 配置）里加入 `dbdraft mcp --project <项目.dbm>`，固定使用这个项目。不同系统的写法不同，请从对话框的“只给当前项目用的 MCP 配置”里复制；Windows 上用的是安装目录里的 `node.exe` 加启动脚本，不依赖 PATH。
+
+不写 `--project` 时一份配置给所有项目用：Agent 每次调用都要传 `project`（`.dbm` 的绝对路径），`out` 等相对路径按项目文件所在的目录解析。
 
 MCP 提供 14 个工具：
 

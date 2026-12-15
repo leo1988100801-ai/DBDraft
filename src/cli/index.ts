@@ -22,6 +22,7 @@ import { createMcpSession, MCP_TOOL_NAMES } from './mcp';
 import { loadProject, projectConnections, type LoadedProject } from './project';
 
 export type { CliHost } from './host';
+export { renderSkill, SKILL_VERSION_MARK } from './help';
 
 export interface CliResult {
     code: number;

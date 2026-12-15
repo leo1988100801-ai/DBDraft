@@ -273,6 +273,8 @@ function registerCliInstallIpc(ipcMain, guardInternal) {
 }
 
 module.exports = {
+    unsupportedReason,
+    mcpCommand,
     cliInstallStatus,
     installCli,
     removeCli,

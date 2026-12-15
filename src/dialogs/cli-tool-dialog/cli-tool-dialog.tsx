@@ -12,6 +12,7 @@ import {
     type CliInstallStatus,
 } from '@/lib/desktop/desktop-bridge';
 import { useProject } from '@/lib/desktop/project/project-store';
+import { AgentSection } from './agent-section';
 
 export interface CliToolDialogProps {
     open: boolean;
@@ -107,13 +108,22 @@ export const CliToolDialog: React.FC<CliToolDialogProps> = ({
                 data-testid="cli-tool-dialog"
             >
                 <DialogHeader>
-                    <DialogTitle>命令行工具</DialogTitle>
+                    <DialogTitle>命令行与 Agent 工具</DialogTitle>
                     <DialogDescription>
                         在终端，或 Cursor、Claude Code 等 Agent 里用 dbdraft
                         命令读设计、查询真实库、导出，也可以作为 MCP 服务接入。
                         连接要在连接设置里勾选“允许命令行使用”后才能用。
                     </DialogDescription>
                 </DialogHeader>
+
+                {desktopBridge?.agentInstall ? (
+                    <div className="flex flex-col gap-2 text-sm">
+                        <p className="font-medium">安装到 Cursor</p>
+                        <AgentSection open={open} />
+                    </div>
+                ) : null}
+
+                <p className="-mb-2 text-sm font-medium">命令行（PATH）</p>
 
                 {!bridge ? (
                     <p className="text-sm">只有桌面版可以安装命令行工具。</p>
@@ -201,11 +211,15 @@ export const CliToolDialog: React.FC<CliToolDialogProps> = ({
                                     `dbdraft info --project ${project?.path ?? '<项目.dbm>'}`,
                                 ].join('\n')}
                             />
-                            <p className="font-medium">MCP 配置</p>
+                            <p className="font-medium">
+                                只给当前项目用的 MCP 配置
+                            </p>
                             <p className="text-muted-foreground">
-                                加到 Cursor 的 .cursor/mcp.json 或 Claude Code
-                                的 MCP 配置里。命令写的是完整路径，不安装到 PATH
-                                也能用；DBDraft 换了安装位置后需要重新复制。
+                                手动加到某个项目的 .cursor/mcp.json 或 Claude
+                                Code 的 MCP
+                                配置里，固定使用当前项目。命令写的是完整路径，不安装到
+                                PATH 也能用；DBDraft
+                                换了安装位置后需要重新复制。
                             </p>
                             <CopyBlock
                                 testId="cli-mcp-config"

@@ -156,7 +156,7 @@
     - **MCP 自带说明**：用 MCP 接入时，Agent 连上就能列出全部工具和参数说明，不需要额外配置。
     - **命令自带说明**：`dbdraft --help`、`dbdraft <命令> --help` 给人看；`dbdraft capabilities` 输出 JSON（版本、每条命令的参数和输出格式、当前项目哪些连接可用、哪些操作被限制），给 Agent 读。
     - **使用说明**：`dbdraft guide` 输出 Markdown，写明能做什么、典型流程（如“先 `tables` 看设计，再 `query` 查数据”）、限制和示例。说明和命令从同一份定义生成，版本升级后自动一致。
-    - **一键装到 Agent**：设置里“安装到 Agent 工具”，勾选 Cursor、Claude Code、Codex 等，DBDraft 把使用说明写成各工具的 Skill（如 `~/.cursor/skills/dbdraft/SKILL.md`、`~/.claude/skills/dbdraft/SKILL.md`），可选同时写入 MCP 配置。写入前显示文件路径和内容，由用户确认；只增删 DBDraft 自己的条目，不改动这些工具的其他配置，也不碰它们的账号。可一键移除，升级 DBDraft 后提示更新。
+    - **一键装到 Agent**：菜单“帮助 → 命令行与 Agent 工具”里安装，3.0 只支持 Cursor（Claude Code、Codex 以后再加）；DBDraft 把使用说明写成 Skill（`~/.cursor/skills/dbdraft/SKILL.md`），可选同时在 `~/.cursor/mcp.json` 写入不带项目的 MCP 配置（每次调用由 Agent 传项目文件）。写入前显示文件路径和内容，由用户确认；只增删 DBDraft 自己的条目，不改动这些工具的其他配置，也不碰它们的账号。可一键移除，升级 DBDraft 后提示更新。
     - **打包成各工具的插件**：把 Skill 和 MCP 配置打包成 Claude Code、Cursor 的插件格式，在这些工具里装一次就配好，不用分两步。
     - **项目内说明**：`dbdraft agent-init --project <项目.dbm>` 在项目所在目录生成或追加 `AGENTS.md` 中的 DBDraft 段落（项目文件名、数据库类型、可用连接名），在这个目录里工作的 Agent 打开就能看到。
 - **ACP 暂不做**：ACP（Agent Client Protocol）规定的是编辑器等客户端如何驱动一个 Agent，和“让其他 Agent 调用 DBDraft 的工具”方向相反，这件事由 MCP 解决。以后可以考虑两件事：补全 2.0 委派里通用 ACP Agent 的接入（目前只做了 Cursor CLI）；把 DBDraft 的 AI 助手作为 ACP Agent 提供给 Zed、JetBrains 等编辑器使用。
@@ -167,7 +167,7 @@
     - 密码从本机加密存储里读取，不在命令输出、日志和报错里出现；本机没有保存密码时报错，提示在 DBDraft 里填写，不接受命令行参数传密码；
     - 每次执行记入本机执行日志，发起方记为“命令行”。
 - **设计变更不直接改文件**：`propose` 时如果 DBDraft 正打开该项目，在界面里弹出变更提案由用户确认；没有打开时只输出差异，加 `--apply` 才写入，写入前自动备份原文件。
-- **安装**：菜单“帮助 → 命令行工具”里安装，把 `dbdraft` 加入 PATH（Windows 加到用户 PATH，macOS 在 `/usr/local/bin` 建链接，Linux 在 `~/.local/bin` 建链接）；可在同一处移除，Windows 卸载 DBDraft 时一并移除。便携版和 AppImage 位置不固定，不支持安装。装到各 Agent 工具的方法见上面“让其他 Agent 知道能做什么”。
+- **安装**：菜单“帮助 → 命令行与 Agent 工具”里安装，把 `dbdraft` 加入 PATH（Windows 加到用户 PATH，macOS 在 `/usr/local/bin` 建链接，Linux 在 `~/.local/bin` 建链接）；可在同一处移除，Windows 卸载 DBDraft 时一并移除。便携版和 AppImage 位置不固定，不支持安装。装到各 Agent 工具的方法见上面“让其他 Agent 知道能做什么”。
 - **实现方式**：`dbdraft` 是一个小启动脚本，以无窗口模式运行 DBDraft 程序（`--cli`），这样能用系统加密存储解出密码，也和界面共用同一套驱动和只读保护；DDL 导出、比较等现有在界面里的逻辑单独打包一份给 CLI 使用。技术验证结论（2026-12-09）：
     - 启动脚本用安装包里已有的 Node 24（控制台程序）拉起 `DBDraft.exe --cli`，通过管道转发标准输出、标准错误和退出码。直接运行 `DBDraft.exe` 时，Windows 终端不等待图形程序结束、拿不到退出码，所以必须由启动脚本转接。实测 Electron 就绪约 0.1–0.3 秒，20 万行 JSON 输出 1.5 秒，中文正常。
     - Electron 主进程在 Windows 上读不到标准输入，交互输入密码改由启动脚本经命名管道（或 Node IPC 通道）传给 DBDraft，两种都已测通。

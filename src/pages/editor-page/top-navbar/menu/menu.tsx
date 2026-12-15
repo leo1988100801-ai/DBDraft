@@ -38,6 +38,7 @@ import {
 import { APP_NAME, SOURCE_URL } from '@/lib/brand';
 import { AboutDialog } from '@/dialogs/about-dialog/about-dialog';
 import { CliToolDialog } from '@/dialogs/cli-tool-dialog/cli-tool-dialog';
+import { useAgentUpdatePrompt } from '@/dialogs/cli-tool-dialog/use-agent-update-prompt';
 import { AppearanceDialog } from '@/dialogs/appearance-dialog/appearance-dialog';
 import { PALETTES } from '@/lib/palette';
 
@@ -117,6 +118,8 @@ export const Menu: React.FC<MenuProps> = () => {
 
     const [aboutOpen, setAboutOpen] = useState(false);
     const [cliToolOpen, setCliToolOpen] = useState(false);
+    const openCliTool = useCallback(() => setCliToolOpen(true), []);
+    useAgentUpdatePrompt(openCliTool);
 
     const exportSQL = useCallback(
         (databaseType: DatabaseType) => {
@@ -568,8 +571,8 @@ export const Menu: React.FC<MenuProps> = () => {
                 <MenubarTrigger>{t('menu.help.help')}</MenubarTrigger>
                 <MenubarContent>
                     {desktopBridge?.cliInstall ? (
-                        <MenubarItem onClick={() => setCliToolOpen(true)}>
-                            命令行工具...
+                        <MenubarItem onClick={openCliTool}>
+                            命令行与 Agent 工具...
                         </MenubarItem>
                     ) : null}
                     <MenubarItem onClick={() => setAboutOpen(true)}>

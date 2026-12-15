@@ -171,7 +171,7 @@ export const renderSkill = (version: string) =>
         '## 调用方式',
         '',
         '- 优先用 `dbdraft` MCP 服务的工具。每次调用都要传 `project`，写 `.dbm` 的绝对路径；`out` 等相对路径按项目文件所在的目录解析。',
-        '- 没有 MCP 工具时在终端执行 `dbdraft <命令>`，加 `--project <项目.dbm>`，默认输出 JSON。找不到 `dbdraft` 命令时，请用户在 DBDraft 菜单“帮助 → 命令行工具”里安装。',
+        '- 没有 MCP 工具时在终端执行 `dbdraft <命令>`，加 `--project <项目.dbm>`，默认输出 JSON。找不到 `dbdraft` 命令时，请用户在 DBDraft 菜单“帮助 → 命令行与 Agent 工具”里安装到 PATH。',
         '- 详细参数用 `dbdraft guide` 或 `dbdraft <命令> --help` 查看。',
         '',
         '| MCP 工具 | 命令 | 作用 |',
