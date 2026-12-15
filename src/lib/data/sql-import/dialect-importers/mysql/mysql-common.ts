@@ -49,6 +49,7 @@ export interface ColumnDefinition {
     unique?: string;
     default_val?: SQLAstNode;
     auto_increment?: string;
+    comment?: { value?: { value?: string } | string };
 }
 
 export interface ConstraintDefinition {
@@ -73,6 +74,7 @@ export interface CreateTableStatement extends SQLAstNode {
     table: TableReference | TableReference[];
     create_definitions?: Array<ColumnDefinition | ConstraintDefinition>;
     comment?: string;
+    table_options?: Array<{ keyword?: string; value?: unknown }>;
 }
 
 export interface CreateIndexStatement extends SQLAstNode {
@@ -162,6 +164,8 @@ export function extractColumnName(
     return '';
 }
 
+const FIXED_POINT_TYPES = /^(decimal|numeric|dec|fixed)$/i;
+
 // Helper function to extract type arguments from column definition
 export function getTypeArgs(
     definition: ColumnDefinition['definition'] | undefined
@@ -170,17 +174,90 @@ export function getTypeArgs(
 
     if (!definition) return typeArgs;
 
-    if (definition.length !== undefined) {
-        typeArgs.length = definition.length;
-    }
+    // The parser reports `decimal(12,2)` as length 12, scale 2.
+    const precision =
+        definition.precision ??
+        (definition.scale !== undefined ||
+        FIXED_POINT_TYPES.test(definition.dataType ?? '')
+            ? definition.length
+            : undefined);
 
-    if (definition.scale !== undefined && definition.precision !== undefined) {
-        typeArgs.precision = definition.precision;
-        typeArgs.scale = definition.scale;
+    if (precision !== undefined) {
+        typeArgs.precision = precision;
+        if (definition.scale !== undefined) typeArgs.scale = definition.scale;
+    } else if (definition.length !== undefined) {
+        typeArgs.length = definition.length;
     }
 
     return typeArgs;
 }
+
+/** Undo MySQL string escapes: `a''b` or `a\'b` -> `a'b` */
+const unescapeMySQLString = (value: string): string =>
+    value.replace(/''|\\(.)/g, (_, escaped?: string) =>
+        escaped === undefined
+            ? "'"
+            : ({ n: '\n', r: '\r', t: '\t', '0': '\0' }[escaped] ?? escaped)
+    );
+
+/** Contents of a MySQL string literal: `'a''b'` -> `a'b` */
+export const unquoteMySQLString = (value: string): string => {
+    const quoted = /^'([\s\S]*)'$/.exec(value.trim());
+    return quoted ? unescapeMySQLString(quoted[1]) : value;
+};
+
+export function getColumnComment(
+    columnDef: ColumnDefinition
+): string | undefined {
+    const value = columnDef.comment?.value;
+    // The parser keeps the literal's escapes in `value.value`.
+    const text =
+        typeof value === 'string'
+            ? unquoteMySQLString(value)
+            : value?.value !== undefined
+              ? unescapeMySQLString(value.value)
+              : undefined;
+    return text?.trim() ? text : undefined;
+}
+
+export function getTableComment(
+    statement: CreateTableStatement
+): string | undefined {
+    const option = statement.table_options?.find(
+        (o) => o.keyword?.toLowerCase() === 'comment'
+    );
+    const value = option?.value;
+    const text =
+        typeof value === 'string'
+            ? unquoteMySQLString(value)
+            : typeof (value as { value?: unknown })?.value === 'string'
+              ? unescapeMySQLString((value as { value: string }).value)
+              : undefined;
+    return text?.trim() ? text : undefined;
+}
+
+const COMMENT_LITERAL = String.raw`'((?:[^'\\]|\\.|'')*)'`;
+
+/** Regex fallback for column lines the parser could not handle */
+export const columnCommentFromSQL = (
+    definition: string
+): string | undefined => {
+    const match = new RegExp(
+        String.raw`\bCOMMENT\s+${COMMENT_LITERAL}`,
+        'i'
+    ).exec(definition);
+    return match ? unquoteMySQLString(`'${match[1]}'`) : undefined;
+};
+
+/** Regex fallback: `COMMENT='...'` among the options after the column list */
+export const tableCommentFromSQL = (statement: string): string | undefined => {
+    const options = statement.slice(statement.lastIndexOf(')') + 1);
+    const match = new RegExp(
+        String.raw`\bCOMMENT\s*=?\s*${COMMENT_LITERAL}`,
+        'i'
+    ).exec(options);
+    return match ? unquoteMySQLString(`'${match[1]}'`) : undefined;
+};
 
 // Helper function to find a table with consistent schema handling
 export function findTableWithSchemaSupport(

@@ -822,6 +822,7 @@ export function convertToChartDBDiagram(
                 createdAt: Date.now(),
                 increment: column.increment,
                 isArray: isArrayType || undefined,
+                ...(column.comment ? { comments: column.comment } : {}),
             };
 
             // Add type arguments if present
@@ -958,6 +959,7 @@ export function convertToChartDBDiagram(
             color: table.isView ? viewColor : defaultTableColor,
             isView: table.isView ?? false,
             createdAt: Date.now(),
+            ...(table.comment ? { comments: table.comment } : {}),
         } satisfies DBTable;
     });
 

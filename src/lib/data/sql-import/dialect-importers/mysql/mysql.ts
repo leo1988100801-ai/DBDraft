@@ -56,7 +56,15 @@ import type {
     CreateTableStatement,
     TableReference,
 } from './mysql-common';
-import { parserOpts, extractColumnName, getTypeArgs } from './mysql-common';
+import {
+    parserOpts,
+    extractColumnName,
+    getTypeArgs,
+    getColumnComment,
+    getTableComment,
+    columnCommentFromSQL,
+    tableCommentFromSQL,
+} from './mysql-common';
 
 // Interface for pending foreign keys that need to be processed later
 interface PendingForeignKey {
@@ -254,6 +262,9 @@ function extractColumnsFromCreateTable(statement: string): SQLColumn[] {
                 .toUpperCase()
                 .includes('AUTO_INCREMENT');
 
+            const args = typeMatch?.[2]
+                ?.split(',')
+                .map((a) => Number(a.trim()));
             columns.push({
                 name: columnName,
                 type: dataType,
@@ -262,6 +273,16 @@ function extractColumnsFromCreateTable(statement: string): SQLColumn[] {
                 unique: definition.toUpperCase().includes('UNIQUE'),
                 default: defaultValue,
                 increment,
+                comment: columnCommentFromSQL(definition),
+                ...(args && args.every((a) => Number.isFinite(a))
+                    ? {
+                          typeArgs: getTypeArgs({
+                              dataType,
+                              length: args[0],
+                              scale: args[1],
+                          }),
+                      }
+                    : {}),
             });
         }
     }
@@ -526,6 +547,8 @@ export async function fromMySQL(sqlContent: string): Promise<SQLParserResult> {
                                                       )
                                                     : undefined,
                                                 increment: isAutoIncrement,
+                                                comment:
+                                                    getColumnComment(columnDef),
                                             });
                                         } else if (
                                             def.resource === 'constraint'
@@ -884,6 +907,9 @@ export async function fromMySQL(sqlContent: string): Promise<SQLParserResult> {
                                 schema: database || undefined,
                                 columns,
                                 indexes,
+                                comment:
+                                    getTableComment(createTableStmt) ??
+                                    tableCommentFromSQL(trimmedStmt),
                                 checkConstraints:
                                     checkConstraints.length > 0
                                         ? checkConstraints
@@ -920,6 +946,7 @@ export async function fromMySQL(sqlContent: string): Promise<SQLParserResult> {
                                 schema: undefined,
                                 columns: extractedColumns,
                                 indexes: [],
+                                comment: tableCommentFromSQL(trimmedStmt),
                                 checkConstraints:
                                     checkConstraints.length > 0
                                         ? checkConstraints
