@@ -35,6 +35,8 @@ export interface DBTable {
     parentAreaId?: string | null;
     /** Folder in the side panel table list */
     group?: string | null;
+    /** ClickHouse: engine clause as in `system.tables.engine_full` (engine, PARTITION BY, ORDER BY, TTL, SETTINGS) */
+    engine?: string | null;
 }
 
 export const dbTableSchema: z.ZodType<DBTable> = z.object({
@@ -56,6 +58,7 @@ export const dbTableSchema: z.ZodType<DBTable> = z.object({
     expanded: z.boolean().or(z.null()).optional(),
     parentAreaId: z.string().or(z.null()).optional(),
     group: z.string().or(z.null()).optional(),
+    engine: z.string().or(z.null()).optional(),
 });
 
 export const generateTableKey = ({

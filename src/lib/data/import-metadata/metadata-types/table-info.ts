@@ -6,6 +6,8 @@ export interface TableInfo {
     rows?: number;
     type?: string;
     engine?: string;
+    /** ClickHouse only */
+    engine_full?: string;
     collation?: string;
     comment?: string;
 }
@@ -16,6 +18,7 @@ export const TableInfoSchema: z.ZodType<TableInfo> = z.object({
     rows: z.number().optional(),
     type: z.string().optional(),
     engine: z.string().optional(),
+    engine_full: z.string().optional(),
     collation: z.string().optional(),
     comment: z.string().optional(),
 });

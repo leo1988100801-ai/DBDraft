@@ -8,6 +8,7 @@ import { exportMSSQL } from './export-per-type/mssql';
 import { exportPostgreSQL } from './export-per-type/postgresql';
 import { exportSQLite } from './export-per-type/sqlite';
 import { exportMySQL } from './export-per-type/mysql';
+import { exportClickHouse } from './export-per-type/clickhouse';
 import {
     exportPostgreSQLToMySQL,
     exportPostgreSQLToMSSQL,
@@ -181,6 +182,8 @@ export const exportBaseSQL = ({
             case DatabaseType.MYSQL:
             case DatabaseType.MARIADB:
                 return exportMySQL({ diagram, onlyRelationships });
+            case DatabaseType.CLICKHOUSE:
+                return exportClickHouse({ diagram, onlyRelationships });
             default:
                 return exportPostgreSQL({ diagram, onlyRelationships });
         }

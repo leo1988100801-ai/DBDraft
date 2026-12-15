@@ -20,6 +20,7 @@ import {
 } from '@/lib/colors';
 import { createFieldsFromMetadata } from './fields';
 import { createIndexesFromMetadata } from './indexes';
+import { maskClickHouseEngineSecrets } from '@/lib/data/sql-export/export-per-type/clickhouse';
 
 export const decodeViewDefinition = (
     databaseType: DatabaseType,
@@ -257,6 +258,13 @@ export const createTablesFromMetadata = ({
             isMaterializedView: isMaterializedView,
             createdAt: Date.now(),
             comments: tableInfo.comment ? tableInfo.comment : undefined,
+            ...(!isView && tableInfo.engine_full
+                ? {
+                      engine: maskClickHouseEngineSecrets(
+                          tableInfo.engine_full
+                      ),
+                  }
+                : {}),
         };
     });
 

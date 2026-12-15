@@ -60,4 +60,41 @@ describe('ClickHouse metadata script', () => {
         );
         expect(tables[0].indexes[0].type).toBeUndefined();
     });
+
+    it('keeps the full engine clause on tables but not on views', () => {
+        const metadata = JSON.parse(sampleOutput) as DatabaseMetadata;
+        const engineFull =
+            'ReplacingMergeTree(ver) PARTITION BY toYYYYMM(ts) ORDER BY symbol SETTINGS index_granularity = 8192';
+        metadata.tables[0].engine_full = engineFull;
+        metadata.tables.push({
+            ...metadata.tables[0],
+            table: 'v_kline',
+            type: 'VIEW',
+            engine_full: 'View',
+        });
+        const tables = createTablesFromMetadata({
+            databaseMetadata: metadata,
+            databaseType: DatabaseType.CLICKHOUSE,
+        });
+        expect(tables.find((t) => t.name === 'kline_test')?.engine).toBe(
+            engineFull
+        );
+        expect(tables.find((t) => t.name === 'v_kline')?.engine).toBe(
+            undefined
+        );
+        expect(clickhouseQuery).toContain('toJSONString(tbl.engine_full)');
+    });
+
+    it('does not keep access keys from external engines', () => {
+        const metadata = JSON.parse(sampleOutput) as DatabaseMetadata;
+        metadata.tables[0].engine_full =
+            "S3('https://x', 'LTAIxxxxxxxxxxxxxxxx', '[HIDDEN]', 'Parquet')";
+        const [table] = createTablesFromMetadata({
+            databaseMetadata: metadata,
+            databaseType: DatabaseType.CLICKHOUSE,
+        });
+        expect(table.engine).toBe(
+            "S3('https://x', '<AccessKeyId>', '<AccessKeySecret>', 'Parquet')"
+        );
+    });
 });

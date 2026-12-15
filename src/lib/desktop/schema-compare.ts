@@ -6,6 +6,10 @@ import type { DBIndex } from '@/lib/domain/db-index';
 import type { DBRelationship } from '@/lib/domain/db-relationship';
 import { defaultSchemas } from '@/lib/data/default-schemas';
 import { exportBaseSQL } from '@/lib/data/sql-export/export-sql-script';
+import {
+    maskClickHouseEngineSecrets,
+    restoreClickHouseType,
+} from '@/lib/data/sql-export/export-per-type/clickhouse';
 import { APP_NAME } from '@/lib/brand';
 
 type Dialect = 'pg' | 'mysql' | 'ch';
@@ -589,102 +593,6 @@ const formatDefault = (raw: string, dialect: Dialect): string => {
     if (v.includes('(') || v.includes('::')) return v;
     return quoteString(v, dialect);
 };
-
-const clickhouseTypeNames = [
-    'Nullable',
-    'LowCardinality',
-    'String',
-    'FixedString',
-    'UInt8',
-    'UInt16',
-    'UInt32',
-    'UInt64',
-    'UInt128',
-    'UInt256',
-    'Int8',
-    'Int16',
-    'Int32',
-    'Int64',
-    'Int128',
-    'Int256',
-    'Float32',
-    'Float64',
-    'BFloat16',
-    'Decimal',
-    'Decimal32',
-    'Decimal64',
-    'Decimal128',
-    'Decimal256',
-    'Bool',
-    'Date',
-    'Date32',
-    'DateTime',
-    'DateTime64',
-    'UUID',
-    'IPv4',
-    'IPv6',
-    'Enum8',
-    'Enum16',
-    'Array',
-    'Map',
-    'Tuple',
-    'Nested',
-    'JSON',
-    'Object',
-    'Variant',
-    'Dynamic',
-    'Nothing',
-    'Point',
-    'Ring',
-    'Polygon',
-    'MultiPolygon',
-    'AggregateFunction',
-    'SimpleAggregateFunction',
-];
-const clickhouseTypeCase = new Map(
-    clickhouseTypeNames.map((name) => [name.toLowerCase(), name])
-);
-
-/** `asia/shanghai` -> `Asia/Shanghai`, `utc` -> `UTC`; only applied to all-lowercase names. */
-const restoreTimeZoneCase = (zone: string): string => {
-    if (zone !== zone.toLowerCase()) return zone;
-    return zone
-        .split('/')
-        .map((segment) =>
-            /^(utc|gmt|uct|est|mst|hst|cet|eet|met|wet)([+-]\d+)?$/.test(
-                segment
-            )
-                ? segment.toUpperCase()
-                : segment.replace(
-                      /(^|[_-])([a-z])/g,
-                      (_, sep: string, ch: string) => sep + ch.toUpperCase()
-                  )
-        )
-        .join('/');
-};
-
-/**
- * Diagrams imported by older builds have lower-cased ClickHouse types, but
- * ClickHouse type names and time zones are case-sensitive.
- */
-const restoreClickHouseType = (type: string): string =>
-    type
-        .split(/('(?:[^'\\]|\\.)*')/)
-        .map((part, i, parts) => {
-            if (i % 2 === 0) {
-                return part.replace(
-                    /[A-Za-z_][A-Za-z0-9_]*/g,
-                    (word) => clickhouseTypeCase.get(word.toLowerCase()) ?? word
-                );
-            }
-            const isTimeZone = /datetime(64)?\s*\([^()]*$/i.test(
-                parts.slice(0, i).join('')
-            );
-            return isTimeZone
-                ? `'${restoreTimeZoneCase(part.slice(1, -1))}'`
-                : part;
-        })
-        .join('');
 
 const renderType = (field: DBField, dialect: Dialect): string | null => {
     const name = field.type.name.trim();
@@ -1402,8 +1310,16 @@ const createTableStatements = (
     const orderBy = table.fields
         .filter((f) => f.primaryKey)
         .map((f) => quoteIdent(f.name, dialect));
+    const engine = table.engine?.trim()
+        ? [`ENGINE = ${maskClickHouseEngineSecrets(table.engine.trim())}`]
+        : [
+              'ENGINE = MergeTree',
+              `ORDER BY ${orderBy.length ? `(${orderBy.join(', ')})` : 'tuple()'}`,
+          ];
     out.note(
-        '请确认 ENGINE / ORDER BY / PARTITION BY / TTL；集群环境请加 ON CLUSTER'
+        table.engine?.trim()
+            ? '集群环境请加 ON CLUSTER'
+            : '请确认 ENGINE / ORDER BY / PARTITION BY / TTL；集群环境请加 ON CLUSTER'
     );
     out.run(
         [
@@ -1411,13 +1327,11 @@ const createTableStatements = (
             '(',
             columns.join(',\n'),
             ')',
-            'ENGINE = MergeTree',
-            `ORDER BY ${orderBy.length ? `(${orderBy.join(', ')})` : 'tuple()'}${
-                table.comments
-                    ? `\nCOMMENT ${quoteString(table.comments, dialect)}`
-                    : ''
-            };`,
-        ].join('\n')
+            ...engine,
+            ...(table.comments
+                ? [`COMMENT ${quoteString(table.comments, dialect)}`]
+                : []),
+        ].join('\n') + ';'
     );
     return out.finish();
 };

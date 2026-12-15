@@ -34,6 +34,7 @@ tbls AS (
                ',"rows":', toString(tbl.total_rows),
                ',"type":', toJSONString(tbl.type),
                ',"engine":', toJSONString(tbl.engine),
+               ',"engine_full":', toJSONString(tbl.engine_full),
                ',"collation":""',
                ',"size":', toString(coalesce(ts.size, 0)),
                ',"comment":', toJSONString(tbl.comment), '}')
@@ -47,6 +48,7 @@ tbls AS (
             if(tbl.engine = 'View', 'VIEW',
                 if(tbl.engine = 'MaterializedView', 'MATERIALIZED VIEW', 'TABLE')) AS type,
             tbl.engine,
+            tbl.engine_full,
             tbl.comment
         FROM system.tables AS tbl
         WHERE lower(tbl.database) NOT IN ('system', 'information_schema')
