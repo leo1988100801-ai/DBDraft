@@ -230,7 +230,8 @@
             "allowToChangeInstallationDirectory": true,
             "license": "LICENSE",
             "artifactName": "${productName}-Setup-${version}.${ext}",
-            "shortcutName": "DBDraft"
+            "shortcutName": "DBDraft",
+            "include": "build/installer.nsh"
         },
         "copyright": "Copyright (C) 2026 DBDraft contributors; portions Copyright (C) ChartDB contributors",
         "extraResources": [

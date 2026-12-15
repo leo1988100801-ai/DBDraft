@@ -307,6 +307,12 @@ describe('命令行', () => {
             'table'
         );
         expect(() => parseArgs(['--nope'], defs)).toThrow(CliError);
+        expect(() => parseArgs(['--password', 'x'], defs)).toThrow(
+            '不支持用参数传密码'
+        );
+        expect(() => parseArgs(['--PWD=x'], defs)).toThrow(
+            '不支持用参数传密码'
+        );
         expect(() => parseArgs(['--project'], defs)).toThrow('需要取值');
         expect(() => parseArgs(['--format', 'xml'], defs)).toThrow('只能是');
     });

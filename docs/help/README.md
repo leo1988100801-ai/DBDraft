@@ -10,6 +10,7 @@
 | [查询数据](./query.md)                             | 对象树、查询标签、编写和执行 SQL、结果、表数据、历史和收藏               |
 | [对比、同步与导出](./compare-and-sync.md)          | 与数据库比较、同步到数据库或模型、导出                                   |
 | [AI 助手](./ai-assistant.md)                       | 开启、配置模型、变更提案、查询数据、截图和文件、项目规范与记忆、对话记录 |
+| [命令行和 MCP](./cli.md)                           | 安装 `dbdraft` 命令、常用命令、安全限制、在 Cursor 等 Agent 里使用       |
 | [Skill、插件与外部 Agent](./skills-and-plugins.md) | Skill 管理和市场、插件市场、委派外部 Agent                               |
 | [常见问题](./faq.md)                               | 安装提示、密码保存、复制对话文字等                                       |
 

@@ -28,6 +28,7 @@ const {
 const { registerAiIpc } = require('./ai/ai-service.cjs');
 const { cliArgsOf, runCliMode } = require('./cli/cli-main.cjs');
 const { registerCliHistoryIpc } = require('./cli/cli-history.cjs');
+const { registerCliInstallIpc } = require('./cli/cli-install.cjs');
 const {
     registerConnectionSecretsIpc,
     withSavedPassword,
@@ -304,6 +305,7 @@ if (cliArgs) {
         registerProjectIpc(ipcMain, guardInternal);
         registerAiIpc(ipcMain, guardInternal);
         registerCliHistoryIpc(ipcMain, guardInternal);
+        registerCliInstallIpc(ipcMain, guardInternal);
 
         createWindow({ splash });
 

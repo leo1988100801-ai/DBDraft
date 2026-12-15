@@ -37,6 +37,7 @@ import {
 } from '@/lib/desktop/project/project-store';
 import { APP_NAME, SOURCE_URL } from '@/lib/brand';
 import { AboutDialog } from '@/dialogs/about-dialog/about-dialog';
+import { CliToolDialog } from '@/dialogs/cli-tool-dialog/cli-tool-dialog';
 import { AppearanceDialog } from '@/dialogs/appearance-dialog/appearance-dialog';
 import { PALETTES } from '@/lib/palette';
 
@@ -115,6 +116,7 @@ export const Menu: React.FC<MenuProps> = () => {
     }, [openExportImageDialog]);
 
     const [aboutOpen, setAboutOpen] = useState(false);
+    const [cliToolOpen, setCliToolOpen] = useState(false);
 
     const exportSQL = useCallback(
         (databaseType: DatabaseType) => {
@@ -565,6 +567,11 @@ export const Menu: React.FC<MenuProps> = () => {
             <MenubarMenu>
                 <MenubarTrigger>{t('menu.help.help')}</MenubarTrigger>
                 <MenubarContent>
+                    {desktopBridge?.cliInstall ? (
+                        <MenubarItem onClick={() => setCliToolOpen(true)}>
+                            命令行工具...
+                        </MenubarItem>
+                    ) : null}
                     <MenubarItem onClick={() => setAboutOpen(true)}>
                         关于 {APP_NAME}
                     </MenubarItem>
@@ -578,6 +585,7 @@ export const Menu: React.FC<MenuProps> = () => {
                 </MenubarContent>
             </MenubarMenu>
             <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
+            <CliToolDialog open={cliToolOpen} onOpenChange={setCliToolOpen} />
             <AppearanceDialog
                 open={appearanceOpen}
                 onOpenChange={setAppearanceOpen}

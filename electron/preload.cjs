@@ -35,6 +35,11 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
     fetchMetadata: (request) =>
         ipcRenderer.invoke('db:fetch-metadata', request),
     executeStatements: (request) => ipcRenderer.invoke('db:execute', request),
+    cliInstall: {
+        status: () => ipcRenderer.invoke('cli-install:status'),
+        install: () => ipcRenderer.invoke('cli-install:install'),
+        remove: () => ipcRenderer.invoke('cli-install:remove'),
+    },
     connections: {
         canEncrypt: () => ipcRenderer.invoke('conn:can-encrypt'),
         setPassword: (scope, id, plain) =>

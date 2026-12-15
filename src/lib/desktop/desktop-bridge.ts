@@ -437,6 +437,31 @@ export interface DesktopBridge {
     exports?: ExportBridge;
     projects?: ProjectFilesBridge;
     ai?: AiBridge;
+    cliInstall?: CliInstallBridge;
+}
+
+export interface CliInstallStatus {
+    platform: string;
+    /** 启动脚本（Windows 是 dbdraft.cmd） */
+    target: string;
+    /** 写进 Agent MCP 配置的命令（完整路径，不依赖 PATH），后面再接 mcp --project ... */
+    mcp: { command: string; args: string[] };
+    supported: boolean;
+    /** 不能安装的原因（开发模式、便携版、AppImage 等） */
+    reason?: string;
+    installed: boolean;
+    /** Windows 为“当前用户的 PATH”，其他平台为链接路径 */
+    location?: string;
+    /** 同名链接或文件已存在时的说明 */
+    conflict?: string;
+    note?: string;
+}
+
+/** 把 dbdraft 命令加入 PATH 或移除 */
+export interface CliInstallBridge {
+    status: () => Promise<CliInstallStatus>;
+    install: () => Promise<CliInstallStatus>;
+    remove: () => Promise<CliInstallStatus>;
 }
 
 export interface RecentProject {
