@@ -9,7 +9,7 @@ const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 20;
 const MAX_DOMAIN_LIST = 50;
 const MAX_REASONS = 4;
-const MAX_DIRECTORY_DOMAINS = 30;
+export const MAX_DIRECTORY_DOMAINS = 30;
 
 /** 查询拆成词：英文按分隔符，中文保留整词并拆成两字词。 */
 export const schemaSearchTerms = (query: string) => {
@@ -226,17 +226,22 @@ export const searchSchemaTool = (
     return { text: JSON.stringify(result) };
 };
 
-/** 随消息发送的业务域目录，让助手先知道项目有哪些业务。 */
-export const schemaMapDirectory = (entries?: ProjectSchemaMapEntry[]) => {
-    if (!entries?.length) return '';
+/** 各业务域的表数，按表数从多到少排列；没写业务域的算“未分类”。 */
+export const schemaMapDomains = (entries: ProjectSchemaMapEntry[]) => {
     const counts = new Map<string, number>();
     for (const e of entries) {
         const domain = e.domain || '未分类';
         counts.set(domain, (counts.get(domain) ?? 0) + 1);
     }
-    const domains = [...counts.entries()].sort(
+    return [...counts.entries()].sort(
         (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
     );
+};
+
+/** 随消息发送的业务域目录，让助手先知道项目有哪些业务。 */
+export const schemaMapDirectory = (entries?: ProjectSchemaMapEntry[]) => {
+    if (!entries?.length) return '';
+    const domains = schemaMapDomains(entries);
     const shown = domains
         .slice(0, MAX_DIRECTORY_DOMAINS)
         .map(([d, n]) => `${d}（${n}）`)

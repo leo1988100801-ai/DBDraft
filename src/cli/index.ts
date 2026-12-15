@@ -14,6 +14,7 @@ import {
     renderCommandHelp,
     renderGuide,
     renderHelp,
+    renderSkill,
     WORKFLOW,
 } from './help';
 import type { CliHost } from './host';
@@ -76,6 +77,18 @@ const guide: CliCommand = {
     },
 };
 
+const skill: CliCommand = {
+    name: 'skill',
+    summary:
+        '输出给 Cursor 等 Agent 工具用的 Skill（SKILL.md）：什么时候用 DBDraft、怎么找到项目、MCP 工具和命令的对照、限制',
+    output: 'Markdown 文本（带 SKILL.md 的头部信息）',
+    examples: ['dbdraft skill'],
+    run: ({ host }) => {
+        const text = renderSkill(host.version);
+        return { data: text, text };
+    },
+};
+
 const help: CliCommand = {
     name: 'help',
     summary: '显示帮助；dbdraft help <命令> 显示这条命令的说明',
@@ -119,6 +132,7 @@ const ALL_COMMANDS: CliCommand[] = [
     mcp,
     capabilities,
     guide,
+    skill,
     help,
 ];
 

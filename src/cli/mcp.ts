@@ -595,7 +595,7 @@ const MCP_INSTRUCTIONS = [
     'DBDraft 是数据库设计工具，项目文件是 .dbm。这些工具读取项目里的设计（关系图、库表地图、项目规范），并通过用户允许的连接读取真实库结构、执行只读查询、导出结果。',
     '典型流程：get_diagram_overview 看概况 → 用户用业务说法提到表时先 search_schema → get_tables 看字段 → 写 SQL 前 get_rules 看规范 → list_connections 找可用连接 → run_query 查询（大结果用 export_query 导出）→ compare_db 核对设计和真实库。没有项目时用 new_project 新建。',
     '限制：只能用用户在 DBDraft 里勾选过“允许命令行使用”并保存了密码的连接；任何连接都只执行只读语句；不能修改关系图，结构变更请给出建议或 DDL，由用户在 DBDraft 里处理。',
-    '路径参数建议写绝对路径；相对路径按启动时 --project 所在的目录解析。',
+    '启动时没有用 --project 指定项目时，每次调用都要传 project（.dbm 的绝对路径）。其他路径参数建议写绝对路径；相对路径按项目文件所在的目录解析。',
 ].join('\n');
 
 interface JsonRpcMessage {
@@ -648,8 +648,12 @@ export const createMcpSession = (
         const project = text(input.project)
             ? base.resolvePath(base.cwd, text(input.project))
             : defaultProject;
+        const callHost =
+            !defaultProject && project
+                ? { ...host, cwd: dirOf(host, project) }
+                : base;
         try {
-            return await tool.call(input, { host: base, run, project });
+            return await tool.call(input, { host: callHost, run, project });
         } catch (error) {
             return {
                 text: error instanceof Error ? error.message : String(error),

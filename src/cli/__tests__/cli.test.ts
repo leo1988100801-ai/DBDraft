@@ -1005,6 +1005,58 @@ describe('命令行', () => {
             2
         );
     });
+
+    it('agent-init：新建、追加、更新 DBDraft 段落，原有内容不变', async () => {
+        const f: Record<string, string> = files();
+        const agents = 'd:/work/AGENTS.md';
+        const init = async () => {
+            const r = await run(['agent-init'], f);
+            expect(r.stderr).toBe('');
+            if (agents in written) f[agents] = String(written[agents]);
+            return JSON.parse(r.stdout).action;
+        };
+        delete written[agents];
+        expect(await init()).toBe('created');
+        const section = f[agents];
+        expect(section).toContain('`权限.dbm`');
+        expect(section).toContain('postgresql，2 张表');
+        expect(section).toContain('业务域 权限（1）');
+        expect(section).toContain('测试库（测试）、生产库（生产，只读）');
+        expect(section).not.toMatch(/10\.0\.0|reader|命令行可用/);
+        delete written[agents];
+        expect(await init()).toBe('unchanged');
+        expect(written[agents]).toBeUndefined();
+
+        f[agents] = '# 说明\r\n\r\n自己写的内容\r\n';
+        expect(await init()).toBe('appended');
+        expect(f[agents].startsWith('# 说明\r\n\r\n自己写的内容\r\n\r\n')).toBe(
+            true
+        );
+        expect(f[agents]).not.toMatch(/[^\r]\n/);
+
+        f[agents] =
+            f[agents].replace('业务域 权限（1）', '旧内容') + '\r\n结尾\r\n';
+        expect(await init()).toBe('updated');
+        expect(f[agents]).toContain('业务域 权限（1）');
+        expect(f[agents]).not.toContain('旧内容');
+        expect(f[agents].endsWith('<!-- dbdraft:end -->\r\n\r\n结尾\r\n')).toBe(
+            true
+        );
+        expect(f[agents].match(/dbdraft:begin/g)).toHaveLength(1);
+    });
+
+    it('skill：带头部信息和版本，列出 MCP 工具与命令的对照', async () => {
+        const r = await run(['skill']);
+        expect(r.code).toBe(0);
+        expect(r.stdout.startsWith('---\nname: dbdraft\ndescription: ')).toBe(
+            true
+        );
+        expect(r.stdout).toContain('dbdraft-skill-version: 3.0.0-test');
+        for (const tool of MCP_TOOL_NAMES) {
+            expect(r.stdout).toContain(`\`${tool}\``);
+        }
+        expect(r.stdout).toContain('允许命令行使用');
+    });
 });
 
 describe('dbdraft mcp', () => {
@@ -1267,6 +1319,18 @@ describe('dbdraft mcp', () => {
             (await call(s, 'export_dict', { out: 'd:/work/字典.docx' })).text
         );
         expect(dictData.file).toBe('d:/work/字典.docx');
+    });
+
+    it('启动时没指定项目：每次传 project，相对路径按项目所在目录解析', async () => {
+        const s = session([]);
+        const missing = await call(s, 'get_rules');
+        expect(missing.isError).toBe(true);
+        expect(missing.text).toContain('请传 project');
+        const dict = await call(s, 'export_dict', {
+            project: 'd:/work/权限.dbm',
+            out: '字典2.docx',
+        });
+        expect(JSON.parse(dict.text).file).toBe('d:/work/字典2.docx');
     });
 
     it('新建项目、从当前项目复制连接、打开', async () => {

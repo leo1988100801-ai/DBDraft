@@ -1,6 +1,7 @@
 import { tableDetails } from '@/lib/ai/ai-tools';
 import { searchSchema } from '@/lib/ai/schema-search';
 import type { ProjectSchemaMapEntry } from '@/lib/desktop/project/project-file';
+import { agentInit } from './agent-commands';
 import { CliError, EXIT, type CliOptionDef } from './args';
 import { diff, query, schema } from './db-commands';
 import { ddl, dict } from './export-commands';
@@ -317,4 +318,5 @@ export const PROJECT_COMMANDS: CliCommand[] = [
     diff,
     query,
     ...PROJECT_FILE_COMMANDS,
+    agentInit,
 ];
