@@ -40,6 +40,7 @@ import { useLayout } from '@/hooks/use-layout';
 import { useChartDB } from '@/hooks/use-chartdb';
 import { useIsLogicalView } from '../../er-views/er-view-store';
 import type { RelationshipEdgeType } from '../relationship-edge/relationship-edge';
+import { getRelationshipIndex } from '../relationship-index';
 import type { DBField } from '@/lib/domain/db-field';
 import { useTranslation } from 'react-i18next';
 import { TableNodeContextMenu } from './table-node-context-menu';
@@ -278,14 +279,10 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
             });
         }, [table.id, updateTable]);
 
-        const relatedFieldIds = useMemo(() => {
-            const fieldIds = new Set<string>();
-            relationships.forEach((rel) => {
-                if (rel.sourceFieldId) fieldIds.add(rel.sourceFieldId);
-                if (rel.targetFieldId) fieldIds.add(rel.targetFieldId);
-            });
-            return fieldIds;
-        }, [relationships]);
+        const relatedFieldIds = useMemo(
+            () => getRelationshipIndex(relationships).fieldIds,
+            [relationships]
+        );
 
         const visibleFields = useMemo(() => {
             // If in edit mode, use the initial field count to keep consistent height

@@ -1,11 +1,7 @@
 import { useChartDB } from '@/hooks/use-chartdb';
 import type { DBTable } from '@/lib/domain/db-table';
-import {
-    Handle,
-    Position,
-    useConnection,
-    useUpdateNodeInternals,
-} from '@xyflow/react';
+import { Handle, Position, useConnection } from '@xyflow/react';
+import { useCachedUpdateNodeInternals } from '../hooks/use-cached-update-node-internals';
 import React, { useEffect, useMemo, useRef } from 'react';
 import {
     LEFT_HANDLE_ID_PREFIX,
@@ -24,7 +20,7 @@ export interface TableNodeDependencyIndicatorProps {
 export const TableNodeDependencyIndicator: React.FC<TableNodeDependencyIndicatorProps> =
     React.memo(({ table, focused }) => {
         const { dependencies } = useChartDB();
-        const updateNodeInternals = useUpdateNodeInternals();
+        const updateNodeInternals = useCachedUpdateNodeInternals();
         const connection = useConnection();
 
         const isTarget = useMemo(

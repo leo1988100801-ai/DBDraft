@@ -1,4 +1,13 @@
-import React, { useCallback, useMemo } from 'react';
+import React, {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { cn } from '@/lib/utils';
 import { Accordion } from '@/components/accordion/accordion';
 import { TableListItem } from './table-list-item/table-list-item';
 import type { DBTable } from '@/lib/domain/db-table';
@@ -31,6 +40,23 @@ export interface TableListProps {
     /** Text filter active: show matching groups expanded, hide empty ones */
     filtering?: boolean;
 }
+
+type Row =
+    | {
+          kind: 'header';
+          key: string;
+          group: string | null;
+          count: number;
+          collapsed: boolean;
+      }
+    | { kind: 'table'; key: string; table: DBTable; indent: boolean }
+    | { kind: 'footer'; key: string; group: string };
+
+const ROW_HEIGHT: Record<Row['kind'], number> = {
+    header: 36,
+    table: 49,
+    footer: 40,
+};
 
 const compareTables = (table1: DBTable, table2: DBTable) => {
     // if one table has order and the other doesn't, the one with order should come first
@@ -65,26 +91,8 @@ export const TableList: React.FC<TableListProps> = ({ tables, filtering }) => {
 
     const { openTableFromSidebar, openedTableInSidebar } = useLayout();
     const lastOpenedTable = React.useRef<string | null>(null);
-    const refs = useMemo(
-        () =>
-            tables.reduce(
-                (acc, table) => {
-                    acc[table.id] = React.createRef();
-                    return acc;
-                },
-                {} as Record<string, React.RefObject<HTMLDivElement>>
-            ),
-        [tables]
-    );
-
-    const scrollToTable = useCallback(
-        (id: string) =>
-            refs[id]?.current?.scrollIntoView({
-                behavior: 'smooth',
-                block: 'start',
-            }),
-        [refs]
-    );
+    const listRef = useRef<HTMLDivElement>(null);
+    const [scrollMargin, setScrollMargin] = useState(0);
 
     const sensors = useSensors(useSensor(PointerSensor));
 
@@ -159,29 +167,122 @@ export const TableList: React.FC<TableListProps> = ({ tables, filtering }) => {
         );
     };
 
-    const handleScrollToTable = useCallback(() => {
-        if (
-            openedTableInSidebar &&
-            lastOpenedTable.current !== openedTableInSidebar
-        ) {
-            lastOpenedTable.current = openedTableInSidebar;
-            scrollToTable(openedTableInSidebar);
+    const rows = useMemo<Row[]>(() => {
+        if (!sections) {
+            return displayOrder.map((table) => ({
+                kind: 'table',
+                key: table.id,
+                table,
+                indent: false,
+            }));
         }
-    }, [scrollToTable, openedTableInSidebar]);
+        const list: Row[] = [];
+        for (const section of sections) {
+            const key = section.group ?? '';
+            const collapsed = !filtering && isCollapsed(key);
+            list.push({
+                kind: 'header',
+                key: `group-${key}`,
+                group: section.group,
+                count: section.tables.length,
+                collapsed,
+            });
+            if (collapsed) continue;
+            for (const table of section.tables) {
+                list.push({
+                    kind: 'table',
+                    key: table.id,
+                    table,
+                    indent: true,
+                });
+            }
+            if (section.group !== null) {
+                list.push({
+                    kind: 'footer',
+                    key: `footer-${key}`,
+                    group: section.group,
+                });
+            }
+        }
+        return list;
+    }, [sections, displayOrder, filtering, isCollapsed]);
 
-    const renderItems = (items: DBTable[]) =>
-        items.map((table) => (
-            <TableListItem key={table.id} table={table} ref={refs[table.id]} />
-        ));
+    // The list lives inside the side panel's ScrollArea; only rows near the viewport are mounted.
+    const scrollElement = useCallback(
+        () =>
+            listRef.current?.closest<HTMLElement>(
+                '[data-radix-scroll-area-viewport]'
+            ) ?? null,
+        []
+    );
+
+    useLayoutEffect(() => {
+        const list = listRef.current;
+        const viewport = scrollElement();
+        if (!list || !viewport) return;
+        setScrollMargin(
+            list.getBoundingClientRect().top -
+                viewport.getBoundingClientRect().top +
+                viewport.scrollTop
+        );
+    }, [scrollElement, rows.length]);
+
+    const virtualizer = useVirtualizer({
+        count: rows.length,
+        getScrollElement: scrollElement,
+        // Collapsed row heights; rows above the target are never measured when jumping to it.
+        estimateSize: (index) => ROW_HEIGHT[rows[index]?.kind ?? 'table'],
+        getItemKey: (index) => rows[index].key,
+        overscan: 10,
+        scrollMargin,
+    });
+
+    useEffect(() => {
+        if (
+            !openedTableInSidebar ||
+            lastOpenedTable.current === openedTableInSidebar
+        ) {
+            return;
+        }
+        lastOpenedTable.current = openedTableInSidebar;
+        const index = rows.findIndex(
+            (row) =>
+                row.kind === 'table' && row.table.id === openedTableInSidebar
+        );
+        if (index < 0) return;
+        virtualizer.scrollToIndex(index, { align: 'start' });
+        // Align again once the previously opened table has collapsed and the rows are measured.
+        let frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() =>
+                virtualizer.scrollToIndex(index, { align: 'start' })
+            );
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [openedTableInSidebar, rows, virtualizer]);
+
+    const renderRow = (row: Row) => {
+        if (row.kind === 'header') {
+            const key = row.group ?? '';
+            return (
+                <GroupHeader
+                    group={row.group}
+                    count={row.count}
+                    collapsed={row.collapsed}
+                    onToggle={() => toggleCollapsed(key)}
+                />
+            );
+        }
+        if (row.kind === 'footer') return <GroupFooter group={row.group} />;
+        return <TableListItem table={row.table} />;
+    };
 
     return (
         <Accordion
             type="single"
             collapsible
-            className="flex w-full flex-col gap-1"
+            className="w-full"
             value={openedTableInSidebar}
             onValueChange={openTableFromSidebar}
-            onAnimationEnd={handleScrollToTable}
         >
             <DndContext
                 sensors={sensors}
@@ -192,32 +293,34 @@ export const TableList: React.FC<TableListProps> = ({ tables, filtering }) => {
                     items={displayOrder}
                     strategy={verticalListSortingStrategy}
                 >
-                    {sections
-                        ? sections.map((section) => {
-                              const key = section.group ?? '';
-                              const collapsed = !filtering && isCollapsed(key);
-                              return (
-                                  <React.Fragment key={`group-${key}`}>
-                                      <GroupHeader
-                                          group={section.group}
-                                          count={section.tables.length}
-                                          collapsed={collapsed}
-                                          onToggle={() => toggleCollapsed(key)}
-                                      />
-                                      {collapsed ? null : (
-                                          <div className="flex flex-col gap-1 pl-3">
-                                              {renderItems(section.tables)}
-                                              {section.group !== null ? (
-                                                  <GroupFooter
-                                                      group={section.group}
-                                                  />
-                                              ) : null}
-                                          </div>
-                                      )}
-                                  </React.Fragment>
-                              );
-                          })
-                        : renderItems(displayOrder)}
+                    <div
+                        ref={listRef}
+                        className="relative w-full"
+                        style={{ height: virtualizer.getTotalSize() }}
+                    >
+                        {virtualizer.getVirtualItems().map((item) => {
+                            const row = rows[item.index];
+                            return (
+                                <div
+                                    key={item.key}
+                                    data-index={item.index}
+                                    ref={virtualizer.measureElement}
+                                    className={cn(
+                                        'absolute left-0 top-0 w-full pb-1',
+                                        row.kind !== 'header' &&
+                                            (row.kind === 'footer' ||
+                                                row.indent) &&
+                                            'pl-3'
+                                    )}
+                                    style={{
+                                        transform: `translateY(${item.start - scrollMargin}px)`,
+                                    }}
+                                >
+                                    {renderRow(row)}
+                                </div>
+                            );
+                        })}
+                    </div>
                 </SortableContext>
             </DndContext>
         </Accordion>

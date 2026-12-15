@@ -27,8 +27,8 @@ import {
     useReactFlow,
     useKeyPress,
     SelectionMode,
-    useUpdateNodeInternals,
 } from '@xyflow/react';
+import { useCachedUpdateNodeInternals } from './hooks/use-cached-update-node-internals';
 import '@xyflow/react/dist/style.css';
 import equal from 'fast-deep-equal';
 import type { TableNodeType } from './table-node/table-node';
@@ -168,6 +168,7 @@ const tableToTableNode = (
         forceShow,
         isRelationshipCreatingTarget = false,
         targetEdgeCounts,
+        deferred = false,
     }: {
         filter?: DiagramFilter;
         databaseType: DatabaseType;
@@ -176,6 +177,7 @@ const tableToTableNode = (
         forceShow?: boolean;
         isRelationshipCreatingTarget?: boolean;
         targetEdgeCounts?: Record<string, number>;
+        deferred?: boolean;
     }
 ): TableNodeType => {
     // Always use absolute position for now
@@ -197,6 +199,7 @@ const tableToTableNode = (
     }
 
     return {
+        initialHeight: calcTableHeight(table),
         id: table.id,
         type: 'table',
         position,
@@ -207,9 +210,17 @@ const tableToTableNode = (
             targetEdgeCounts,
         },
         width: table.width ?? MIN_TABLE_SIZE,
-        hidden,
+        hidden: hidden || deferred,
     };
 };
+
+// React Flow renders every node once to measure it, even with onlyRenderVisibleElements. For
+// large diagrams that means mounting thousands of tables at once, which freezes the renderer,
+// so nodes are revealed in batches and each batch unmounts again once measured if off-screen.
+const LARGE_DIAGRAM_TABLES = 300;
+const REVEAL_BATCH = 300;
+const initialRevealCount = (tableCount: number) =>
+    tableCount > LARGE_DIAGRAM_TABLES ? REVEAL_BATCH : Infinity;
 
 const areaToAreaNode = (
     area: Area,
@@ -277,7 +288,7 @@ export interface CanvasProps {
 
 export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
     const { getEdge, getInternalNode, getNode } = useReactFlow();
-    const updateNodeInternals = useUpdateNodeInternals();
+    const updateNodeInternals = useCachedUpdateNodeInternals();
     const [selectedTableIds, setSelectedTableIds] = useState<string[]>([]);
     const [selectedRelationshipIds, setSelectedRelationshipIds] = useState<
         string[]
@@ -344,8 +355,12 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
 
     const [isInitialLoadingNodes, setIsInitialLoadingNodes] = useState(true);
 
+    const [revealCount, setRevealCount] = useState(() =>
+        initialRevealCount(initialTables.length)
+    );
+
     const [nodes, setNodes, onNodesChange] = useNodesState<NodeType>(
-        initialTables.map((table) =>
+        initialTables.map((table, index) =>
             tableToTableNode(table, {
                 filter,
                 databaseType,
@@ -353,6 +368,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                 showDBViews,
                 forceShow: shouldForceShowTable(table.id),
                 isRelationshipCreatingTarget: false,
+                deferred: index >= revealCount,
             })
         )
     );
@@ -368,10 +384,30 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
 
     useEffect(() => {
         setIsInitialLoadingNodes(true);
+        setRevealCount(initialRevealCount(initialTables.length));
     }, [initialTables]);
 
     useEffect(() => {
-        const initialNodes = initialTables.map((table) =>
+        if (revealCount === Infinity) return;
+        if (revealCount >= tables.length) {
+            setRevealCount(Infinity);
+            return;
+        }
+        // Wait two frames so React Flow has measured the batch before the next one mounts.
+        let next = 0;
+        const frame = requestAnimationFrame(() => {
+            next = requestAnimationFrame(() =>
+                setRevealCount((count) => count + REVEAL_BATCH)
+            );
+        });
+        return () => {
+            cancelAnimationFrame(frame);
+            cancelAnimationFrame(next);
+        };
+    }, [revealCount, tables.length]);
+
+    useEffect(() => {
+        const initialNodes = initialTables.map((table, index) =>
             tableToTableNode(table, {
                 filter,
                 databaseType,
@@ -379,6 +415,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                 showDBViews,
                 forceShow: shouldForceShowTable(table.id),
                 isRelationshipCreatingTarget: false,
+                deferred: index >= revealCount,
             })
         );
         if (equal(initialNodes, nodes)) {
@@ -392,10 +429,13 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
         filterLoading,
         showDBViews,
         shouldForceShowTable,
+        revealCount,
     ]);
 
+    const revealing = revealCount !== Infinity;
+
     useEffect(() => {
-        if (!isInitialLoadingNodes) {
+        if (!isInitialLoadingNodes && !revealing) {
             debounce(() => {
                 fitView({
                     duration: 200,
@@ -404,7 +444,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                 });
             }, 500)();
         }
-    }, [isInitialLoadingNodes, fitView]);
+    }, [isInitialLoadingNodes, revealing, fitView]);
 
     useEffect(() => {
         // Force React Flow to re-register handles for all table nodes
@@ -597,7 +637,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
 
         setNodes((prevNodes) => {
             const newNodes = [
-                ...tables.map((table) => {
+                ...tables.map((table, index) => {
                     const isOverlapping =
                         (overlapGraph.graph.get(table.id) ?? []).length > 0;
 
@@ -618,6 +658,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                         forceShow: shouldForceShowTable(table.id),
                         isRelationshipCreatingTarget: false,
                         targetEdgeCounts: tableTargetEdgeCounts,
+                        deferred: index >= revealCount,
                     });
 
                     // Check if table uses the highlighted custom type
@@ -655,12 +696,25 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                 ),
             ];
 
-            // Check if nodes actually changed
-            if (equal(prevNodes, newNodes)) {
-                return prevNodes;
-            }
+            // React Flow drops handle bounds and re-renders every node whose `measured` is missing,
+            // so carry it over and keep unchanged node objects.
+            const prevById = new Map(prevNodes.map((n) => [n.id, n]));
+            let changed = newNodes.length !== prevNodes.length;
+            const mergedNodes = newNodes.map((node, index) => {
+                const prev = prevById.get(node.id);
+                const merged =
+                    prev?.measured && !node.measured
+                        ? ({ ...node, measured: prev.measured } as typeof node)
+                        : node;
+                if (prev && equal(prev, merged)) {
+                    if (prevNodes[index] !== prev) changed = true;
+                    return prev;
+                }
+                changed = true;
+                return merged;
+            });
 
-            return newNodes;
+            return changed ? mergedNodes : prevNodes;
         });
     }, [
         tables,
@@ -677,6 +731,7 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
         showDBViews,
         shouldForceShowTable,
         relationships,
+        revealCount,
     ]);
 
     // Surgical update for relationship creation target highlighting

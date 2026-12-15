@@ -5,12 +5,9 @@ import React, {
     useRef,
     useState,
 } from 'react';
-import {
-    Handle,
-    Position,
-    useConnection,
-    useUpdateNodeInternals,
-} from '@xyflow/react';
+import { Handle, Position, useConnection } from '@xyflow/react';
+import { useCachedUpdateNodeInternals } from '../hooks/use-cached-update-node-internals';
+import { fieldKey, getRelationshipIndex } from '../relationship-index';
 import { Button } from '@/components/button/button';
 import {
     KeyRound,
@@ -97,7 +94,7 @@ export const TableNodeField: React.FC<TableNodeFieldProps> = React.memo(
             ? field.comments?.replace(/\s+/g, ' ').trim() || field.name
             : null;
 
-        const updateNodeInternals = useUpdateNodeInternals();
+        const updateNodeInternals = useCachedUpdateNodeInternals();
         const connection = useConnection();
         const isTarget = useMemo(
             () =>
@@ -138,49 +135,28 @@ export const TableNodeField: React.FC<TableNodeFieldProps> = React.memo(
                 return targetEdgeCount;
             }
             // Fallback: count from relationships
-            let count = 0;
-            for (const rel of relationships) {
-                if (
-                    rel.targetTableId === tableNodeId &&
-                    rel.targetFieldId === field.id
-                ) {
-                    count++;
-                }
-            }
-            return count;
+            return (
+                getRelationshipIndex(relationships).targetCounts.get(
+                    fieldKey(tableNodeId, field.id)
+                ) ?? 0
+            );
         }, [targetEdgeCount, relationships, tableNodeId, field.id]);
 
-        const isForeignKey = useMemo(() => {
-            return relationships.some((rel) => {
-                // FK placement logic:
-                // - FK goes on the "many" side when cardinalities differ
-                // - FK goes on target when cardinalities are the same (one:one, many:many)
-                // The only case where FK goes on source is many:one
-                const fkOnSource =
-                    rel.sourceCardinality === 'many' &&
-                    rel.targetCardinality === 'one';
+        const isForeignKey = useMemo(
+            () =>
+                getRelationshipIndex(relationships).foreignKeys.has(
+                    fieldKey(tableNodeId, field.id)
+                ),
+            [relationships, tableNodeId, field.id]
+        );
 
-                if (fkOnSource) {
-                    return (
-                        rel.sourceTableId === tableNodeId &&
-                        rel.sourceFieldId === field.id
-                    );
-                }
-
-                // All other cases: FK on target
-                return (
-                    rel.targetTableId === tableNodeId &&
-                    rel.targetFieldId === field.id
-                );
-            });
-        }, [relationships, tableNodeId, field.id]);
-
-        const previousNumberOfEdgesToFieldRef = useRef<number | null>(null);
+        // React Flow measures a node and its handles when it mounts, so only re-measure when the
+        // number of target handles changes afterwards. Doing it on every field mount is O(fields)
+        // DOM scans and froze diagrams with thousands of tables.
+        const previousNumberOfEdgesToFieldRef = useRef(numberOfEdgesToField);
 
         useEffect(() => {
-            // Always update on first render, then only when count changes
             if (
-                previousNumberOfEdgesToFieldRef.current === null ||
                 previousNumberOfEdgesToFieldRef.current !== numberOfEdgesToField
             ) {
                 // Use requestAnimationFrame for immediate but batched update
