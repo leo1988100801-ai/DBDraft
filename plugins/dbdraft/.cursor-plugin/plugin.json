@@ -1,6 +1,6 @@
 {
     "name": "dbdraft",
-    "version": "3.0.0-beta.4",
+    "version": "3.0.0-beta.5",
     "description": "让 Cursor 的 Agent 读取 DBDraft 数据库设计项目（.dbm）：看表结构、按业务找表、看项目规范、在授权的连接上执行只读查询和导出、比较设计与真实库。需要本机安装 DBDraft，并把命令行装到 PATH。",
     "author": {
         "name": "DBDraft contributors"
