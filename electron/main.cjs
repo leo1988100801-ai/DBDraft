@@ -25,6 +25,7 @@ const {
     handleOpenFile,
     installCloseFlush,
 } = require('./projects.cjs');
+const { registerSqlFileIpc } = require('./sql-files.cjs');
 const { registerAiIpc } = require('./ai/ai-service.cjs');
 const { cliArgsOf, runCliMode } = require('./cli/cli-main.cjs');
 const { registerCliHistoryIpc } = require('./cli/cli-history.cjs');
@@ -304,6 +305,11 @@ if (cliArgs) {
             BrowserWindow,
         });
         registerProjectIpc(ipcMain, guardInternal);
+        registerSqlFileIpc(ipcMain, guardInternal, {
+            app,
+            dialog,
+            BrowserWindow,
+        });
         registerAiIpc(ipcMain, guardInternal);
         registerCliHistoryIpc(ipcMain, guardInternal);
         registerCliInstallIpc(ipcMain, guardInternal);

@@ -46,6 +46,11 @@ import {
 } from '@/lib/desktop/query/sql-statements';
 import { formatSql } from '@/lib/desktop/query/sql-format';
 import {
+    openSqlFile,
+    saveSqlFile,
+    type SqlFileOutcome,
+} from '@/lib/desktop/query/sql-file-actions';
+import {
     ensureSqlCompletion,
     setCompletionContext,
 } from '@/lib/desktop/query/sql-completion';
@@ -230,9 +235,45 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
         }
     }, [databaseType, toast]);
 
+    const fileToast = useCallback(
+        (outcome: SqlFileOutcome, action: '打开' | '保存') => {
+            if (outcome.status === 'cancelled') return;
+            toast(
+                outcome.status === 'error'
+                    ? {
+                          title: `${action}失败`,
+                          description: outcome.message,
+                          variant: 'destructive',
+                      }
+                    : {
+                          title: outcome.switched
+                              ? `${outcome.name} 已经打开，已切换到它`
+                              : `已${action}：${outcome.name}`,
+                          description: outcome.path,
+                      }
+            );
+        },
+        [toast]
+    );
+
+    const saveFile = useCallback(
+        async (saveAs: boolean) => {
+            const content = editorRef.current?.getModel()?.getValue();
+            fileToast(
+                await saveSqlFile(tab, content ?? tab.sql, { saveAs }),
+                '保存'
+            );
+        },
+        [tab, fileToast]
+    );
+
+    const openFile = useCallback(async () => {
+        fileToast(await openSqlFile(), '打开');
+    }, [fileToast]);
+
     // 快捷键在编辑器挂载时注册一次，通过引用拿到最新的处理函数。
-    const handlers = useRef({ execute, explain, format });
-    handlers.current = { execute, explain, format };
+    const handlers = useRef({ execute, explain, format, saveFile, openFile });
+    handlers.current = { execute, explain, format, saveFile, openFile };
 
     // 打开就要执行的标签（如“查询前 1000 行”），等编辑器和连接都就绪后执行一次。
     const pendingAutoRun = useRef(false);
@@ -401,6 +442,9 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                 }
                 onFormat={format}
                 onFavorite={favorite}
+                filePath={tab.filePath}
+                onOpenFile={() => void openFile()}
+                onSaveFile={(saveAs) => void saveFile(saveAs)}
                 historyOpen={historyOpen}
                 onToggleHistory={() => toggleHistory(!historyOpen)}
             />
@@ -480,6 +524,38 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                                             ],
                                             run: () =>
                                                 handlers.current.format(),
+                                        });
+                                        // 光标在编辑器里时这三个快捷键作用于 SQL 文件，其他地方仍是保存、打开项目。
+                                        editor.addAction({
+                                            id: 'dbdraft.query.saveFile',
+                                            label: '保存 SQL 文件',
+                                            keybindings: [
+                                                KeyMod.CtrlCmd | KeyCode.KeyS,
+                                            ],
+                                            run: () =>
+                                                handlers.current.saveFile(
+                                                    false
+                                                ),
+                                        });
+                                        editor.addAction({
+                                            id: 'dbdraft.query.saveFileAs',
+                                            label: 'SQL 另存为',
+                                            keybindings: [
+                                                KeyMod.CtrlCmd |
+                                                    KeyMod.Shift |
+                                                    KeyCode.KeyS,
+                                            ],
+                                            run: () =>
+                                                handlers.current.saveFile(true),
+                                        });
+                                        editor.addAction({
+                                            id: 'dbdraft.query.openFile',
+                                            label: '打开 SQL 文件',
+                                            keybindings: [
+                                                KeyMod.CtrlCmd | KeyCode.KeyO,
+                                            ],
+                                            run: () =>
+                                                handlers.current.openFile(),
                                         });
                                         setUri(
                                             editor.getModel()?.uri.toString()

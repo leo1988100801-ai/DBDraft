@@ -15,6 +15,10 @@ export interface QueryTab {
     /** PostgreSQL 连接默认库以外的库（从对象树打开时）。 */
     database?: string;
     sql: string;
+    /** 查询标签关联的 SQL 文件，保存时写回这里。 */
+    filePath?: string;
+    /** 关联的文件原来带 BOM，保存时保留。 */
+    fileBom?: boolean;
     /** 表数据标签浏览的表。 */
     table?: { database?: string; schema?: string; name: string };
     /** 表数据标签的筛选条件和排序（不含 WHERE、ORDER BY 关键字）。 */
@@ -51,7 +55,8 @@ const isTab = (value: unknown): value is QueryTab => {
         /^[\w.:-]{1,80}$/.test(tab.id) &&
         (tab.kind === 'query' || tab.kind === 'table') &&
         typeof tab.title === 'string' &&
-        typeof tab.sql === 'string'
+        typeof tab.sql === 'string' &&
+        (tab.filePath === undefined || typeof tab.filePath === 'string')
     );
 };
 
@@ -159,6 +164,9 @@ export const openTab = (
         database: init.database,
         sql: init.sql ?? '',
         table: init.table,
+        ...(init.filePath
+            ? { filePath: init.filePath, fileBom: !!init.fileBom }
+            : {}),
     };
     rememberQueryTab(tab);
     setState(
@@ -262,6 +270,19 @@ export const forgetTabConnection = (connectionId: string) => {
         ),
     });
 };
+
+const samePath = (a: string, b: string) =>
+    a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+
+/** 关联了这个文件的查询标签。 */
+export const findFileTab = (filePath: string) =>
+    state.tabs.find(
+        (t) =>
+            t.kind === 'query' && t.filePath && samePath(t.filePath, filePath)
+    );
+
+/** 已打开的标签数是否到了上限。 */
+export const tabsFull = () => state.tabs.length >= MAX_TABS;
 
 // 打开后要立即执行的标签（如“查询前 1000 行”）。只在内存里，恢复标签时不会自动执行。
 const autoRun = new Set<string>();

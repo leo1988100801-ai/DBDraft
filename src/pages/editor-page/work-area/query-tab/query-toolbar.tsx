@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
     ChevronDown,
+    FolderOpen,
     History,
     ListTree,
     Loader2,
     Play,
     PlayCircle,
+    Save,
     Square,
     Star,
     WandSparkles,
@@ -47,6 +49,10 @@ export interface QueryToolbarProps {
     analyzeUnsupported?: string;
     onFormat: () => void;
     onFavorite: () => void;
+    /** 标签关联的 SQL 文件 */
+    filePath?: string;
+    onOpenFile: () => void;
+    onSaveFile: (saveAs: boolean) => void;
     historyOpen: boolean;
     onToggleHistory: () => void;
 }
@@ -73,6 +79,9 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
     analyzeUnsupported,
     onFormat,
     onFavorite,
+    filePath,
+    onOpenFile,
+    onSaveFile,
     historyOpen,
     onToggleHistory,
 }) => {
@@ -230,6 +239,52 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                         <Elapsed since={run!.startedAt} />
                     </>
                 ) : null}
+                <Button
+                    variant="ghost"
+                    className="size-7 p-0"
+                    aria-label="打开 SQL 文件"
+                    title="打开 SQL 文件，在新的查询标签里编辑（光标在编辑器里时 Ctrl+O）"
+                    onClick={onOpenFile}
+                >
+                    <FolderOpen className="size-3.5" />
+                </Button>
+                <div className="flex items-center">
+                    <Button
+                        variant="ghost"
+                        className="h-7 w-6 rounded-r-none p-0"
+                        aria-label="保存 SQL 文件"
+                        title={
+                            filePath
+                                ? `保存到 ${filePath}（光标在编辑器里时 Ctrl+S）`
+                                : '保存成 SQL 文件，第一次保存时选择位置（光标在编辑器里时 Ctrl+S）'
+                        }
+                        onClick={() => onSaveFile(false)}
+                    >
+                        <Save className="size-3.5" />
+                    </Button>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                className="h-7 w-4 rounded-l-none px-0"
+                                aria-label="更多保存方式"
+                            >
+                                <ChevronDown className="size-3" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="text-xs">
+                            <DropdownMenuItem
+                                className="text-xs"
+                                onClick={() => onSaveFile(true)}
+                            >
+                                另存为...
+                                <span className="ml-auto pl-4 text-muted-foreground">
+                                    Ctrl+Shift+S
+                                </span>
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
                 <Button
                     variant="ghost"
                     className="h-7 gap-1 px-2 text-xs"

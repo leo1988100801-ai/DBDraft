@@ -80,6 +80,10 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         clearCliHistory: (projectId) =>
             ipcRenderer.invoke('cli-history:clear', projectId),
     },
+    sqlFiles: {
+        open: () => ipcRenderer.invoke('sql-file:open'),
+        save: (request) => ipcRenderer.invoke('sql-file:save', request),
+    },
     aiQuery: {
         schema: (request) => ipcRenderer.invoke('ai-query:schema', request),
         check: (request) => ipcRenderer.invoke('ai-query:check', request),

@@ -192,11 +192,14 @@ export const WorkAreaTabs: React.FC<WorkAreaTabsProps> = ({
                                 : undefined
                         }
                         readOnly={connection?.readOnly}
-                        hint={
+                        hint={[
                             connection
                                 ? `${connection.name}（${connectionEnvLabel[connection.env]}${connection.readOnly ? '，只读' : ''}）`
-                                : '未选连接'
-                        }
+                                : '未选连接',
+                            tab.filePath ? `文件：${tab.filePath}` : '',
+                        ]
+                            .filter(Boolean)
+                            .join('\n')}
                         onSelect={() => activateTab(tab.id)}
                         onClose={() => closeTab(tab.id)}
                         onRename={(title) => renameTab(tab.id, title)}

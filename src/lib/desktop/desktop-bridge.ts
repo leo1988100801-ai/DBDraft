@@ -415,6 +415,26 @@ export interface StatementResult {
     error?: string;
 }
 
+export interface SqlFileInfo {
+    path: string;
+    name: string;
+}
+
+export interface SqlFilesBridge {
+    /** 用户取消时为 null */
+    open: () => Promise<
+        (SqlFileInfo & { content: string; bom: boolean }) | null
+    >;
+    /** 没有 path、另存为或文件所在目录已不存在时先弹出保存对话框；用户取消时为 null */
+    save: (request: {
+        path?: string;
+        content: string;
+        bom?: boolean;
+        saveAs?: boolean;
+        suggestedName?: string;
+    }) => Promise<(SqlFileInfo & { bom: boolean; savedAt: string }) | null>;
+}
+
 export interface DesktopBridge {
     fetchMetadata: (request: {
         databaseType: DatabaseType;
@@ -436,6 +456,7 @@ export interface DesktopBridge {
     aiQuery?: AiQueryBridge;
     exports?: ExportBridge;
     projects?: ProjectFilesBridge;
+    sqlFiles?: SqlFilesBridge;
     ai?: AiBridge;
     cliInstall?: CliInstallBridge;
     agentInstall?: AgentInstallBridge;

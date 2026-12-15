@@ -18,7 +18,6 @@ import {
     CodeXml,
     Database,
     Network,
-    SquareTerminal,
 } from 'lucide-react';
 import { desktopBridge } from '@/lib/desktop/desktop-bridge';
 import { goToQueryTab } from '@/lib/desktop/query/query-tabs-store';
@@ -149,16 +148,9 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = () => {
                           onClick: () => {
                               showSidePanel();
                               selectSidebarSection('connections');
-                          },
-                          active: selectedSidebarSection === 'connections',
-                      },
-                      {
-                          title: '查询',
-                          icon: SquareTerminal,
-                          onClick: () => {
                               goToQueryTab();
                           },
-                          active: false,
+                          active: selectedSidebarSection === 'connections',
                       },
                   ]
                 : []),
