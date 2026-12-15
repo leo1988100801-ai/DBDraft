@@ -1,6 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 import {
     ChevronDown,
+    Ellipsis,
     FolderOpen,
     History,
     ListTree,
@@ -57,6 +64,21 @@ export interface QueryToolbarProps {
     onToggleHistory: () => void;
 }
 
+/** 窗口变窄时依次收进“更多”的按钮 */
+const COLLAPSE_ORDER = [
+    'format',
+    'favorite',
+    'open',
+    'save',
+    'explain',
+    'executeAll',
+    'history',
+] as const;
+type CollapsibleKey = (typeof COLLAPSE_ORDER)[number];
+
+/** 与工具栏的 gap-1.5 一致 */
+const GAP = 6;
+
 const Elapsed: React.FC<{ since: number }> = ({ since }) => {
     const [now, setNow] = useState(Date.now());
     useEffect(() => {
@@ -65,6 +87,10 @@ const Elapsed: React.FC<{ since: number }> = ({ since }) => {
     }, []);
     return <>{((now - since) / 1000).toFixed(1)} 秒</>;
 };
+
+const Shortcut: React.FC<{ keys: string }> = ({ keys }) => (
+    <span className="ml-auto pl-4 text-muted-foreground">{keys}</span>
+);
 
 export const QueryToolbar: React.FC<QueryToolbarProps> = ({
     profiles,
@@ -87,11 +113,70 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
 }) => {
     const saved = profile ? toProjectConnection(profile) : undefined;
     const running = run?.status === 'running';
+
+    const barRef = useRef<HTMLDivElement>(null);
+    const spacerRef = useRef<HTMLDivElement>(null);
+    const moreRef = useRef<HTMLButtonElement>(null);
+    const itemEls = useRef(new Map<CollapsibleKey, HTMLElement>());
+    const widths = useRef(new Map<CollapsibleKey | 'more', number>());
+    const [collapsed, setCollapsed] = useState(0);
+    const collapsedRef = useRef(collapsed);
+    collapsedRef.current = collapsed;
+
+    const register = useCallback(
+        (key: CollapsibleKey) => (el: HTMLElement | null) => {
+            if (el) itemEls.current.set(key, el);
+            else itemEls.current.delete(key);
+        },
+        []
+    );
+
+    const fit = useCallback(() => {
+        const bar = barRef.current;
+        const spacer = spacerRef.current;
+        if (!bar || !spacer) return;
+        itemEls.current.forEach((el, key) =>
+            widths.current.set(key, el.offsetWidth)
+        );
+        if (moreRef.current) {
+            widths.current.set('more', moreRef.current.offsetWidth);
+        }
+        const count = collapsedRef.current;
+        if (bar.scrollWidth > bar.clientWidth) {
+            if (count < COLLAPSE_ORDER.length) setCollapsed(count + 1);
+            return;
+        }
+        if (count === 0) return;
+        const width = widths.current.get(COLLAPSE_ORDER[count - 1]);
+        if (width === undefined) return;
+        const freedByMore =
+            count === 1 ? (widths.current.get('more') ?? 0) + GAP : 0;
+        if (spacer.offsetWidth >= width + GAP - freedByMore + 1) {
+            setCollapsed(count - 1);
+        }
+    }, []);
+
+    useLayoutEffect(fit);
+
+    useEffect(() => {
+        const bar = barRef.current;
+        if (!bar) return;
+        const observer = new ResizeObserver(fit);
+        observer.observe(bar);
+        return () => observer.disconnect();
+    }, [fit]);
+
+    const hidden = new Set<CollapsibleKey>(COLLAPSE_ORDER.slice(0, collapsed));
+    const saveTitle = filePath
+        ? `保存到 ${filePath}（光标在编辑器里时 Ctrl+S）`
+        : '保存成 SQL 文件，第一次保存时选择位置（光标在编辑器里时 Ctrl+S）';
+
     return (
         <div
+            ref={barRef}
             data-env={saved?.env}
             className={cn(
-                'flex h-9 shrink-0 items-center gap-1.5 border-b px-2',
+                'flex h-9 shrink-0 items-center gap-1.5 overflow-hidden border-b px-2',
                 saved && saved.env !== 'dev' && 'border-b-2',
                 saved && connectionEnvStyle[saved.env].border
             )}
@@ -102,7 +187,12 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                 disabled={running}
             >
                 <SelectTrigger
-                    className="h-7 w-48 text-xs"
+                    className={cn(
+                        'h-7 w-48 text-xs',
+                        collapsed === COLLAPSE_ORDER.length
+                            ? 'min-w-0 shrink'
+                            : 'shrink-0'
+                    )}
                     aria-label="选择连接"
                 >
                     <SelectValue placeholder="选择连接" />
@@ -149,16 +239,19 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                         </span>
                     ) : null}
                     {database && database !== saved.database ? (
-                        <span className="truncate text-xs text-muted-foreground">
+                        <span
+                            className="max-w-40 shrink-0 truncate text-xs text-muted-foreground"
+                            title={database}
+                        >
                             库：{database}
                         </span>
                     ) : null}
                 </>
             ) : null}
-            <div className="mx-1 h-4 w-px bg-border" />
+            <div className="mx-1 h-4 w-px shrink-0 bg-border" />
             <Button
                 variant="ghost"
-                className="h-7 gap-1 px-2 text-xs"
+                className="h-7 shrink-0 gap-1 px-2 text-xs"
                 disabled={!profile || running}
                 title="执行光标所在的语句，有选中内容时执行选中部分（Ctrl+Enter）"
                 onClick={onExecute}
@@ -166,19 +259,22 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                 <Play className="size-3.5 text-emerald-600" />
                 执行
             </Button>
+            {hidden.has('executeAll') ? null : (
+                <Button
+                    ref={register('executeAll')}
+                    variant="ghost"
+                    className="h-7 shrink-0 gap-1 px-2 text-xs"
+                    disabled={!profile || running}
+                    title="依次执行全部语句（Ctrl+Shift+Enter）"
+                    onClick={onExecuteAll}
+                >
+                    <PlayCircle className="size-3.5 text-emerald-600" />
+                    执行全部
+                </Button>
+            )}
             <Button
                 variant="ghost"
-                className="h-7 gap-1 px-2 text-xs"
-                disabled={!profile || running}
-                title="依次执行全部语句（Ctrl+Shift+Enter）"
-                onClick={onExecuteAll}
-            >
-                <PlayCircle className="size-3.5 text-emerald-600" />
-                执行全部
-            </Button>
-            <Button
-                variant="ghost"
-                className="h-7 gap-1 px-2 text-xs"
+                className="h-7 shrink-0 gap-1 px-2 text-xs"
                 disabled={!running || run?.cancelling}
                 title="取消正在执行的语句"
                 onClick={onCancel}
@@ -186,78 +282,85 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                 <Square className="size-3.5 text-red-600" />
                 取消
             </Button>
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button
-                        variant="ghost"
-                        className="h-7 gap-1 px-2 text-xs"
-                        disabled={!profile || running}
-                        title="分析光标所在语句（或选中的一条语句）的执行计划"
-                    >
-                        <ListTree className="size-3.5 text-sky-600" />
-                        解释
-                        <ChevronDown className="size-3" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="text-xs">
-                    <DropdownMenuItem
-                        className="text-xs"
-                        onClick={() => onExplain(false)}
-                    >
-                        执行计划
-                        <span className="ml-auto pl-4 text-muted-foreground">
-                            Ctrl+Shift+E
-                        </span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                        className="flex-col items-start text-xs"
-                        disabled={!!analyzeUnsupported}
-                        onClick={() => onExplain(true)}
-                    >
-                        实际执行并分析
-                        <span className="text-[11px] text-muted-foreground">
-                            {analyzeUnsupported ??
-                                '会真正执行查询，只在只读事务里执行并回滚'}
-                        </span>
-                    </DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
-            <Button
-                variant="ghost"
-                className="h-7 gap-1 px-2 text-xs"
-                title="格式化全部，有选中内容时只格式化选中部分（Shift+Alt+F）"
-                onClick={onFormat}
-            >
-                <WandSparkles className="size-3.5" />
-                格式化
-            </Button>
-            <div className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-                {running ? (
-                    <>
-                        <Loader2 className="size-3.5 animate-spin" />
-                        {run?.cancelling ? '正在取消…' : '正在执行…'}
-                        <Elapsed since={run!.startedAt} />
-                    </>
-                ) : null}
+            {hidden.has('explain') ? null : (
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            ref={register('explain')}
+                            variant="ghost"
+                            className="h-7 shrink-0 gap-1 px-2 text-xs"
+                            disabled={!profile || running}
+                            title="分析光标所在语句（或选中的一条语句）的执行计划"
+                        >
+                            <ListTree className="size-3.5 text-sky-600" />
+                            解释
+                            <ChevronDown className="size-3" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="text-xs">
+                        <DropdownMenuItem
+                            className="text-xs"
+                            onClick={() => onExplain(false)}
+                        >
+                            执行计划
+                            <Shortcut keys="Ctrl+Shift+E" />
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                            className="flex-col items-start text-xs"
+                            disabled={!!analyzeUnsupported}
+                            onClick={() => onExplain(true)}
+                        >
+                            实际执行并分析
+                            <span className="text-[11px] text-muted-foreground">
+                                {analyzeUnsupported ??
+                                    '会真正执行查询，只在只读事务里执行并回滚'}
+                            </span>
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            )}
+            {hidden.has('format') ? null : (
                 <Button
+                    ref={register('format')}
                     variant="ghost"
-                    className="size-7 p-0"
+                    className="h-7 shrink-0 gap-1 px-2 text-xs"
+                    title="格式化全部，有选中内容时只格式化选中部分（Shift+Alt+F）"
+                    onClick={onFormat}
+                >
+                    <WandSparkles className="size-3.5" />
+                    格式化
+                </Button>
+            )}
+            <div ref={spacerRef} className="min-w-0 flex-1" />
+            {running ? (
+                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    {run?.cancelling ? '正在取消…' : '正在执行…'}
+                    <Elapsed since={run!.startedAt} />
+                </span>
+            ) : null}
+            {hidden.has('open') ? null : (
+                <Button
+                    ref={register('open')}
+                    variant="ghost"
+                    className="size-7 shrink-0 p-0 text-muted-foreground"
                     aria-label="打开 SQL 文件"
                     title="打开 SQL 文件，在新的查询标签里编辑（光标在编辑器里时 Ctrl+O）"
                     onClick={onOpenFile}
                 >
                     <FolderOpen className="size-3.5" />
                 </Button>
-                <div className="flex items-center">
+            )}
+            {hidden.has('save') ? null : (
+                <div
+                    ref={register('save')}
+                    className="flex shrink-0 items-center text-muted-foreground"
+                >
                     <Button
                         variant="ghost"
                         className="h-7 w-6 rounded-r-none p-0"
                         aria-label="保存 SQL 文件"
-                        title={
-                            filePath
-                                ? `保存到 ${filePath}（光标在编辑器里时 Ctrl+S）`
-                                : '保存成 SQL 文件，第一次保存时选择位置（光标在编辑器里时 Ctrl+S）'
-                        }
+                        title={saveTitle}
                         onClick={() => onSaveFile(false)}
                     >
                         <Save className="size-3.5" />
@@ -278,26 +381,150 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                                 onClick={() => onSaveFile(true)}
                             >
                                 另存为...
-                                <span className="ml-auto pl-4 text-muted-foreground">
-                                    Ctrl+Shift+S
-                                </span>
+                                <Shortcut keys="Ctrl+Shift+S" />
                             </DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>
+            )}
+            {hidden.has('favorite') ? null : (
                 <Button
+                    ref={register('favorite')}
                     variant="ghost"
-                    className="h-7 gap-1 px-2 text-xs"
+                    className="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground"
                     title="收藏编辑器里的 SQL，有选中内容时只收藏选中部分"
                     onClick={onFavorite}
                 >
                     <Star className="size-3.5" />
                     收藏
                 </Button>
+            )}
+            {collapsed > 0 ? (
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            ref={moreRef}
+                            variant="ghost"
+                            className="size-7 shrink-0 p-0 text-muted-foreground"
+                            aria-label="更多"
+                            title="更多"
+                        >
+                            <Ellipsis className="size-3.5" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                        align="end"
+                        className="text-xs [&_svg]:size-3.5"
+                    >
+                        {hidden.has('executeAll') ? (
+                            <DropdownMenuItem
+                                className="gap-2 text-xs"
+                                disabled={!profile || running}
+                                onClick={onExecuteAll}
+                            >
+                                <PlayCircle className="text-emerald-600" />
+                                执行全部
+                                <Shortcut keys="Ctrl+Shift+Enter" />
+                            </DropdownMenuItem>
+                        ) : null}
+                        {hidden.has('explain') ? (
+                            <>
+                                <DropdownMenuItem
+                                    className="gap-2 text-xs"
+                                    disabled={!profile || running}
+                                    onClick={() => onExplain(false)}
+                                >
+                                    <ListTree className="text-sky-600" />
+                                    执行计划
+                                    <Shortcut keys="Ctrl+Shift+E" />
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    className="gap-2 text-xs"
+                                    disabled={
+                                        !profile ||
+                                        running ||
+                                        !!analyzeUnsupported
+                                    }
+                                    title={
+                                        analyzeUnsupported ??
+                                        '会真正执行查询，只在只读事务里执行并回滚'
+                                    }
+                                    onClick={() => onExplain(true)}
+                                >
+                                    <ListTree className="text-sky-600" />
+                                    实际执行并分析
+                                </DropdownMenuItem>
+                            </>
+                        ) : null}
+                        {hidden.has('format') ? (
+                            <DropdownMenuItem
+                                className="gap-2 text-xs"
+                                onClick={onFormat}
+                            >
+                                <WandSparkles />
+                                格式化
+                                <Shortcut keys="Shift+Alt+F" />
+                            </DropdownMenuItem>
+                        ) : null}
+                        {hidden.has('open') ? (
+                            <DropdownMenuItem
+                                className="gap-2 text-xs"
+                                onClick={onOpenFile}
+                            >
+                                <FolderOpen />
+                                打开 SQL 文件
+                                <Shortcut keys="Ctrl+O" />
+                            </DropdownMenuItem>
+                        ) : null}
+                        {hidden.has('save') ? (
+                            <>
+                                <DropdownMenuItem
+                                    className="gap-2 text-xs"
+                                    title={saveTitle}
+                                    onClick={() => onSaveFile(false)}
+                                >
+                                    <Save />
+                                    保存
+                                    <Shortcut keys="Ctrl+S" />
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    className="gap-2 text-xs"
+                                    onClick={() => onSaveFile(true)}
+                                >
+                                    <Save />
+                                    另存为...
+                                    <Shortcut keys="Ctrl+Shift+S" />
+                                </DropdownMenuItem>
+                            </>
+                        ) : null}
+                        {hidden.has('favorite') ? (
+                            <DropdownMenuItem
+                                className="gap-2 text-xs"
+                                onClick={onFavorite}
+                            >
+                                <Star />
+                                收藏
+                            </DropdownMenuItem>
+                        ) : null}
+                        {hidden.has('history') ? (
+                            <DropdownMenuItem
+                                className="gap-2 text-xs"
+                                title="执行历史和收藏（只保存在本机）"
+                                onClick={onToggleHistory}
+                            >
+                                <History />
+                                {historyOpen ? '关闭历史' : '历史'}
+                            </DropdownMenuItem>
+                        ) : null}
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            ) : null}
+            {hidden.has('history') ? null : (
                 <Button
+                    ref={register('history')}
                     variant="ghost"
                     className={cn(
-                        'h-7 gap-1 px-2 text-xs',
+                        'h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground',
                         historyOpen && 'bg-accent'
                     )}
                     aria-pressed={historyOpen}
@@ -307,7 +534,7 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                     <History className="size-3.5" />
                     历史
                 </Button>
-            </div>
+            )}
         </div>
     );
 };
