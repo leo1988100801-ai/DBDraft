@@ -1,5 +1,5 @@
 import type { Diagram } from '../../domain/diagram';
-import { OPENAI_API_KEY, OPENAI_API_ENDPOINT, LLM_MODEL_NAME } from '@/lib/env';
+import type { AiBridge } from '@/lib/ai/ai-bridge';
 import { DatabaseType } from '@/lib/domain/database-type';
 import type { DBTable } from '@/lib/domain/db-table';
 import { dataTypeMap, type DataType } from '../data-types/data-types';
@@ -721,34 +721,61 @@ export const exportBaseSQL = ({
     return sqlScript;
 };
 
-const validateConfiguration = () => {
-    const apiKey = window?.env?.OPENAI_API_KEY ?? OPENAI_API_KEY;
-    const baseUrl = window?.env?.OPENAI_API_ENDPOINT ?? OPENAI_API_ENDPOINT;
-    const modelName = window?.env?.LLM_MODEL_NAME ?? LLM_MODEL_NAME;
+const AI_CHUNK_CHARS = 6000;
 
-    // If using custom endpoint and model, don't require OpenAI API key
-    if (baseUrl && modelName) {
-        return { useCustomEndpoint: true };
+const AI_EXPORT_SYSTEM_PROMPT =
+    '你负责把建表 SQL 转换成目标数据库的写法。只输出 JSON：{"sql":"转换后的 SQL"}，不要 Markdown，不要解释。';
+
+/** Splits a generated script at statement ends into chunks the model can answer within its output limit. */
+export const splitSqlForAi = (script: string, maxChars = AI_CHUNK_CHARS) => {
+    const statements = script
+        .split(/(?<=;)\s*\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    const chunks: string[] = [];
+    let current = '';
+    for (const statement of statements) {
+        if (current && current.length + statement.length + 1 > maxChars) {
+            chunks.push(current);
+            current = '';
+        }
+        current = current ? `${current}\n${statement}` : statement;
     }
+    if (current) chunks.push(current);
+    return chunks;
+};
 
-    // If using OpenAI's service, require API key
-    if (apiKey) {
-        return { useCustomEndpoint: false };
+export const parseAiSql = (raw: string) => {
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+        try {
+            const data = JSON.parse(raw.slice(start, end + 1)) as {
+                sql?: unknown;
+            };
+            if (typeof data.sql === 'string') return data.sql.trim();
+        } catch {
+            // fall through to the raw text
+        }
     }
-
-    throw new Error(
-        'Configuration Error: Either provide an OpenAI API key or both a custom endpoint and model name'
-    );
+    return raw
+        .replace(/^\s*```[a-z]*\s*/i, '')
+        .replace(/```\s*$/, '')
+        .trim();
 };
 
 export const exportSQL = async (
     diagram: Diagram,
     databaseType: DatabaseType,
-    options?: {
-        stream: boolean;
-        onResultStream: (text: string) => void;
+    options: {
+        ai?: {
+            bridge: Pick<AiBridge, 'completeJson'>;
+            modelId?: string | null;
+        };
+        unavailableReason?: string;
+        onResultStream?: (text: string) => void;
         signal?: AbortSignal;
-    }
+    } = {}
 ): Promise<string> => {
     const sqlScript = exportBaseSQL({
         diagram,
@@ -759,6 +786,10 @@ export const exportSQL = async (
         return sqlScript;
     }
 
+    if (!options.ai) {
+        throw new Error(options.unavailableReason ?? '需要 AI 转换');
+    }
+
     const cacheKey = await generateCacheKey(databaseType, sqlScript);
 
     const cachedResult = getFromCache(cacheKey);
@@ -766,76 +797,23 @@ export const exportSQL = async (
         return cachedResult;
     }
 
-    // Validate configuration before proceeding
-    const { useCustomEndpoint } = validateConfiguration();
-
-    const [{ streamText, generateText }, { createOpenAI }] = await Promise.all([
-        import('ai'),
-        import('@ai-sdk/openai'),
-    ]);
-
-    const apiKey = window?.env?.OPENAI_API_KEY ?? OPENAI_API_KEY;
-    const baseUrl = window?.env?.OPENAI_API_ENDPOINT ?? OPENAI_API_ENDPOINT;
-    const modelName =
-        window?.env?.LLM_MODEL_NAME ??
-        LLM_MODEL_NAME ??
-        'gpt-4o-mini-2024-07-18';
-
-    let config: { apiKey: string; baseUrl?: string };
-
-    if (useCustomEndpoint) {
-        config = {
-            apiKey: apiKey,
-            baseUrl: baseUrl,
-        };
-    } else {
-        config = {
-            apiKey: apiKey,
-        };
-    }
-
-    const openai = createOpenAI(config);
-
-    const prompt = generateSQLPrompt(databaseType, sqlScript);
-
-    try {
-        if (options?.stream) {
-            const { textStream, text: textPromise } = await streamText({
-                model: openai(modelName),
-                prompt: prompt,
-            });
-
-            for await (const textPart of textStream) {
-                if (options.signal?.aborted) {
-                    return '';
-                }
-                options.onResultStream(textPart);
-            }
-
-            const text = await textPromise;
-
-            setInCache(cacheKey, text);
-            return text;
-        }
-
-        const { text } = await generateText({
-            model: openai(modelName),
-            prompt: prompt,
+    const parts: string[] = [];
+    for (const chunk of splitSqlForAi(sqlScript)) {
+        const response = await options.ai.bridge.completeJson({
+            modelId: options.ai.modelId,
+            system: AI_EXPORT_SYSTEM_PROMPT,
+            user: generateSQLPrompt(databaseType, chunk),
         });
-
-        setInCache(cacheKey, text);
-        return text;
-    } catch (error: unknown) {
-        console.error('Error generating SQL:', error);
-        if (error instanceof Error && error.message.includes('API key')) {
-            throw new Error(
-                'Error: Please check your API configuration. If using a custom endpoint, make sure the endpoint URL is correct.'
-            );
-        }
-        throw new Error(
-            'Error generating SQL script. Please check your configuration and try again.'
-        );
+        if (options.signal?.aborted) return '';
+        if (!response.ok) throw new Error(response.error);
+        const sql = parseAiSql(response.text);
+        parts.push(sql);
+        options.onResultStream?.(`${parts.length > 1 ? '\n\n' : ''}${sql}`);
     }
+
+    const text = parts.join('\n\n');
+    setInCache(cacheKey, text);
+    return text;
 };
 
 function getMySQLDataTypeSize(type: DataType) {
@@ -981,9 +959,9 @@ const generateSQLPrompt = (databaseType: DatabaseType, sqlScript: string) => {
     const dialectInstruction = dialectInstructionMap[databaseType] ?? '';
 
     const additionalInstructions = `
-    **Provide just the SQL commands without markdown tags.**
+    **Answer only with JSON of the form {"sql": "..."} holding the converted script, without markdown tags.**
 
-    Just answer with the script with no additional details.
+    The script may be one part of a larger schema; convert exactly the statements given, with no additional details.
 
     No images are allowed. Do not try to generate or link images, including base64 data URLs.
 

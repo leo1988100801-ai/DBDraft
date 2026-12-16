@@ -366,12 +366,11 @@ export const zh_CN: LanguageTranslation = {
             close: '关闭',
             loading: {
                 text: 'AI 正在为 {{databaseType}} 生成 SQL 语句...',
-                description: '此操作最多需要 30 秒。',
+                description: '用 AI 设置里的模型分批转换，表多时需要更久。',
             },
             error: {
-                message: '生成 SQL 脚本时出错，请稍后再试。',
-                description:
-                    '配置 OPENAI_TOKEN 后可使用 AI 生成，详见<0>原项目说明</0>。',
+                message: '没有生成 SQL 语句',
+                description: '请检查 AI 设置里的模型后重试。',
             },
         },
 

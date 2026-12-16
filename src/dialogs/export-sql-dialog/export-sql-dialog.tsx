@@ -13,8 +13,13 @@ import {
 import { Label } from '@/components/label/label';
 import { Spinner } from '@/components/spinner/spinner';
 import { useChartDB } from '@/hooks/use-chartdb';
-import { UPSTREAM } from '@/lib/brand';
 import { useDialog } from '@/hooks/use-dialog';
+import { useProject } from '@/lib/desktop/project/project-store';
+import {
+    aiBridge,
+    resolveProjectModel,
+    useAiSettings,
+} from '@/lib/ai/ai-settings-store';
 import {
     exportBaseSQL,
     exportSQL,
@@ -24,7 +29,7 @@ import { databaseTypeToLabelMap } from '@/lib/databases';
 import { DatabaseType } from '@/lib/domain/database-type';
 import { Annoyed, Sparkles, Blocks, Wand2 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import type { BaseDialogProps } from '../common/base-dialog-props';
 import type { Diagram } from '@/lib/domain/diagram';
 import { useDiagramFilter } from '@/context/diagram-filter-context/use-diagram-filter';
@@ -47,8 +52,20 @@ export const ExportSQLDialog: React.FC<ExportSQLDialogProps> = ({
     const { currentDiagram } = useChartDB();
     const { filter } = useDiagramFilter();
     const { t } = useTranslation();
+    const project = useProject();
+    const { settings } = useAiSettings();
+    const projectAi = project?.project.ai;
+    const model = resolveProjectModel(settings, projectAi);
+    const aiReason = !aiBridge
+        ? '当前环境不支持 AI'
+        : !projectAi?.enabled
+          ? '本项目未开启 AI 助手'
+          : !model
+            ? '还没有配置模型'
+            : undefined;
+    const modelId = model?.id;
     const [script, setScript] = React.useState<string>();
-    const [error, setError] = React.useState<boolean>(false);
+    const [error, setError] = React.useState<string | false>(false);
     const [isScriptLoading, setIsScriptLoading] =
         React.useState<boolean>(false);
     const [useAIExport, setUseAIExport] = React.useState<boolean>(false);
@@ -154,7 +171,11 @@ export const ExportSQLDialog: React.FC<ExportSQLDialogProps> = ({
             );
         } else {
             return exportSQL(filteredDiagram, targetDatabaseType, {
-                stream: true,
+                ai:
+                    aiBridge && !aiReason
+                        ? { bridge: aiBridge, modelId }
+                        : undefined,
+                unavailableReason: `从${databaseTypeToLabelMap[currentDiagram.databaseType]}导出为${databaseTypeToLabelMap[targetDatabaseType]}需要用 AI 转换，${aiReason}。可以先导出为通用 SQL，或在 AI 助手里为本项目开启 AI 并配置模型。`,
                 onResultStream: (text) =>
                     setScript((prev) => (prev ? prev + text : text)),
                 signal: abortControllerRef.current?.signal,
@@ -166,6 +187,8 @@ export const ExportSQLDialog: React.FC<ExportSQLDialogProps> = ({
         filter,
         hasDeterministicPath,
         useAIExport,
+        aiReason,
+        modelId,
     ]);
 
     useEffect(() => {
@@ -183,8 +206,8 @@ export const ExportSQLDialog: React.FC<ExportSQLDialogProps> = ({
                 const script = await exportSQLScript();
                 setScript(script);
                 setIsScriptLoading(false);
-            } catch {
-                setError(true);
+            } catch (e) {
+                setError(e instanceof Error ? e.message : String(e));
             }
         };
         fetchScript();
@@ -200,29 +223,17 @@ export const ExportSQLDialog: React.FC<ExportSQLDialogProps> = ({
                 <div className="flex flex-col items-center justify-center gap-1 text-sm">
                     <Annoyed className="size-10" />
                     <Label className="text-sm">
-                        <Trans
-                            i18nKey="export_sql_dialog.error.message" // optional -> fallbacks to defaults if not provided
-                            components={[<span key={0} />]}
-                        />
+                        {t('export_sql_dialog.error.message')}
                     </Label>
-                    <div>
-                        <Trans
-                            i18nKey="export_sql_dialog.error.description" // optional -> fallbacks to defaults if not provided
-                            components={[
-                                <a
-                                    key={0}
-                                    href={UPSTREAM.url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="text-primary hover:underline"
-                                />,
-                            ]}
-                        />
-                    </div>
+                    {error ? (
+                        <div className="max-w-xl text-center text-muted-foreground">
+                            {error}
+                        </div>
+                    ) : null}
                 </div>
             </div>
         ),
-        []
+        [error, t]
     );
 
     const renderLoader = useCallback(
@@ -285,7 +296,7 @@ export const ExportSQLDialog: React.FC<ExportSQLDialogProps> = ({
                                     onClick={() => setUseAIExport(false)}
                                 >
                                     <Blocks className="size-3" />
-                                    Deterministic
+                                    直接生成
                                 </button>
                                 <button
                                     type="button"
@@ -295,9 +306,11 @@ export const ExportSQLDialog: React.FC<ExportSQLDialogProps> = ({
                                             : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                                     }`}
                                     onClick={() => setUseAIExport(true)}
+                                    disabled={!!aiReason}
+                                    title={aiReason}
                                 >
                                     <Wand2 className="size-3" />
-                                    AI
+                                    AI 转换
                                 </button>
                             </div>
                         </div>
