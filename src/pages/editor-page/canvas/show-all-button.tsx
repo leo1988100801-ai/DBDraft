@@ -41,7 +41,7 @@ export const ShowAllButton: React.FC<ShowAllButtonProps> = () => {
                     size="sm"
                     className="h-fit rounded-lg bg-slate-900 px-4 py-1.5 text-xs text-white shadow-lg hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600"
                 >
-                    Show All
+                    显示全部
                 </Button>
             </div>
 
@@ -49,15 +49,13 @@ export const ShowAllButton: React.FC<ShowAllButtonProps> = () => {
                 <div className="flex size-6 items-center justify-center rounded-full bg-primary">
                     <Info className="size-4 text-white" />
                 </div>
-                <span className="text-sm text-white">
-                    Your content is out of view
-                </span>
+                <span className="text-sm text-white">内容不在视野内</span>
                 <Button
                     onClick={showAll}
                     size="sm"
                     className="ml-2 h-fit rounded-lg bg-slate-700 px-4 py-1.5 text-xs text-white hover:bg-slate-600 dark:hover:bg-slate-800"
                 >
-                    Show All
+                    显示全部
                 </Button>
             </div>
         </div>

@@ -306,11 +306,11 @@ export const TableFieldPopover: React.FC<TableFieldPopoverProps> = ({
                                             disabled={readonly}
                                         >
                                             <SelectTrigger className="w-full bg-muted">
-                                                <SelectValue placeholder="Select length" />
+                                                <SelectValue placeholder="选择长度" />
                                             </SelectTrigger>
                                             <SelectContent>
                                                 <SelectItem value="none">
-                                                    No length
+                                                    不限长度
                                                 </SelectItem>
                                                 <SelectItem value="max">
                                                     MAX

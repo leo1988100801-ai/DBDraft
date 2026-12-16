@@ -187,7 +187,7 @@ export const CustomTypeCompositeFields: React.FC<
                             </SelectTrigger>
                             <SelectContent>
                                 <SelectGroup>
-                                    <SelectLabel>Standard Types</SelectLabel>
+                                    <SelectLabel>标准类型</SelectLabel>
                                     {dataTypes.map((dataType) => (
                                         <SelectItem
                                             key={dataType.id}
@@ -202,7 +202,7 @@ export const CustomTypeCompositeFields: React.FC<
                                         <SelectSeparator />
                                         <SelectGroup>
                                             <SelectLabel>
-                                                Custom Types
+                                                自定义类型
                                             </SelectLabel>
                                             {customDataTypes.map((dataType) => (
                                                 <SelectItem

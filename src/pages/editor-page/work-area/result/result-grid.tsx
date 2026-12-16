@@ -303,6 +303,7 @@ export const ResultGrid: React.FC<ResultGridProps> = ({
           : done
             ? `共 ${rows.length} 行`
             : `已取 ${rows.length} 行，滚动到底部继续读取`;
+    const statusText = `${filter.trim() ? `显示 ${view.length} 行，` : ''}${status}${serverSort || !sort ? '' : '（排序只对已取到的行）'}`;
 
     const detailValue = detail ? rows[view[detail.row]]?.[detail.col] : null;
 
@@ -319,12 +320,11 @@ export const ResultGrid: React.FC<ResultGridProps> = ({
                     />
                 </div>
                 <span
-                    className="text-muted-foreground"
+                    className="min-w-0 truncate whitespace-nowrap text-muted-foreground"
                     data-testid="grid-status"
+                    title={statusText}
                 >
-                    {filter.trim() ? `显示 ${view.length} 行，` : ''}
-                    {status}
-                    {serverSort || !sort ? '' : '（排序只对已取到的行）'}
+                    {statusText}
                 </span>
                 {loadingMore ? (
                     <Loader2 className="size-3.5 animate-spin text-muted-foreground" />

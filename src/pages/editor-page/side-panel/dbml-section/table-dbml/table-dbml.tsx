@@ -466,7 +466,7 @@ export const TableDBML: React.FC<TableDBMLProps> = () => {
                         <AlertCircle className="mt-0.5 size-4 shrink-0 text-orange-600 dark:text-orange-400" />
                         <div className="flex-1">
                             <p className="text-sm font-medium text-orange-800 dark:text-orange-200">
-                                Syntax Error
+                                语法错误
                             </p>
                             <p className="mt-0.5 text-xs text-orange-700 dark:text-orange-300">
                                 {errorMessage ||

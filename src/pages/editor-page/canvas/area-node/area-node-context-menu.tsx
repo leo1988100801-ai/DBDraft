@@ -87,7 +87,7 @@ export const AreaNodeContextMenu: React.FC<
                         onClick={onEditName}
                         className="flex justify-between gap-3"
                     >
-                        <span>Edit Area Name</span>
+                        <span>编辑区域名称</span>
                         <Pencil className="size-3.5" />
                     </ContextMenuItem>
                 ) : null}
@@ -95,7 +95,7 @@ export const AreaNodeContextMenu: React.FC<
                     onClick={autoArrangeHandler}
                     className="flex justify-between gap-3"
                 >
-                    <span>Auto Arrange</span>
+                    <span>自动排列</span>
                     <LayoutGrid className="size-3.5" />
                 </ContextMenuItem>
                 <ContextMenuSeparator />
@@ -103,7 +103,7 @@ export const AreaNodeContextMenu: React.FC<
                     onClick={removeAreaHandler}
                     className="flex justify-between gap-3"
                 >
-                    <span>Delete Area</span>
+                    <span>删除区域</span>
                     <Trash2 className="size-3.5 text-red-700" />
                 </ContextMenuItem>
             </ContextMenuContent>

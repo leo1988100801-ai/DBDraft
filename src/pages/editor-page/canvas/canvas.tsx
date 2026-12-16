@@ -446,6 +446,22 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
         }
     }, [isInitialLoadingNodes, revealing, fitView]);
 
+    // React Flow still draws an edge whose end node is hidden once that node has been measured,
+    // so edges of filtered-out (or not yet revealed) tables have to be hidden explicitly.
+    const hiddenNodeKey = useMemo(
+        () =>
+            nodes
+                .filter((node) => node.hidden)
+                .map((node) => node.id)
+                .join(','),
+        [nodes]
+    );
+    const hiddenNodeIds = useRef(new Set<string>());
+    hiddenNodeIds.current = useMemo(
+        () => new Set(hiddenNodeKey ? hiddenNodeKey.split(',') : []),
+        [hiddenNodeKey]
+    );
+
     useEffect(() => {
         // Force React Flow to re-register handles for all table nodes
         // This ensures handles exist before edges reference them
@@ -498,6 +514,13 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                                 targetHandle: `${TARGET_ID_PREFIX}${targetIndexes[`${relationship.targetTableId}${relationship.targetFieldId}`]++}_${relationship.targetFieldId}`,
                                 type: 'relationship-edge',
                                 data: { relationship },
+                                hidden:
+                                    hiddenNodeIds.current.has(
+                                        relationship.sourceTableId
+                                    ) ||
+                                    hiddenNodeIds.current.has(
+                                        relationship.targetTableId
+                                    ),
                                 selected: prevState?.selected ?? false,
                                 animated: prevState?.animated ?? false,
                             };
@@ -513,7 +536,12 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
                             targetHandle: `${TARGET_DEP_PREFIX}${targetDepIndexes[dep.tableId]++}_${dep.tableId}`,
                             type: 'dependency-edge',
                             data: { dependency: dep },
-                            hidden: !showDBViews,
+                            hidden:
+                                !showDBViews ||
+                                hiddenNodeIds.current.has(
+                                    dep.dependentTableId
+                                ) ||
+                                hiddenNodeIds.current.has(dep.tableId),
                             selected: prevState?.selected ?? false,
                             animated: prevState?.animated ?? false,
                         };
@@ -531,6 +559,23 @@ export const Canvas: React.FC<CanvasProps> = ({ initialTables }) => {
         tables,
         updateNodeInternals,
     ]);
+
+    useEffect(() => {
+        const hiddenIds = hiddenNodeIds.current;
+        setEdges((prevEdges) => {
+            let changed = false;
+            const nextEdges = prevEdges.map((edge) => {
+                const hidden =
+                    hiddenIds.has(edge.source) ||
+                    hiddenIds.has(edge.target) ||
+                    (edge.type === 'dependency-edge' && !showDBViews);
+                if (!!edge.hidden === hidden) return edge;
+                changed = true;
+                return { ...edge, hidden };
+            });
+            return changed ? nextEdges : prevEdges;
+        });
+    }, [hiddenNodeKey, edges, showDBViews, setEdges]);
 
     useEffect(() => {
         const selectedNodesIds = nodes

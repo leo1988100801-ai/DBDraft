@@ -115,16 +115,12 @@ export const SelectDatabaseContent: React.FC<SelectDatabaseContentProps> = ({
                             {currentRow === 0 ? (
                                 <div className="flex h-8 w-full cursor-pointer flex-row items-center justify-center gap-2 py-3 text-center md:h-12">
                                     <ChevronDown className="mr-2 size-3.5" />
-                                    <span className="text-xs">
-                                        More Databases
-                                    </span>
+                                    <span className="text-xs">更多数据库</span>
                                 </div>
                             ) : (
                                 <div className="flex h-8 w-full cursor-pointer flex-row items-center justify-center gap-2 py-3 text-center md:h-12">
                                     <ChevronUp className="mr-2 size-3.5" />
-                                    <span className="text-xs">
-                                        Primary Databases
-                                    </span>
+                                    <span className="text-xs">常用数据库</span>
                                 </div>
                             )}
                         </Button>

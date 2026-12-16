@@ -183,7 +183,7 @@ export const TableSchemaDialog: React.FC<TableSchemaDialogProps> = ({
                                 {allowSchemaCreation &&
                                 !allowSchemaSelection ? (
                                     <Label htmlFor="new-schema-name">
-                                        Schema Name
+                                        模式名称
                                     </Label>
                                 ) : null}
                                 <Input
@@ -216,7 +216,7 @@ export const TableSchemaDialog: React.FC<TableSchemaDialogProps> = ({
                                             </span>
                                         </TooltipTrigger>
                                         <TooltipContent>
-                                            <p>No existing schemas available</p>
+                                            <p>没有可用的模式</p>
                                         </TooltipContent>
                                     </Tooltip>
                                 )}

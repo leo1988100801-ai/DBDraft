@@ -229,9 +229,7 @@ export const CreateRelationshipNode: React.FC<
         >
             {/* Header - draggable */}
             <div className="flex cursor-move items-center justify-between gap-2 rounded-t-[7px] border-b bg-sky-600 px-3 py-1 dark:border-slate-600 dark:bg-sky-800">
-                <div className="text-xs font-semibold text-white">
-                    Create Relationship
-                </div>
+                <div className="text-xs font-semibold text-white">创建关系</div>
                 <Button
                     variant="ghost"
                     size="sm"
@@ -278,7 +276,7 @@ export const CreateRelationshipNode: React.FC<
                             onChange={(value) => {
                                 setTargetFieldId(value as string);
                             }}
-                            emptyPlaceholder="No compatible fields"
+                            emptyPlaceholder="没有类型兼容的字段"
                             onSearchChange={setSearchTerm}
                             open={selectOpen}
                             onOpenChange={setSelectOpen}
@@ -297,7 +295,7 @@ export const CreateRelationshipNode: React.FC<
 
                 {targetFieldOptions.length === 0 && (
                     <div className="rounded-md bg-yellow-50 p-2 text-xs text-yellow-700 dark:bg-yellow-900/20 dark:text-yellow-400">
-                        No compatible fields found in target table
+                        目标表中没有类型兼容的字段
                     </div>
                 )}
             </div>

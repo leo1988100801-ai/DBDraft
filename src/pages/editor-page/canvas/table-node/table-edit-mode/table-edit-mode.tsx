@@ -264,7 +264,7 @@ export const TableEditMode: React.FC<TableEditModeProps> = React.memo(
                                         }}
                                     >
                                         <SquarePlus className="!size-3.5" />
-                                        Create new schema
+                                        新建模式
                                     </Button>
                                 }
                             />
@@ -291,7 +291,7 @@ export const TableEditMode: React.FC<TableEditModeProps> = React.memo(
                         <Input
                             ref={inputRef}
                             className="h-6 flex-1 rounded-sm border-slate-600 bg-background text-sm"
-                            placeholder="Table name"
+                            placeholder="表名"
                             value={tableName}
                             onChange={(e) =>
                                 handleTableNameChange(e.target.value)

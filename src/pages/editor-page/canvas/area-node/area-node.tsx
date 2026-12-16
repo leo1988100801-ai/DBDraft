@@ -177,7 +177,7 @@ export const AreaNode: React.FC<NodeProps<AreaNodeType>> = React.memo(
                                             strokeWidth={2.5}
                                         />
                                     </TooltipTrigger>
-                                    <TooltipContent>New Area</TooltipContent>
+                                    <TooltipContent>新建区域</TooltipContent>
                                 </Tooltip>
                             ) : isDiffAreaRemoved ? (
                                 <Tooltip>
@@ -187,9 +187,7 @@ export const AreaNode: React.FC<NodeProps<AreaNodeType>> = React.memo(
                                             strokeWidth={2.5}
                                         />
                                     </TooltipTrigger>
-                                    <TooltipContent>
-                                        Area Removed
-                                    </TooltipContent>
+                                    <TooltipContent>区域已删除</TooltipContent>
                                 </Tooltip>
                             ) : (
                                 <GripVertical className="size-3.5 shrink-0 text-slate-700 opacity-60 dark:text-slate-300" />

@@ -415,7 +415,7 @@ export const RelationshipEdge: React.FC<EdgeProps<RelationshipEdgeType>> =
                             <button
                                 onClick={handleIndicatorClick}
                                 className="relative flex size-6 items-center justify-center rounded-full border-2 border-primary bg-background shadow-lg transition-all hover:scale-110 hover:bg-brand-soft"
-                                title="Edit relationship"
+                                title="编辑关系"
                                 style={{ zIndex: 10 }}
                             >
                                 <EllipsisIcon className="size-4 text-primary" />

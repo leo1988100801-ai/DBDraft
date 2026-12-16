@@ -82,8 +82,10 @@ i18n.use(LanguageDetector)
         interpolation: {
             escapeValue: false,
         },
-        fallbackLng: enMetadata.code,
+        // Much of the UI is written in Chinese directly, so follow only an explicit choice, not the OS.
+        fallbackLng: [zh_CNMetadata.code, enMetadata.code],
         detection: {
+            order: ['localStorage'],
             // Browsers report e.g. "zh-CN" while resources are keyed "zh_CN".
             convertDetectedLanguage: (lng: string) => {
                 const underscored = lng.replace('-', '_');

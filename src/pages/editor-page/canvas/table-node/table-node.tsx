@@ -520,7 +520,7 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                                             strokeWidth={2.5}
                                         />
                                     </TooltipTrigger>
-                                    <TooltipContent>New Table</TooltipContent>
+                                    <TooltipContent>新建表</TooltipContent>
                                 </Tooltip>
                             ) : isDiffTableRemoved ? (
                                 <Tooltip>
@@ -530,9 +530,7 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                                             strokeWidth={2.5}
                                         />
                                     </TooltipTrigger>
-                                    <TooltipContent>
-                                        Table Removed
-                                    </TooltipContent>
+                                    <TooltipContent>表已删除</TooltipContent>
                                 </Tooltip>
                             ) : isDiffTableChanged && !isSummaryOnly ? (
                                 <Tooltip>
@@ -542,9 +540,7 @@ export const TableNode: React.FC<NodeProps<TableNodeType>> = React.memo(
                                             strokeWidth={2.5}
                                         />
                                     </TooltipTrigger>
-                                    <TooltipContent>
-                                        Table Changed
-                                    </TooltipContent>
+                                    <TooltipContent>表有改动</TooltipContent>
                                 </Tooltip>
                             ) : table.isMaterializedView ? (
                                 <Tooltip>

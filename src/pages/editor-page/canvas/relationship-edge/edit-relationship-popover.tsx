@@ -106,7 +106,7 @@ export const EditRelationshipPopover: React.FC<
                         e.stopPropagation();
                         onSwitch();
                     }}
-                    title="Switch tables"
+                    title="交换两张表"
                 >
                     <ArrowLeftRight className="!size-3.5" />
                 </Button>
@@ -119,7 +119,7 @@ export const EditRelationshipPopover: React.FC<
                         e.stopPropagation();
                         openRelationshipInSidebar();
                     }}
-                    title="Open in sidebar"
+                    title="在侧边栏中打开"
                 >
                     <CircleDotDashed className="!size-3.5" />
                 </Button>
@@ -128,7 +128,7 @@ export const EditRelationshipPopover: React.FC<
                     size="sm"
                     className="size-7 p-0 text-red-600 hover:bg-red-50 hover:text-red-700"
                     onClick={onDelete}
-                    title="Delete relationship"
+                    title="删除关系"
                 >
                     <Trash2 className="!size-3.5" />
                 </Button>
