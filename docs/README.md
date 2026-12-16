@@ -13,7 +13,8 @@
 
 | 版本            | 开发计划                   | 测试用例                                         | 测试报告                                           |
 | --------------- | -------------------------- | ------------------------------------------------ | -------------------------------------------------- |
-| 3.0.0（规划中） | [v3.0.md](./plans/v3.0.md) | [v3.0-test-cases.md](./tests/v3.0-test-cases.md) | [v3.0-test-report.md](./tests/v3.0-test-report.md) |
+| 3.1.0（规划中） | [v3.1.md](./plans/v3.1.md) | [v3.1-test-cases.md](./tests/v3.1-test-cases.md) | [v3.1-test-report.md](./tests/v3.1-test-report.md) |
+| 3.0.0（已发布） | [v3.0.md](./plans/v3.0.md) | [v3.0-test-cases.md](./tests/v3.0-test-cases.md) | [v3.0-test-report.md](./tests/v3.0-test-report.md) |
 
 ## 约定
 
