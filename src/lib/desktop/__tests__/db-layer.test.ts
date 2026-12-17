@@ -74,63 +74,6 @@ describe('读结构', () => {
     });
 });
 
-describe('执行同步语句', () => {
-    it('PostgreSQL 在事务里执行，出错后回滚并跳过后面的语句', async () => {
-        const fake = fakeDriver(() => [], 'bad');
-        const outcome = await db.executeStatements({
-            databaseType: 'postgresql',
-            connection: conn,
-            statements: [
-                '-- 注释\ncreate table a()',
-                'bad',
-                'create table c()',
-            ],
-        });
-        expect(fake.log).toEqual([
-            'BEGIN',
-            'create table a()',
-            'bad',
-            'ROLLBACK',
-        ]);
-        expect(outcome.failed).toBe(true);
-        expect(outcome.rolledBack).toBe(true);
-        expect(
-            outcome.results.map((r: { status: string }) => r.status)
-        ).toEqual(['ok', 'error', 'skipped']);
-        expect(fake.closed()).toBe(true);
-    });
-
-    it('全部成功时提交', async () => {
-        const fake = fakeDriver(() => []);
-        const outcome = await db.executeStatements({
-            databaseType: 'postgresql',
-            connection: conn,
-            statements: ['create table a()'],
-        });
-        expect(fake.log).toEqual(['BEGIN', 'create table a()', 'COMMIT']);
-        expect(outcome.failed).toBe(false);
-    });
-
-    it('拒绝删表和清空表，允许删除默认值和非空约束', async () => {
-        const fake = fakeDriver(() => []);
-        const run = (sql: string) =>
-            db.executeStatements({
-                databaseType: 'postgresql',
-                connection: conn,
-                statements: [sql],
-            });
-        await expect(run('DROP TABLE a')).rejects.toThrow('不执行 DROP');
-        await expect(run('truncate a')).rejects.toThrow('不执行 DROP');
-        await expect(
-            run('alter table a alter column b drop default')
-        ).resolves.toMatchObject({ failed: false });
-        await expect(
-            run('alter table a alter column b drop not null')
-        ).resolves.toMatchObject({ failed: false });
-        expect(fake.log).not.toContain('DROP TABLE a');
-    });
-});
-
 describe('结果集转换', () => {
     it('PostgreSQL 单条和多条语句都转成结果集数组', () => {
         const one = { fields: [{ name: 'x' }], rows: [[1]], rowCount: 1 };

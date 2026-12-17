@@ -8,6 +8,8 @@ const { splitStatements, firstKeyword } = require('./sql-split.cjs');
 const { assertReadOnly } = require('./readonly.cjs');
 const { listChildren } = require('./catalog.cjs');
 const { explainAuthError } = require('./connection.cjs');
+const { planWrite } = require('./write-plan.cjs');
+const { estimateWrite, executeWrite } = require('./write-exec.cjs');
 
 const CARD_ID = /^[\w.:-]{1,80}$/;
 // 卡片里最多显示的行数，更多的到查询标签里看。
@@ -111,12 +113,10 @@ function createAiQuery({ getGrants, withSavedPassword }) {
         if (guard.readOnly) {
             throw new Error('该连接为只读，AI 生成的写语句不能执行');
         }
-        if (
-            splitStatements(String(request.sql ?? ''), request.databaseType)
-                .length === 0
-        ) {
-            throw new Error('没有要执行的语句');
-        }
+        planWrite({
+            databaseType: request.databaseType,
+            sql: String(request.sql ?? ''),
+        });
     }
 
     /** 出卡片前检查授权和语句，不连接数据库。 */
@@ -139,25 +139,38 @@ function createAiQuery({ getGrants, withSavedPassword }) {
         return { ...result, ...summarizeForModel(out.results[0], options) };
     }
 
-    /** 写语句和 DDL：生产连接和只读连接一律拒绝。 */
+    /** 写入卡片的执行方案和估算影响行数；生产连接和只读连接一律拒绝。 */
+    async function plan(request) {
+        checkWrite(request);
+        const out = planWrite({
+            databaseType: request.databaseType,
+            sql: String(request.sql ?? ''),
+        });
+        try {
+            const estimates = await estimateWrite({
+                owner: request.owner,
+                databaseType: request.databaseType,
+                connection: withSavedPassword(request.connection),
+                plan: out,
+            });
+            return { plan: out, estimates };
+        } catch (error) {
+            throw explainAuthError(error);
+        }
+    }
+
+    /** 写语句和 DDL 按执行方案执行；生产连接和只读连接一律拒绝。 */
     async function write(request) {
         checkWrite(request);
-        const sql = String(request.sql ?? '');
-        const out = await runOnce({
-            ...request,
-            connection: { ...request.connection, readOnly: false },
-            sql,
+        return executeWrite({
+            owner: request.owner,
+            tabId: tabIdOf(request.cardId),
+            databaseType: request.databaseType,
+            connection: withSavedPassword(request.connection),
+            guard: request.guard,
+            confirm: request.confirm,
+            sql: String(request.sql ?? ''),
         });
-        return {
-            statementCount: out.statementCount,
-            results: out.results.map((r) => ({
-                statement: r.statement,
-                ...toCardResult(r),
-                ...(r.affectedRows === undefined
-                    ? {}
-                    : { affectedRows: r.affectedRows }),
-            })),
-        };
     }
 
     /** 只看执行计划，不实际执行；写语句也只取计划。用只读的临时会话，用完关闭。 */
@@ -197,7 +210,7 @@ function createAiQuery({ getGrants, withSavedPassword }) {
     const cancel = async ({ owner, cardId }) =>
         cancelTab(owner, tabIdOf(cardId));
 
-    return { access, schema, check, run, write, explain, cancel };
+    return { access, schema, check, run, plan, write, explain, cancel };
 }
 
 function toCardResult(r) {

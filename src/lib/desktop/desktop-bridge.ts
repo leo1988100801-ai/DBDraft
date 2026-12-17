@@ -252,15 +252,17 @@ export interface AiQueryBridge {
     run: (
         request: AiQueryTarget & { cardId: string; sql: string }
     ) => Promise<AiQueryRunResult>;
+    /** 写入卡片的执行方案和估算影响行数 */
+    plan: (
+        request: AiQueryTarget & { sql: string }
+    ) => Promise<{ plan: WritePlan; estimates: WriteEstimates }>;
     write: (
-        request: AiQueryTarget & { cardId: string; sql: string }
-    ) => Promise<{
-        statementCount: number;
-        results: (AiQueryResult & {
-            statement: string;
-            affectedRows?: number;
-        })[];
-    }>;
+        request: AiQueryTarget & {
+            cardId: string;
+            sql: string;
+            confirm: WriteConfirm;
+        }
+    ) => Promise<WriteOutcome>;
     /** 只取执行计划，不实际执行 */
     explain: (
         request: AiQueryTarget & { sql: string }
@@ -413,10 +415,89 @@ export interface ConnectionSecretsBridge {
     ) => Promise<string[]>;
 }
 
-export interface StatementResult {
-    status: 'ok' | 'error' | 'skipped';
-    ms?: number;
-    error?: string;
+export type WriteDanger = 'delete-all' | 'update-all' | 'drop' | 'truncate';
+
+export interface WriteStatementPlan {
+    index: number;
+    statement: string;
+    kind: 'read' | 'dml' | 'ddl';
+    dangers: WriteDanger[];
+    /** 所在的组 */
+    group: number;
+    /** 按 statements 传入时，来自第几项 */
+    source?: number;
+}
+
+/** 写入的执行方案：同一组的语句放在一个事务里，transactional 为假的组不能回滚 */
+export interface WritePlan {
+    statements: WriteStatementPlan[];
+    groups: { transactional: boolean; indexes: number[]; note?: string }[];
+    notes: string[];
+    rollbackable: boolean;
+    /** 有没有写语句（只有查询时为假） */
+    writes: boolean;
+    dangers: WriteDanger[];
+}
+
+/** 估算的影响行数，按语句序号；count 是同条件计数，plan 是执行计划的估算，values 是 VALUES 的行数 */
+export type WriteEstimates = Record<
+    number,
+    { rows: number; source: 'count' | 'plan' | 'values' }
+>;
+
+export interface WriteStatementResult extends AiQueryResult {
+    statement: string;
+    /** ok 已生效，rolledBack 执行过但已回滚，skipped 没有执行 */
+    status: 'ok' | 'error' | 'skipped' | 'rolledBack';
+    affectedRows?: number;
+}
+
+export interface WriteOutcome {
+    plan: WritePlan;
+    results: WriteStatementResult[];
+    groups: {
+        status: 'committed' | 'rolledBack' | 'done' | 'failed' | 'skipped';
+    }[];
+    failed: boolean;
+    cancelled: boolean;
+    disconnected: boolean;
+    rolledBack: boolean;
+    /** 已生效的语句数 */
+    effective: number;
+}
+
+export interface WriteConfirm {
+    /** 生产连接时输入的连接名 */
+    name?: string;
+    /** 已勾选确认危险语句 */
+    dangers?: boolean;
+}
+
+export interface WriteBridge {
+    /** 不连接数据库：分组、危险语句；forbidDrop 时有 DROP、TRUNCATE 就抛出 */
+    plan: (request: {
+        databaseType: DatabaseType;
+        sql?: string;
+        statements?: string[];
+        forbidDrop?: boolean;
+    }) => Promise<WritePlan>;
+    estimate: (request: {
+        databaseType: DatabaseType;
+        connection: DatabaseConnection;
+        sql?: string;
+        statements?: string[];
+    }) => Promise<WriteEstimates>;
+    execute: (request: {
+        requestId: string;
+        databaseType: DatabaseType;
+        connection: DatabaseConnection;
+        guard: { env: string; readOnly: boolean; name: string };
+        confirm: WriteConfirm;
+        sql?: string;
+        statements?: string[];
+        forbidDrop?: boolean;
+    }) => Promise<WriteOutcome>;
+    cancel: (request: { requestId: string }) => Promise<{ status: string }>;
 }
 
 export interface SqlFileInfo {
@@ -445,15 +526,7 @@ export interface DesktopBridge {
         connection: DatabaseConnection;
         query: string;
     }) => Promise<string>;
-    executeStatements: (request: {
-        databaseType: DatabaseType;
-        connection: DatabaseConnection;
-        statements: string[];
-    }) => Promise<{
-        results: StatementResult[];
-        failed: boolean;
-        rolledBack?: boolean;
-    }>;
+    write?: WriteBridge;
     connections?: ConnectionSecretsBridge;
     query?: QueryBridge;
     catalog?: CatalogBridge;

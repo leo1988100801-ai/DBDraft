@@ -1217,6 +1217,7 @@ export const CompareDatabaseDialog: React.FC<CompareDatabaseDialogProps> = ({
                 databaseType={databaseType}
                 target={target}
                 isProd={isProd}
+                connectionName={connection?.name ?? connection?.host ?? ''}
                 getConnection={resolveConnection}
                 onExecuted={() => void runScan()}
                 onAiReview={aiAvailable ? reviewWithAi : undefined}

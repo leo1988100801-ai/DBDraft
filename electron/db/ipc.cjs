@@ -13,6 +13,12 @@ const { listChildren, objectDdl } = require('./catalog.cjs');
 const exportJobs = require('./export/jobs.cjs');
 const { FORMATS } = require('./export/writer.cjs');
 const { createAiQuery } = require('./ai-query.cjs');
+const { planWrite } = require('./write-plan.cjs');
+const {
+    estimateWrite,
+    executeWrite,
+    cancelWrite,
+} = require('./write-exec.cjs');
 
 const TAB_ID = /^[\w.:-]{1,80}$/;
 const COLUMN_KINDS = new Set([
@@ -207,6 +213,72 @@ const connectionGuardOf = (raw) => ({
     readOnly: raw?.readOnly === true,
 });
 
+// 执行写入前用户的确认：生产连接输入的连接名、是否勾选了危险语句。
+const confirmOf = (raw) => ({
+    name: typeof raw?.name === 'string' ? raw.name.slice(0, NAME_MAX) : '',
+    dangers: raw?.dangers === true,
+});
+
+const writeStatementsOf = (request) =>
+    Array.isArray(request?.statements)
+        ? { statements: request.statements.map((s) => String(s ?? '')) }
+        : { sql: String(request?.sql ?? '') };
+
+function registerWriteIpc(ipcMain, guard, { withSavedPassword }) {
+    const requestTab = (request) => {
+        const id = String(request?.requestId ?? '');
+        if (!TAB_ID.test(id)) throw new Error('请求标识无效');
+        return `write-${id}`;
+    };
+    // 不连接数据库：分组、危险语句、是否有写语句。
+    ipcMain.handle('db:write-plan', async (event, request) => {
+        guard(event);
+        return planWrite({
+            databaseType: request?.databaseType,
+            forbidDrop: request?.forbidDrop === true,
+            ...writeStatementsOf(request),
+        });
+    });
+    ipcMain.handle('db:write-estimate', async (event, request) => {
+        guard(event);
+        const plan = planWrite({
+            databaseType: request?.databaseType,
+            ...writeStatementsOf(request),
+        });
+        return estimateWrite({
+            owner: event.sender.id,
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            plan,
+        });
+    });
+    ipcMain.handle('db:write-execute', async (event, request) => {
+        guard(event);
+        return executeWrite({
+            owner: event.sender.id,
+            tabId: requestTab(request),
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            guard: {
+                ...connectionGuardOf(request?.guard),
+                name:
+                    typeof request?.guard?.name === 'string'
+                        ? request.guard.name
+                        : '',
+            },
+            confirm: confirmOf(request?.confirm),
+            forbidDrop: request?.forbidDrop === true,
+            ...writeStatementsOf(request),
+        });
+    });
+    ipcMain.handle('db:write-cancel', async (event, request) => {
+        guard(event);
+        return {
+            status: await cancelWrite(event.sender.id, requestTab(request)),
+        };
+    });
+}
+
 function registerAiQueryIpc(ipcMain, guard, { withSavedPassword, getGrants }) {
     const ai = createAiQuery({ getGrants, withSavedPassword });
     const common = (event, request) => ({
@@ -238,12 +310,20 @@ function registerAiQueryIpc(ipcMain, guard, { withSavedPassword, getGrants }) {
             sql: String(request?.sql ?? ''),
         });
     });
+    ipcMain.handle('ai-query:plan', async (event, request) => {
+        guard(event);
+        return ai.plan({
+            ...common(event, request),
+            sql: String(request?.sql ?? ''),
+        });
+    });
     ipcMain.handle('ai-query:write', async (event, request) => {
         guard(event);
         return ai.write({
             ...common(event, request),
             cardId: request?.cardId,
             sql: String(request?.sql ?? ''),
+            confirm: confirmOf(request?.confirm),
         });
     });
     ipcMain.handle('ai-query:explain', async (event, request) => {
@@ -268,6 +348,7 @@ function registerQueryIpc(ipcMain, guard, deps) {
     const { withSavedPassword } = deps;
     registerExportIpc(ipcMain, guard, deps);
     registerAiQueryIpc(ipcMain, guard, deps);
+    registerWriteIpc(ipcMain, guard, deps);
     ipcMain.handle('query:execute', async (event, request) => {
         guard(event);
         return executeQuery({

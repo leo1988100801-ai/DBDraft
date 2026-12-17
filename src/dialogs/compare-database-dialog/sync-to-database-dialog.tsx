@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     Dialog,
     DialogContent,
@@ -15,9 +15,17 @@ import { DatabaseType } from '@/lib/domain/database-type';
 import {
     desktopBridge,
     type DatabaseConnection,
-    type StatementResult,
+    type WriteConfirm,
+    type WriteEstimates,
+    type WritePlan,
+    type WriteStatementResult,
 } from '@/lib/desktop/desktop-bridge';
 import { cleanIpcError } from '@/lib/desktop/connection-profiles';
+import {
+    writeConfirmReady,
+    writeOutcomeText,
+} from '@/lib/desktop/write-outcome';
+import { WritePlanPanel } from '@/dialogs/write-confirm/write-plan-panel';
 import {
     renderStatement,
     riskLevelText,
@@ -30,13 +38,36 @@ interface ExecItem {
     statement: MigrationStatement;
     sql: string;
     checked: boolean;
-    result?: StatementResult;
+    result?: ItemResult;
 }
 
-const resultText: Record<StatementResult['status'], string> = {
+interface ItemResult {
+    status: WriteStatementResult['status'];
+    ms?: number;
+    error?: string;
+}
+
+const resultText: Record<ItemResult['status'], string> = {
     ok: '成功',
     error: '失败',
     skipped: '未执行',
+    rolledBack: '已回滚',
+};
+
+/** 一项里可能有多条语句：有出错的算出错，其次已回滚、未执行。 */
+const itemResultOf = (results: WriteStatementResult[]): ItemResult => {
+    const status =
+        (['error', 'rolledBack', 'skipped'] as const).find((s) =>
+            results.some((r) => r.status === s)
+        ) ?? 'ok';
+    const timed = results.filter((r) => r.ms !== undefined);
+    return {
+        status,
+        ms: timed.length
+            ? timed.reduce((sum, r) => sum + (r.ms ?? 0), 0)
+            : undefined,
+        error: results.find((r) => r.error)?.error,
+    };
 };
 
 export interface SyncToDatabaseDialogProps {
@@ -47,6 +78,8 @@ export interface SyncToDatabaseDialogProps {
     databaseType: DatabaseType;
     target: string;
     isProd: boolean;
+    /** 生产连接执行前要输入的连接名 */
+    connectionName: string;
     getConnection: () => Promise<DatabaseConnection | null>;
     /** Called after a run that changed the database */
     onExecuted: () => void;
@@ -91,6 +124,7 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
     databaseType,
     target,
     isProd,
+    connectionName,
     getConnection,
     onExecuted,
     onAiReview,
@@ -99,6 +133,15 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
     const [confirming, setConfirming] = useState(false);
     const [executing, setExecuting] = useState(false);
     const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+    const [planState, setPlanState] = useState<{
+        plan?: WritePlan;
+        estimates?: WriteEstimates;
+        estimating?: boolean;
+        error?: string;
+    }>({});
+    const [confirmValue, setConfirmValue] = useState<WriteConfirm>({});
+    const requestId = useRef<string>();
+    const prod = isProd ? { name: connectionName } : undefined;
 
     useEffect(() => {
         if (!open) return;
@@ -130,54 +173,105 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
             list.map((item, i) => (i === index ? { ...item, ...patch } : item))
         );
 
-    const run = async () => {
-        if (!desktopBridge) return;
-        const chosen = items
+    const chosenItems = () =>
+        items
             .map((item, index) => ({ item, index }))
             .filter(
                 ({ item }) =>
                     item.statement.executable && item.checked && item.sql.trim()
             );
-        if (!chosen.length) return;
+
+    const openConfirm = async () => {
+        const write = desktopBridge?.write;
+        const chosen = chosenItems();
+        if (!write || !chosen.length) return;
+        const sqls = chosen.map(({ item }) => item.sql);
+        setConfirming(true);
+        setConfirmValue({});
+        setMessage(undefined);
+        setPlanState({});
+        try {
+            const plan = await write.plan({
+                databaseType,
+                statements: sqls,
+                forbidDrop: true,
+            });
+            const dml = plan.statements.some((s) => s.kind === 'dml');
+            setPlanState({ plan, estimating: dml });
+            if (!dml) return;
+            const connection = await getConnection();
+            const estimates = connection
+                ? await write
+                      .estimate({ databaseType, connection, statements: sqls })
+                      .catch(() => ({}))
+                : {};
+            setPlanState({ plan, estimates });
+        } catch (error) {
+            setPlanState({ error: cleanIpcError(error) });
+        }
+    };
+
+    const run = async () => {
+        const write = desktopBridge?.write;
+        const chosen = chosenItems();
+        if (!write || !chosen.length) return;
         setConfirming(false);
         setExecuting(true);
         setMessage(undefined);
         setItems((list) =>
             list.map((item) => ({ ...item, result: undefined }))
         );
+        const id = crypto.randomUUID();
+        requestId.current = id;
         try {
             const connection = await getConnection();
             if (!connection) throw new Error('请先选择连接并填写密码');
-            const outcome = await desktopBridge.executeStatements({
+            const outcome = await write.execute({
+                requestId: id,
                 databaseType,
                 connection,
+                guard: {
+                    env: isProd ? 'prod' : 'test',
+                    readOnly: false,
+                    name: connectionName,
+                },
+                confirm: confirmValue,
                 statements: chosen.map(({ item }) => item.sql),
+                forbidDrop: true,
             });
             setItems((list) =>
                 list.map((item, index) => {
                     const position = chosen.findIndex((c) => c.index === index);
-                    return position >= 0
-                        ? { ...item, result: outcome.results[position] }
+                    if (position < 0) return item;
+                    const mine = outcome.results.filter(
+                        (_, i) =>
+                            outcome.plan.statements[i]?.source === position
+                    );
+                    return mine.length
+                        ? { ...item, result: itemResultOf(mine) }
                         : item;
                 })
             );
-            const anyOk = outcome.results.some((r) => r.status === 'ok');
             setMessage(
                 outcome.failed
-                    ? {
-                          ok: false,
-                          text: outcome.rolledBack
-                              ? '执行中断，事务已回滚，数据库没有任何改动。'
-                              : '执行中断，出错之前成功的语句已经生效。',
+                    ? { ok: false, text: `${writeOutcomeText(outcome)}。` }
+                    : {
+                          ok: true,
+                          text: `${writeOutcomeText(outcome)}，已重新扫描差异。`,
                       }
-                    : { ok: true, text: '全部执行成功，已重新扫描差异。' }
             );
-            if (anyOk && !outcome.rolledBack) onExecuted();
+            if (outcome.effective) onExecuted();
         } catch (error) {
             setMessage({ ok: false, text: cleanIpcError(error) });
         } finally {
+            requestId.current = undefined;
             setExecuting(false);
         }
+    };
+
+    const cancelRun = () => {
+        const id = requestId.current;
+        if (id) void desktopBridge?.write?.cancel({ requestId: id });
     };
 
     return (
@@ -191,10 +285,10 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
                     <DialogTitle>{title}</DialogTitle>
                     <DialogDescription>
                         目标：{target}。勾选要执行的语句，SQL
-                        可以直接修改，按顺序逐条执行，遇到错误立即停止。
+                        可以直接修改，按顺序执行，遇到错误立即停止。
                         {databaseType === DatabaseType.POSTGRESQL
                             ? 'PostgreSQL 在一个事务中执行，任何一条失败都会整体回滚。'
-                            : '该数据库的结构变更不能回滚，出错时前面成功的语句会保留。'}
+                            : '执行前会列出执行方案：哪些语句在事务里、出错时能否回滚。'}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -232,7 +326,7 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
                                 <Checkbox
                                     className="mt-1"
                                     checked={item.checked}
-                                    disabled={executing}
+                                    disabled={executing || confirming}
                                     onCheckedChange={(v) =>
                                         update(index, { checked: v === true })
                                     }
@@ -260,6 +354,8 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
                                                           ? 'ml-auto shrink-0 text-red-600'
                                                           : 'ml-auto shrink-0 text-muted-foreground'
                                                 }
+                                                data-testid="sync-result"
+                                                data-status={item.result.status}
                                             >
                                                 {resultText[item.result.status]}
                                                 {item.result.ms !== undefined
@@ -276,7 +372,7 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
                                             item.sql.split('\n').length
                                         )}
                                         value={item.sql}
-                                        disabled={executing}
+                                        disabled={executing || confirming}
                                         onChange={(e) =>
                                             update(index, {
                                                 sql: e.target.value,
@@ -310,31 +406,48 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
                 </div>
 
                 {confirming ? (
-                    <div className="flex items-center gap-2 rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950">
-                        <span className="flex-1">
+                    <div
+                        className="flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto rounded-md border border-red-300 p-2 text-sm"
+                        data-testid="sync-confirm"
+                    >
+                        <div className="font-medium text-red-700 dark:text-red-300">
                             确认在 {target} 上执行 {selected.length} 条语句？
-                            {isProd ? (
-                                <span className="mt-1 block font-semibold">
-                                    这是生产环境连接，请再确认一遍要执行的语句。
-                                </span>
-                            ) : null}
-                        </span>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="destructive"
-                            onClick={run}
-                        >
-                            确认执行
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setConfirming(false)}
-                        >
-                            取消
-                        </Button>
+                        </div>
+                        <WritePlanPanel
+                            plan={planState.plan}
+                            estimates={planState.estimates}
+                            estimating={planState.estimating}
+                            error={planState.error}
+                            prod={prod}
+                            value={confirmValue}
+                            onChange={setConfirmValue}
+                        />
+                        <div className="flex justify-end gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setConfirming(false)}
+                            >
+                                取消
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                disabled={
+                                    !writeConfirmReady(
+                                        planState.plan,
+                                        confirmValue,
+                                        prod
+                                    )
+                                }
+                                onClick={run}
+                                data-testid="sync-confirm-run"
+                            >
+                                确认执行
+                            </Button>
+                        </div>
                     </div>
                 ) : null}
 
@@ -374,13 +487,22 @@ export const SyncToDatabaseDialog: React.FC<SyncToDatabaseDialogProps> = ({
                         >
                             关闭
                         </Button>
+                        {executing ? (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={cancelRun}
+                            >
+                                取消执行
+                            </Button>
+                        ) : null}
                         <Button
                             type="button"
                             variant="destructive"
                             disabled={
                                 executing || confirming || !selected.length
                             }
-                            onClick={() => setConfirming(true)}
+                            onClick={() => void openConfirm()}
                         >
                             {executing ? (
                                 <Spinner size="small" />

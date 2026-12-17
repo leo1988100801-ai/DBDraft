@@ -59,67 +59,9 @@ async function fetchMetadata({ databaseType, connection, query }) {
     });
 }
 
-const stripComments = (sql) =>
-    sql
-        .split('\n')
-        .filter((line) => !line.trim().startsWith('--'))
-        .join('\n')
-        .trim();
-
-const destructive =
-    /\bdrop\s+(?!default\b|not\s+null\b|identity\b|expression\b)|\btruncate\b/i;
-
-// 逐条执行确认过的同步语句，遇到第一个错误就停，后面的标为跳过。
-// PostgreSQL 放在一个事务里，失败时全部回滚；CockroachDB、MySQL、ClickHouse 的 DDL 不支持或不保证事务。
-async function executeStatements({ databaseType, connection, statements }) {
-    driverFor(databaseType);
-    if (!Array.isArray(statements) || statements.length === 0) {
-        throw new Error('没有要执行的语句');
-    }
-    const cleaned = statements.map((s) => stripComments(String(s)));
-    if (cleaned.some((s) => destructive.test(s))) {
-        throw new Error('不执行 DROP / TRUNCATE 语句，请从列表中去掉');
-    }
-    const transactional = databaseType === 'postgresql';
-    return withSession(databaseType, connection, async (session) => {
-        if (transactional) await session.command('BEGIN');
-        const results = [];
-        let failed = false;
-        for (const statement of cleaned) {
-            if (failed) {
-                results.push({ status: 'skipped' });
-                continue;
-            }
-            const started = Date.now();
-            try {
-                await session.command(statement);
-                results.push({ status: 'ok', ms: Date.now() - started });
-            } catch (error) {
-                failed = true;
-                results.push({
-                    status: 'error',
-                    ms: Date.now() - started,
-                    error: error?.message ?? String(error),
-                });
-            }
-        }
-        const outcome = { results, failed };
-        if (transactional) {
-            if (failed) {
-                await session.command('ROLLBACK').catch(() => {});
-                outcome.rolledBack = true;
-            } else {
-                await session.command('COMMIT');
-            }
-        }
-        return outcome;
-    });
-}
-
 module.exports = {
     drivers,
     driverFor,
     withSession,
     fetchMetadata,
-    executeStatements,
 };

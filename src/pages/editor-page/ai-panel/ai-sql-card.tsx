@@ -28,9 +28,17 @@ import {
     discardSqlWrite,
     executeSqlQuery,
     executeSqlWrite,
+    planSqlWrite,
     rejectSqlQuery,
 } from '@/lib/ai/sql-cards';
-import type { AiQueryResult } from '@/lib/desktop/desktop-bridge';
+import type {
+    AiQueryResult,
+    WriteConfirm,
+    WriteEstimates,
+    WritePlan,
+} from '@/lib/desktop/desktop-bridge';
+import { WritePlanPanel } from '@/dialogs/write-confirm/write-plan-panel';
+import { writeConfirmReady } from '@/lib/desktop/write-outcome';
 import {
     connectionEnvLabel,
     connectionEnvStyle,
@@ -133,6 +141,18 @@ export const AiSqlCard: React.FC<{
     const profile = profiles.find((p) => p.id === item.connectionId);
     const [showSent, setShowSent] = useState(false);
     const [confirmWrite, setConfirmWrite] = useState(false);
+    const [planState, setPlanState] = useState<{
+        plan?: WritePlan;
+        estimates?: WriteEstimates;
+        error?: string;
+    }>();
+    const [confirmValue, setConfirmValue] = useState<WriteConfirm>({});
+    const openWriteConfirm = () => {
+        setPlanState(undefined);
+        setConfirmValue({});
+        setConfirmWrite(true);
+        void planSqlWrite(databaseType, item).then(setPlanState);
+    };
     const write = item.mode === 'write';
     const env = (
         item.env in connectionEnvStyle ? item.env : 'dev'
@@ -182,7 +202,9 @@ export const AiSqlCard: React.FC<{
                         item.status === 'failed' && 'text-destructive'
                     )}
                 >
-                    {STATUS_LABEL[item.mode][item.status]}
+                    {item.status === 'cancelled' && item.writeResults
+                        ? '已取消'
+                        : STATUS_LABEL[item.mode][item.status]}
                 </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
@@ -214,7 +236,7 @@ export const AiSqlCard: React.FC<{
 
             {waiting && write ? (
                 <div className="text-amber-700">
-                    执行后会修改数据库：语句逐条执行并立即生效，出错时停在出错的那条。
+                    执行后会修改数据库。点“执行写入…”先看执行方案：哪些语句放在事务里、出错时能否回滚、大约影响多少行。
                 </div>
             ) : null}
 
@@ -257,15 +279,21 @@ export const AiSqlCard: React.FC<{
                                     'text-muted-foreground',
                                     r.error && 'text-destructive'
                                 )}
+                                data-testid="ai-sql-write-result"
+                                data-status={r.status ?? 'ok'}
                             >
                                 第 {i + 1} 条：
                                 {r.error
                                     ? r.error
-                                    : r.columns?.length
-                                      ? rowSummary(r)
-                                      : r.affectedRows !== undefined
-                                        ? `影响 ${r.affectedRows} 行`
-                                        : '已执行'}
+                                    : r.status === 'skipped'
+                                      ? '没有执行'
+                                      : `${
+                                            r.columns?.length
+                                                ? rowSummary(r)
+                                                : r.affectedRows !== undefined
+                                                  ? `影响 ${r.affectedRows} 行`
+                                                  : '已执行'
+                                        }${r.status === 'rolledBack' ? '，已回滚' : ''}`}
                             </div>
                             {!r.error &&
                             !item.rowsDropped &&
@@ -274,6 +302,15 @@ export const AiSqlCard: React.FC<{
                             ) : null}
                         </div>
                     ))}
+                </div>
+            ) : null}
+
+            {item.writeSummary ? (
+                <div
+                    className="text-emerald-700 dark:text-emerald-400"
+                    data-testid="ai-sql-write-summary"
+                >
+                    {item.writeSummary}
                 </div>
             ) : null}
 
@@ -361,7 +398,7 @@ export const AiSqlCard: React.FC<{
                             className="h-7 text-xs"
                             data-testid="ai-sql-write"
                             disabled={!profile}
-                            onClick={() => setConfirmWrite(true)}
+                            onClick={openWriteConfirm}
                         >
                             执行写入…
                         </Button>
@@ -418,7 +455,7 @@ export const AiSqlCard: React.FC<{
             <ExportStatus tabId={`ai-${item.id}`} />
 
             <AlertDialog open={confirmWrite} onOpenChange={setConfirmWrite}>
-                <AlertDialogContent>
+                <AlertDialogContent className="max-w-2xl">
                     <AlertDialogHeader>
                         <AlertDialogTitle>确认执行写入？</AlertDialogTitle>
                         <AlertDialogDescription asChild>
@@ -437,11 +474,17 @@ export const AiSqlCard: React.FC<{
                                     {item.database
                                         ? `（库 ${item.database}）`
                                         : ''}
-                                    上执行下面的语句，执行后立即生效、不能撤销。
+                                    上按下面的方案执行。
                                 </div>
-                                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded bg-muted px-2 py-1.5 font-mono text-xs text-foreground">
-                                    {item.sql}
-                                </pre>
+                                <div className="text-foreground">
+                                    <WritePlanPanel
+                                        plan={planState?.plan}
+                                        estimates={planState?.estimates}
+                                        error={planState?.error}
+                                        value={confirmValue}
+                                        onChange={setConfirmValue}
+                                    />
+                                </div>
                             </div>
                         </AlertDialogDescription>
                     </AlertDialogHeader>
@@ -450,11 +493,19 @@ export const AiSqlCard: React.FC<{
                         <AlertDialogAction
                             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                             data-testid="ai-sql-write-confirm"
+                            disabled={
+                                !writeConfirmReady(
+                                    planState?.plan,
+                                    confirmValue,
+                                    undefined
+                                )
+                            }
                             onClick={() =>
                                 void executeSqlWrite(
                                     sessionKey,
                                     databaseType,
-                                    item.id
+                                    item.id,
+                                    confirmValue
                                 )
                             }
                         >

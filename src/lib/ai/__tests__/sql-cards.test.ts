@@ -53,10 +53,37 @@ import {
     proposeSql,
     rejectSqlQuery,
     requestSqlQuery,
-    writeFailure,
 } from '../sql-cards';
 import { getChat, resetChat, type SqlCardItem } from '../ai-chat-store';
 import { withoutResultRows } from '../chat-history';
+import type {
+    WriteOutcome,
+    WriteStatementResult,
+} from '@/lib/desktop/desktop-bridge';
+
+const outcome = (results: WriteStatementResult[]): WriteOutcome => ({
+    plan: {
+        statements: results.map((r, index) => ({
+            index,
+            statement: r.statement,
+            kind: 'dml',
+            dangers: [],
+            group: 0,
+        })),
+        groups: [{ transactional: true, indexes: results.map((_, i) => i) }],
+        notes: [],
+        rollbackable: true,
+        writes: true,
+        dangers: [],
+    },
+    results,
+    groups: [{ status: 'committed' }],
+    failed: false,
+    cancelled: false,
+    disconnected: false,
+    rolledBack: false,
+    effective: results.filter((r) => r.status === 'ok').length,
+});
 
 const KEY = 'p1';
 const PG = DatabaseType.POSTGRESQL;
@@ -235,17 +262,70 @@ describe('AI 的写入卡片', () => {
         );
         expect(cards()[0]).toMatchObject({ mode: 'write', status: 'confirm' });
         expect(bridge.write).not.toHaveBeenCalled();
-        bridge.write.mockResolvedValue({
-            statementCount: 1,
-            results: [
-                { statement: 'delete from t where id = 1', affectedRows: 1 },
-            ],
-        });
-        await executeSqlWrite(KEY, PG, cards()[0].id);
+        bridge.write.mockResolvedValue(
+            outcome([
+                {
+                    statement: 'delete from t where id = 1',
+                    status: 'ok',
+                    affectedRows: 1,
+                },
+            ])
+        );
+        await executeSqlWrite(KEY, PG, cards()[0].id, { dangers: true });
+        expect(bridge.write).toHaveBeenCalledWith(
+            expect.objectContaining({ confirm: { dangers: true } })
+        );
         expect(cards()[0]).toMatchObject({
             status: 'done',
             writeResults: [{ affectedRows: 1 }],
+            writeSummary: '已提交，共 1 条',
         });
+    });
+
+    it('中途出错整体回滚时卡片说明已全部回滚', async () => {
+        await proposeSql(KEY, PG, {
+            connection: '测试库',
+            sql: 'insert into t values (1); insert into t values (x)',
+        });
+        bridge.write.mockResolvedValue({
+            ...outcome([
+                { statement: 'insert into t values (1)', status: 'rolledBack' },
+                {
+                    statement: 'insert into t values (x)',
+                    status: 'error',
+                    error: 'column "x" does not exist',
+                },
+            ]),
+            failed: true,
+            rolledBack: true,
+        });
+        await executeSqlWrite(KEY, PG, cards()[0].id);
+        expect(cards()[0]).toMatchObject({
+            status: 'failed',
+            error: '第 2 条语句出错，已全部回滚，数据库没有改动',
+        });
+    });
+
+    it('取消执行时卡片状态为已取消', async () => {
+        await proposeSql(KEY, PG, {
+            connection: '测试库',
+            sql: 'update t set a = 1 where id = 1',
+        });
+        bridge.write.mockResolvedValue({
+            ...outcome([
+                {
+                    statement: 'update t set a = 1 where id = 1',
+                    status: 'error',
+                    error: '查询已取消',
+                },
+            ]),
+            failed: true,
+            cancelled: true,
+            rolledBack: true,
+        });
+        await executeSqlWrite(KEY, PG, cards()[0].id);
+        expect(cards()[0].status).toBe('cancelled');
+        expect(cards()[0].error).toContain('已取消');
     });
 
     it('生产连接或只读连接的写语句不出卡片', async () => {
@@ -261,13 +341,6 @@ describe('AI 的写入卡片', () => {
             isError: true,
         });
         expect(cards()).toHaveLength(0);
-    });
-
-    it('出错时说明哪些语句已经生效', () => {
-        expect(writeFailure(0, 1)).toBe('第 1 条语句出错');
-        expect(writeFailure(1, 3)).toBe(
-            '第 2 条语句出错，前 1 条已经生效，后面的没有执行'
-        );
     });
 });
 

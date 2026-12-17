@@ -40,6 +40,8 @@ import {
 } from '@/lib/desktop/query/query-run-store';
 import { queryConnection } from '@/lib/desktop/query/query-connection';
 import { withPassword } from '@/lib/desktop/password-prompt';
+import { needsProdConfirm } from '@/lib/desktop/query/prod-write';
+import { ProdWriteDialog } from '@/dialogs/write-confirm/prod-write-dialog';
 import {
     statementAt,
     statementRanges,
@@ -154,34 +156,57 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
         [databaseType]
     );
 
+    // 生产连接上的写语句，输入连接名后才执行。
+    const [prodPending, setProdPending] = useState<{
+        sql: string;
+        run: () => void;
+    }>();
+    const gateProd = useCallback(
+        async (sql: string, run: () => void) => {
+            if (!profile) return;
+            if (await needsProdConfirm(databaseType, profile, sql)) {
+                setProdPending({ sql, run });
+            } else {
+                run();
+            }
+        },
+        [databaseType, profile]
+    );
+
     const execute = useCallback(
         (scope: 'auto' | 'all') => {
             if (!profile) return;
             const picked = pickSql(scope);
             if (!picked) return;
             const { sql, offset, kind } = picked;
-            void withPassword(databaseType, profile, async () => {
-                await runQuery({
-                    tabId: tab.id,
-                    databaseType,
-                    connection: queryConnection(
-                        databaseType,
-                        profile,
-                        tab.database
-                    ),
-                    sql,
-                    scope: kind,
-                    offset,
-                    history: {
-                        connectionId: profile.id,
-                        connectionName: profile.name,
-                        ...(tab.database ? { database: tab.database } : {}),
-                    },
-                });
-                return getRun(tab.id)?.error;
-            });
+            void gateProd(
+                sql,
+                () =>
+                    void withPassword(databaseType, profile, async () => {
+                        await runQuery({
+                            tabId: tab.id,
+                            databaseType,
+                            connection: queryConnection(
+                                databaseType,
+                                profile,
+                                tab.database
+                            ),
+                            sql,
+                            scope: kind,
+                            offset,
+                            history: {
+                                connectionId: profile.id,
+                                connectionName: profile.name,
+                                ...(tab.database
+                                    ? { database: tab.database }
+                                    : {}),
+                            },
+                        });
+                        return getRun(tab.id)?.error;
+                    })
+            );
         },
-        [databaseType, profile, tab.id, tab.database, pickSql]
+        [databaseType, profile, tab.id, tab.database, pickSql, gateProd]
     );
 
     const explain = useCallback(
@@ -189,23 +214,26 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
             if (!profile) return;
             const picked = pickSql('auto');
             if (!picked) return;
-            void withPassword(databaseType, profile, async () => {
-                await explainQuery({
-                    tabId: tab.id,
-                    databaseType,
-                    connection: queryConnection(
+            const start = () =>
+                void withPassword(databaseType, profile, async () => {
+                    await explainQuery({
+                        tabId: tab.id,
                         databaseType,
-                        profile,
-                        tab.database
-                    ),
-                    sql: picked.sql,
-                    offset: picked.offset,
-                    analyze,
+                        connection: queryConnection(
+                            databaseType,
+                            profile,
+                            tab.database
+                        ),
+                        sql: picked.sql,
+                        offset: picked.offset,
+                        analyze,
+                    });
+                    return getRun(tab.id)?.error;
                 });
-                return getRun(tab.id)?.error;
-            });
+            if (analyze) void gateProd(picked.sql, start);
+            else start();
         },
-        [databaseType, profile, tab.id, tab.database, pickSql]
+        [databaseType, profile, tab.id, tab.database, pickSql, gateProd]
     );
 
     const format = useCallback(() => {
@@ -631,6 +659,17 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                     />
                 ) : null}
             </div>
+            <ProdWriteDialog
+                open={!!prodPending}
+                name={profile?.name ?? ''}
+                sql={prodPending?.sql ?? ''}
+                onCancel={() => setProdPending(undefined)}
+                onConfirm={() => {
+                    const pending = prodPending;
+                    setProdPending(undefined);
+                    pending?.run();
+                }}
+            />
         </div>
     );
 };

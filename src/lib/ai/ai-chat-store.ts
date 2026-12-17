@@ -77,8 +77,12 @@ export interface SqlCardItem {
     result?: AiQueryResult;
     writeResults?: (AiQueryResult & {
         statement: string;
+        /** 旧记录没有；rolledBack 为执行过但已回滚，skipped 为没有执行 */
+        status?: 'ok' | 'error' | 'skipped' | 'rolledBack';
         affectedRows?: number;
     })[];
+    /** 写入执行完的总结，如“已提交”“已全部回滚” */
+    writeSummary?: string;
     /** 发给模型的内容 */
     modelText?: string;
     sentData?: boolean;

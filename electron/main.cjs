@@ -12,7 +12,7 @@ const {
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { fetchMetadata, executeStatements } = require('./db/index.cjs');
+const { fetchMetadata } = require('./db/index.cjs');
 const {
     closeOwner: closeOwnerSessions,
     closeAll: closeAllSessions,
@@ -286,15 +286,6 @@ if (cliArgs) {
                 connection: withSavedPassword(request?.connection),
             });
         });
-        ipcMain.handle('db:execute', async (event, request) => {
-            if (!isInternal(event.senderFrame?.url ?? ''))
-                throw new Error('Forbidden');
-            return executeStatements({
-                ...request,
-                connection: withSavedPassword(request?.connection),
-            });
-        });
-
         registerConnectionSecretsIpc(ipcMain, guardInternal);
         registerQueryIpc(ipcMain, guardInternal, {
             withSavedPassword,

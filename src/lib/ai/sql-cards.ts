@@ -1,5 +1,11 @@
 import type { DatabaseType } from '@/lib/domain/database-type';
-import { desktopBridge } from '@/lib/desktop/desktop-bridge';
+import {
+    desktopBridge,
+    type WriteConfirm,
+    type WriteEstimates,
+    type WritePlan,
+} from '@/lib/desktop/desktop-bridge';
+import { writeOutcomeText } from '@/lib/desktop/write-outcome';
 import { cleanIpcError, loadProfiles } from '@/lib/desktop/connection-profiles';
 import { toProjectConnection } from '@/lib/desktop/project/project-file';
 import { isAuthFailure, withPassword } from '@/lib/desktop/password-prompt';
@@ -205,21 +211,44 @@ export const proposeSql = async (
     };
 };
 
-/** 语句逐条自动提交：出错那条之前的已经生效，之后的没有执行。 */
-export const writeFailure = (index: number, count: number) =>
-    [
-        `第 ${index + 1} 条语句出错`,
-        index > 0 ? `前 ${index} 条已经生效` : '',
-        index + 1 < count ? '后面的没有执行' : '',
-    ]
-        .filter(Boolean)
-        .join('，');
+/** 写入卡片的执行方案和估算影响行数；要连接数据库，需要时先问密码。 */
+export const planSqlWrite = async (
+    databaseType: DatabaseType,
+    item: SqlCardItem
+): Promise<
+    { plan: WritePlan; estimates: WriteEstimates } | { error: string }
+> => {
+    const bridge = desktopBridge?.aiQuery;
+    const profile = profileOf(databaseType, item);
+    if (!bridge) return { error: '当前环境不能连接数据库' };
+    if (!profile) return { error: '这个连接已经删除' };
+    let out:
+        | { plan: WritePlan; estimates: WriteEstimates }
+        | { error: string }
+        | undefined;
+    await withPassword(databaseType, profile, async () => {
+        try {
+            out = await bridge.plan({
+                ...aiQueryTarget(databaseType, profile),
+                sql: item.sql,
+            });
+            return undefined;
+        } catch (error) {
+            const message = cleanIpcError(error);
+            if (isAuthFailure(message)) return message;
+            out = { error: message };
+            return undefined;
+        }
+    });
+    return out ?? { error: '没有填写密码，不能生成执行方案' };
+};
 
-/** 用户在二次确认后执行写入卡片。 */
+/** 用户在确认框里核对执行方案后执行写入卡片。 */
 export const executeSqlWrite = async (
     key: string,
     databaseType: DatabaseType,
-    itemId: string
+    itemId: string,
+    confirm: WriteConfirm = {}
 ) => {
     const item = findSqlCard(key, itemId);
     const bridge = desktopBridge?.aiQuery;
@@ -241,16 +270,19 @@ export const executeSqlWrite = async (
                 ...aiQueryTarget(databaseType, profile),
                 cardId: itemId,
                 sql: item.sql,
+                confirm,
             });
             finished = true;
-            const failedAt = out.results.findIndex((r) => r.error);
+            const summary = writeOutcomeText(out);
             updateSqlCard(key, itemId, {
-                status: failedAt >= 0 ? 'failed' : 'done',
+                status: out.failed
+                    ? out.cancelled
+                        ? 'cancelled'
+                        : 'failed'
+                    : 'done',
                 writeResults: out.results,
-                error:
-                    failedAt >= 0
-                        ? writeFailure(failedAt, out.statementCount)
-                        : undefined,
+                writeSummary: out.failed ? undefined : summary,
+                error: out.failed ? summary : undefined,
             });
             return undefined;
         } catch (error) {

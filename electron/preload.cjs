@@ -34,7 +34,12 @@ ipcRenderer.on('export:progress', (_event, payload) => {
 contextBridge.exposeInMainWorld('chartdbDesktop', {
     fetchMetadata: (request) =>
         ipcRenderer.invoke('db:fetch-metadata', request),
-    executeStatements: (request) => ipcRenderer.invoke('db:execute', request),
+    write: {
+        plan: (request) => ipcRenderer.invoke('db:write-plan', request),
+        estimate: (request) => ipcRenderer.invoke('db:write-estimate', request),
+        execute: (request) => ipcRenderer.invoke('db:write-execute', request),
+        cancel: (request) => ipcRenderer.invoke('db:write-cancel', request),
+    },
     cliInstall: {
         status: () => ipcRenderer.invoke('cli-install:status'),
         install: () => ipcRenderer.invoke('cli-install:install'),
@@ -88,6 +93,7 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         schema: (request) => ipcRenderer.invoke('ai-query:schema', request),
         check: (request) => ipcRenderer.invoke('ai-query:check', request),
         run: (request) => ipcRenderer.invoke('ai-query:run', request),
+        plan: (request) => ipcRenderer.invoke('ai-query:plan', request),
         write: (request) => ipcRenderer.invoke('ai-query:write', request),
         explain: (request) => ipcRenderer.invoke('ai-query:explain', request),
         cancel: (request) => ipcRenderer.invoke('ai-query:cancel', request),
