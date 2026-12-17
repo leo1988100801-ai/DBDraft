@@ -1,8 +1,10 @@
 // AI 助手对数据库的操作。只用于勾选了“允许 AI 使用”的连接，授权由主进程按连接现在的
 // 地址、账号、环境和只读设置核对；每次执行用单独的会话，执行完就关闭，不占用查询标签。
+const { randomUUID } = require('node:crypto');
 const { executeQuery } = require('./query.cjs');
+const { explainQuery } = require('./explain.cjs');
 const { closeTab, cancelTab } = require('./sessions.cjs');
-const { splitStatements } = require('./sql-split.cjs');
+const { splitStatements, firstKeyword } = require('./sql-split.cjs');
 const { assertReadOnly } = require('./readonly.cjs');
 const { listChildren } = require('./catalog.cjs');
 const { explainAuthError } = require('./connection.cjs');
@@ -158,10 +160,44 @@ function createAiQuery({ getGrants, withSavedPassword }) {
         };
     }
 
+    /** 只看执行计划，不实际执行；写语句也只取计划。用只读的临时会话，用完关闭。 */
+    async function explain({ owner, databaseType, connection, guard, sql }) {
+        access(connection, guard);
+        const [first] = splitStatements(String(sql ?? ''), databaseType);
+        if (
+            first &&
+            ['EXPLAIN', 'ANALYZE', 'DESCRIBE', 'DESC'].includes(
+                firstKeyword(first, databaseType)
+            )
+        ) {
+            throw new Error(
+                'sql 里不要写 EXPLAIN：explain_query 只取执行计划，不支持 ANALYZE 实际执行，写语句也不能实际执行。请只传语句本身。'
+            );
+        }
+        const tabId = `ai-explain-${randomUUID()}`;
+        try {
+            return await explainQuery({
+                owner,
+                tabId,
+                databaseType,
+                connection: withSavedPassword({
+                    ...connection,
+                    readOnly: true,
+                }),
+                sql: String(sql ?? ''),
+                analyze: false,
+            });
+        } catch (error) {
+            throw explainAuthError(error);
+        } finally {
+            await closeTab(owner, tabId).catch(() => {});
+        }
+    }
+
     const cancel = async ({ owner, cardId }) =>
         cancelTab(owner, tabIdOf(cardId));
 
-    return { access, schema, check, run, write, cancel };
+    return { access, schema, check, run, write, explain, cancel };
 }
 
 function toCardResult(r) {

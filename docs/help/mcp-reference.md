@@ -52,6 +52,7 @@
 | [`list_connections`](#list_connections) | 可用连接 | 是 | 列出本项目里允许命令行使用的数据库连接：名称、数据库类型、环境（dev 开发 / test 测试 / staging 预发 / prod 生产）、是否只读、默认库；不含地址和账号 |
 | [`get_db_schema`](#get_db_schema) | 真实库结构 | 是 | 读取真实数据库的结构（不是关系图），用连接的默认库 |
 | [`run_query`](#run_query) | 只读查询 | 是 | 在允许命令行使用的连接上执行一条只读查询（SELECT、SHOW、DESCRIBE、不带 ANALYZE 的 EXPLAIN），任何连接都不执行写语句和 DDL |
+| [`explain_query`](#explain_query) | 执行计划 | 是 | 看一条语句在真实库上的执行计划（EXPLAIN，不带 ANALYZE）：只让数据库给出计划，不执行语句，不会改数据，UPDATE、DELETE 也只看计划（ClickHouse 只能看查询） |
 | [`export_query`](#export_query) | 导出查询结果 | 否 | 执行一条只读查询，把全部结果流式写到文件，不返回行 |
 | [`compare_db`](#compare_db) | 与数据库比较 | 是 | 比较设计（关系图）与真实库，返回有差异的表、字段，以及把库改成设计的增量 DDL |
 | [`export_ddl`](#export_ddl) | 导出建表语句 | 否 | 导出建表 DDL，与 DBDraft 界面“导出 SQL”的结果相同 |
@@ -134,6 +135,16 @@
 | `sql` | string | 是 | 一条只读语句 |
 | `summary` | string | 否 | 一句话说明这条查询查什么 |
 | `limit` | number | 否 | 最多返回几行，默认 200，最多 1000 |
+| `project` | string | 否 | 项目文件（.dbm）路径，建议写绝对路径；启动 dbdraft mcp 时用 --project 指定过可以不传 |
+
+### explain_query
+
+执行计划（只读）。看一条语句在真实库上的执行计划（EXPLAIN，不带 ANALYZE）：只让数据库给出计划，不执行语句，不会改数据，UPDATE、DELETE 也只看计划（ClickHouse 只能看查询）。返回缩进的步骤树文字：每步的操作、表或索引、估算行数和成本，全表扫描标为 [全表扫描]，fullScans 为全表扫描的步数。查询慢、要判断有没有走索引或该加什么索引时用；不要为此用 run_query 执行 EXPLAIN ANALYZE。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `connection` | string | 是 | list_connections 返回的可用连接名 |
+| `sql` | string | 是 | 一条语句 |
 | `project` | string | 否 | 项目文件（.dbm）路径，建议写绝对路径；启动 dbdraft mcp 时用 --project 指定过可以不传 |
 
 ### export_query

@@ -31,7 +31,11 @@ import {
     requestPluginInstall,
 } from '@/lib/ai/plugin-install';
 import { getProjectAi } from '@/lib/desktop/project/project-store';
-import { getDbSchemaTool, listConnectionsTool } from '@/lib/ai/db-tools';
+import {
+    explainQueryTool,
+    getDbSchemaTool,
+    listConnectionsTool,
+} from '@/lib/ai/db-tools';
 import { searchSchemaTool } from '@/lib/ai/schema-search';
 import { loadDbState } from '@/lib/ai/schema-map-db';
 import {
@@ -130,6 +134,7 @@ export const AiToolHost: React.FC<{ sessionKey: string }> = ({
                 > = {
                     list_connections: (type) => listConnectionsTool(type),
                     get_db_schema: getDbSchemaTool,
+                    explain_query: explainQueryTool,
                     run_query: (type, input) =>
                         requestSqlQuery(sessionKey, type, input),
                     propose_sql: (type, input) =>

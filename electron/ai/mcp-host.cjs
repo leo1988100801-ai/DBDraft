@@ -389,6 +389,19 @@ TOOLS.push(
         },
     },
     {
+        name: 'explain_query',
+        description:
+            '看一条语句在真实库上的执行计划（EXPLAIN，不带 ANALYZE）：只让数据库给出计划，不执行语句，不需要用户确认，也不会改数据，UPDATE、DELETE 也只看计划（ClickHouse 只能看查询）。返回缩进的步骤树：每步的操作、表或索引、估算行数和成本，全表扫描会标出。用户问查询慢不慢、有没有走索引、该加什么索引时先调用；不要为此用 run_query 执行 EXPLAIN ANALYZE。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                connection: connectionArg,
+                sql: { type: 'string', description: '一条语句' },
+            },
+            required: ['connection', 'sql'],
+        },
+    },
+    {
         name: 'run_query',
         description:
             '在允许 AI 使用的连接上执行一条只读查询（SELECT、SHOW、DESCRIBE、不带 ANALYZE 的 EXPLAIN），写语句会被拦截。用户在卡片上确认后才执行（连接开启了自动执行时直接执行），也可能拒绝；结果显示在用户的卡片里。返回给你的默认只有列名、行数和报错，连接开启了“发送样本行”时才带前几行。查明细时加 LIMIT（建议不超过 200 行），统计用聚合。报错时根据错误修正后再调用，不要重复提交相同的语句。',

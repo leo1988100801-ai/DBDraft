@@ -107,7 +107,7 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 MCP 提供 14 个工具（参数见 [MCP 工具参考](./mcp-reference.md)）：
 
 - 读设计：`get_diagram_overview`、`get_tables`、`search_schema`、`search_memory`、`get_rules`，与 DBDraft 内置 AI 的同名工具相同；
-- 连库：`list_connections`、`get_db_schema`、`run_query`（默认返回 200 行，最多 1000 行）、`export_query`（全部结果导出到文件）、`compare_db`；
+- 连库：`list_connections`、`get_db_schema`、`run_query`（默认返回 200 行，最多 1000 行）、`explain_query`（只看执行计划，不执行语句）、`export_query`（全部结果导出到文件）、`compare_db`；
 - 导出和项目：`export_ddl`、`export_dict`、`new_project`、`open_project`。
 
 限制与命令行相同。没有修改关系图、写库和加连接的工具；连接列表和新建结果里不含地址和账号。

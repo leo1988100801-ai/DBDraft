@@ -16,6 +16,7 @@ import {
 } from '@/lib/desktop/connection-profiles';
 import { toProjectConnection } from '@/lib/desktop/project/project-file';
 import type { AiToolResult } from './ai-tools';
+import { planToText } from './plan-text';
 
 export interface AiConnection {
     profile: ConnectionProfile;
@@ -162,6 +163,31 @@ export const splitTableName = (
         return { database: parts.pop() ?? defaults.database, schema, name };
     }
     return { database: parts.pop() ?? defaults.database, name };
+};
+
+/** 看一条语句的执行计划；只取计划不执行，写语句也不会改数据。 */
+export const explainQueryTool = async (
+    databaseType: DatabaseType,
+    args: Record<string, unknown>
+): Promise<AiToolResult> => {
+    const bridge = desktopBridge?.aiQuery;
+    if (!bridge) return { text: '当前环境不能连接数据库', isError: true };
+    const sql = typeof args.sql === 'string' ? args.sql.trim() : '';
+    if (!sql) return { text: 'sql 不能为空', isError: true };
+    const found = await findAiConnection(databaseType, args.connection);
+    if ('error' in found) return { text: found.error, isError: true };
+    try {
+        const result = await bridge.explain({
+            ...aiQueryTarget(databaseType, found.profile),
+            sql,
+        });
+        return {
+            text: planToText(result),
+            ...(result.error ? { isError: true } : {}),
+        };
+    } catch (error) {
+        return { text: cleanIpcError(error), isError: true };
+    }
 };
 
 export const getDbSchemaTool = async (

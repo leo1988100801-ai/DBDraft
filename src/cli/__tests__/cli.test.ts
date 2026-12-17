@@ -247,6 +247,46 @@ const host = (files: Record<string, string>, cwd = 'd:/work'): CliHost => ({
         queryRequests.push({ ...request, connection: connection.name });
         return { rows: sampleRows.length, bytes: 99, ms: 30 };
     },
+    explain: async ({ connection, ...request }) => {
+        queryRequests.push({ ...request, connection: connection.name });
+        if (/^\s*bad/i.test(request.sql)) {
+            return {
+                statement: request.sql,
+                analyze: false,
+                ms: 1,
+                error: '语法错误',
+            };
+        }
+        return {
+            statement: request.sql,
+            analyze: false,
+            ms: 5,
+            format: 'json',
+            root: {
+                label: 'Hash Join',
+                rows: 120,
+                cost: 35.5,
+                details: ['Hash Cond: (a.role_id = b.role_id)'],
+                children: [
+                    {
+                        label: 'Seq Scan',
+                        object: 'auth_role',
+                        rows: 20000,
+                        fullScan: true,
+                        details: [],
+                        children: [],
+                    },
+                    {
+                        label: 'Index Scan',
+                        object: 'auth_user_role_pkey',
+                        rows: 3,
+                        details: [],
+                        children: [],
+                    },
+                ],
+            },
+        };
+    },
     resolvePath: (base, target) =>
         target === '..'
             ? base.replace(/\/[^/]*$/, '')
@@ -564,6 +604,45 @@ describe('命令行', () => {
         ]);
         expect(out.sql).toBeUndefined();
         expect(written['d:/work/变更.sql']).toContain('ALTER TABLE');
+    });
+
+    it('explain：只用授权连接，返回缩进的计划文字和全表扫描数', async () => {
+        queryRequests.length = 0;
+        expect(
+            (await run(['explain', 'select 1', '--conn', '生产库'])).code
+        ).toBe(3);
+        expect((await run(['explain', '--conn', '测试库'])).code).toBe(2);
+        expect(queryRequests).toEqual([]);
+
+        const result = await json([
+            'explain',
+            'update auth_role set role_name = 1',
+            '--conn',
+            '测试库',
+        ]);
+        expect(result).toMatchObject({
+            connection: '测试库',
+            database: 'risk',
+            ms: 5,
+            fullScans: 1,
+        });
+        expect(result.plan).toContain('全表扫描 1 处');
+        expect(result.plan).toContain('- Hash Join (估算 120 行，成本 35.5)');
+        expect(result.plan).toContain(
+            '  - Seq Scan on auth_role (估算 20K 行) [全表扫描]'
+        );
+        expect(result.plan).toContain('    Hash Cond:');
+        expect(queryRequests[0]).toEqual({
+            scope: 'project-proj1',
+            projectId: 'proj1',
+            connection: '测试库',
+            databaseType: 'postgresql',
+            sql: 'update auth_role set role_name = 1',
+        });
+
+        const bad = await run(['explain', 'bad sql', '--conn', '测试库']);
+        expect(bad.code).not.toBe(0);
+        expect(bad.stderr).toContain('语法错误');
     });
 
     it('query：只用授权连接，限制行数，--out 按扩展名导出', async () => {
@@ -1215,6 +1294,7 @@ describe('dbdraft mcp', () => {
                 'list_connections',
                 'get_db_schema',
                 'run_query',
+                'explain_query',
                 'new_project',
                 'export_query',
             ])
@@ -1310,6 +1390,29 @@ describe('dbdraft mcp', () => {
             },
         ]);
         expect(JSON.stringify(data)).not.toMatch(/10\.0\.0|reader/);
+    });
+
+    it('执行计划：返回计划文字，未授权连接被拒绝', async () => {
+        queryRequests.length = 0;
+        const s = session();
+        const r = await call(s, 'explain_query', {
+            connection: '测试库',
+            sql: 'select * from auth_role',
+        });
+        expect(r.isError).toBe(false);
+        const data = JSON.parse(r.text);
+        expect(data.fullScans).toBe(1);
+        expect(data.plan).toContain('[全表扫描]');
+        expect(queryRequests.at(-1)).toMatchObject({
+            sql: 'select * from auth_role',
+            connection: '测试库',
+        });
+        const denied = await call(s, 'explain_query', {
+            connection: '生产库',
+            sql: 'select 1',
+        });
+        expect(denied.isError).toBe(true);
+        expect(denied.text).toContain('允许命令行使用');
     });
 
     it('查询：默认 200 行、最多 1000 行，写语句和未授权连接被拒绝', async () => {

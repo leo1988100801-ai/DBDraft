@@ -261,6 +261,10 @@ export interface AiQueryBridge {
             affectedRows?: number;
         })[];
     }>;
+    /** 只取执行计划，不实际执行 */
+    explain: (
+        request: AiQueryTarget & { sql: string }
+    ) => Promise<ExplainResult>;
     cancel: (request: {
         cardId: string;
     }) => Promise<{ status: 'idle' | 'cancelled' | 'forced' }>;

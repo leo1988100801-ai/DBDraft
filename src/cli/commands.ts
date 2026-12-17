@@ -3,7 +3,7 @@ import { searchSchema } from '@/lib/ai/schema-search';
 import type { ProjectSchemaMapEntry } from '@/lib/desktop/project/project-file';
 import { agentInit } from './agent-commands';
 import { CliError, EXIT, type CliOptionDef } from './args';
-import { diff, query, schema } from './db-commands';
+import { diff, explain, query, schema } from './db-commands';
 import { ddl, dict } from './export-commands';
 import { PROJECT_FILE_COMMANDS } from './project-commands';
 import type { CliHost } from './host';
@@ -317,6 +317,7 @@ export const PROJECT_COMMANDS: CliCommand[] = [
     schema,
     diff,
     query,
+    explain,
     ...PROJECT_FILE_COMMANDS,
     agentInit,
 ];

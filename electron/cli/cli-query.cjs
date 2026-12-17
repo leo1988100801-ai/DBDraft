@@ -2,11 +2,12 @@
 // 执行完就关闭。导出时用游标读出全部行写进文件，不受 --limit 限制。
 const { randomUUID } = require('node:crypto');
 const { runInTab, cancelTab, closeTab } = require('../db/sessions.cjs');
-const { splitStatements } = require('../db/sql-split.cjs');
+const { splitStatements, firstKeyword } = require('../db/sql-split.cjs');
 const { assertReadOnly } = require('../db/readonly.cjs');
 const { convertRows } = require('../db/convert.cjs');
 const { explainAuthError } = require('../db/connection.cjs');
 const { streamQueryToFile, cancelExport } = require('../db/export/jobs.cjs');
+const { explainQuery } = require('../db/explain.cjs');
 
 const OWNER = 'cli';
 const BATCH_ROWS = 1000;
@@ -87,6 +88,43 @@ async function runQuery({ databaseType, connection, sql, limit }) {
     }
 }
 
+/** 只取执行计划（不带 ANALYZE，不执行语句），用只读的临时会话，用完关闭。 */
+async function explainSql({ databaseType, connection, sql }) {
+    const [first] = splitStatements(String(sql ?? ''), databaseType);
+    if (
+        first &&
+        ['EXPLAIN', 'ANALYZE', 'DESCRIBE', 'DESC'].includes(
+            firstKeyword(first, databaseType)
+        )
+    ) {
+        throw withExit(
+            '只传语句本身，不要写 EXPLAIN：explain 只取执行计划，不支持 ANALYZE 实际执行',
+            2
+        );
+    }
+    const tabId = `explain-${randomUUID()}`;
+    const job = { kind: 'query', tabId, cancelled: false };
+    running = job;
+    try {
+        const result = await explainQuery({
+            owner: OWNER,
+            tabId,
+            databaseType,
+            connection: { ...connection, readOnly: true },
+            sql: String(sql ?? ''),
+            analyze: false,
+        });
+        if (result.error) throw new Error(result.error);
+        return result;
+    } catch (error) {
+        if (job.cancelled) throw new Error('已取消');
+        throw explainAuthError(error);
+    } finally {
+        running = null;
+        await closeTab(OWNER, tabId).catch(() => {});
+    }
+}
+
 async function exportQuery({
     databaseType,
     connection,
@@ -126,4 +164,10 @@ async function cancelRunning() {
     }
 }
 
-module.exports = { checkSql, runQuery, exportQuery, cancelRunning };
+module.exports = {
+    checkSql,
+    runQuery,
+    explainSql,
+    exportQuery,
+    cancelRunning,
+};

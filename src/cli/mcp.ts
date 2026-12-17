@@ -381,6 +381,29 @@ const TOOLS: McpTool[] = [
             ]),
     },
     {
+        name: 'explain_query',
+        title: '执行计划',
+        description:
+            '看一条语句在真实库上的执行计划（EXPLAIN，不带 ANALYZE）：只让数据库给出计划，不执行语句，不会改数据，UPDATE、DELETE 也只看计划（ClickHouse 只能看查询）。返回缩进的步骤树文字：每步的操作、表或索引、估算行数和成本，全表扫描标为 [全表扫描]，fullScans 为全表扫描的步数。查询慢、要判断有没有走索引或该加什么索引时用；不要为此用 run_query 执行 EXPLAIN ANALYZE。',
+        inputSchema: withProject(
+            {
+                connection: connectionArg,
+                sql: { type: 'string', description: '一条语句' },
+            },
+            ['connection', 'sql']
+        ),
+        readOnly: true,
+        call: (input, ctx) =>
+            cli(ctx, [
+                'explain',
+                ...projectFlag(ctx),
+                '--conn',
+                requireText(input, 'connection'),
+                '--',
+                requireText(input, 'sql'),
+            ]),
+    },
+    {
         name: 'export_query',
         title: '导出查询结果',
         description:

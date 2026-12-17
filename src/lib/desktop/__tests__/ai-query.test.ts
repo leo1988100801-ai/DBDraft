@@ -204,6 +204,28 @@ describe('AI 查询：授权和语句检查', () => {
         ).rejects.toThrow('该连接为只读');
     });
 
+    it('执行计划：要求授权，多条语句和 ClickHouse 写语句不连接数据库就拒绝', async () => {
+        const denied = make({ ai: false });
+        await expect(denied.ai.explain(request())).rejects.toThrow(
+            '没有允许 AI 使用'
+        );
+        const { ai } = make({ ai: true });
+        await expect(
+            ai.explain(request({ sql: 'select 1; select 2' }))
+        ).rejects.toThrow('一次只能分析一条');
+        await expect(
+            ai.explain(
+                request({
+                    databaseType: 'clickhouse',
+                    sql: 'alter table t delete where 1',
+                })
+            )
+        ).rejects.toThrow('只能分析查询语句');
+        await expect(
+            ai.explain(request({ sql: 'explain analyze select 1' }))
+        ).rejects.toThrow('不支持 ANALYZE 实际执行');
+    });
+
     it('卡片标识要合法', async () => {
         const { ai } = make({ ai: true });
         await expect(ai.cancel({ owner: 1, cardId: '../x' })).rejects.toThrow(

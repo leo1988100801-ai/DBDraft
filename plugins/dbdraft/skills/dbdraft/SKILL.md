@@ -30,6 +30,7 @@ DBDraft 是数据库表结构设计工具。项目文件（`.dbm`）里有表结
 | `list_connections` | `info` | 项目里的连接和本机是否可用 |
 | `get_db_schema` | `schema` | 真实库的结构 |
 | `run_query` | `query` | 执行一条只读查询 |
+| `explain_query` | `explain` | 看执行计划，不执行语句 |
 | `export_query` | `query --out` | 把查询的全部结果导出到文件 |
 | `compare_db` | `diff` | 比较设计与真实库，给出增量 DDL |
 | `export_ddl`、`export_dict` | `ddl`、`dict` | 导出建表 DDL、Word 数据字典 |

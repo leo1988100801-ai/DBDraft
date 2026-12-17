@@ -1,3 +1,4 @@
+import type { ExplainResult } from '@/lib/desktop/desktop-bridge';
 import type { ProjectConnection } from '@/lib/desktop/project/project-file';
 import type { Diagram } from '@/lib/domain/diagram';
 import type { AgentEnv, McpCommand } from './agent-targets';
@@ -55,6 +56,8 @@ export interface CliHost extends CliProjectHost {
             options?: Record<string, unknown>;
         }
     ) => Promise<{ rows: number; bytes: number; ms: number; full?: boolean }>;
+    /** 只取一条语句的执行计划（不带 ANALYZE，不执行）；同样记进执行历史。 */
+    explain?: (request: CliQueryRequest) => Promise<ExplainResult>;
     /** 停下正在执行的查询或导出（dbdraft mcp 收到取消通知时）。 */
     cancelRunning?: () => void;
 }

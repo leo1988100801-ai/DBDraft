@@ -81,6 +81,8 @@ const toolTitle = (name: string, args: string) => {
                 .join('.');
             return `读取真实库结构（${String(a.connection ?? '')}）${tables ? `：${tables}` : where ? `：${where}` : ''}`;
         }
+        case 'explain_query':
+            return `查看执行计划（${String(a.connection ?? '')}）`;
         case 'run_query':
             return `查询：${String(a.summary ?? '')}`;
         case 'propose_sql':

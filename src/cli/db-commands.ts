@@ -1,4 +1,5 @@
 import { tableDetails } from '@/lib/ai/ai-tools';
+import { countFullScans, planToText } from '@/lib/ai/plan-text';
 import { loadFromDatabaseMetadata } from '@/lib/data/import-metadata/import';
 import { loadDatabaseMetadata } from '@/lib/data/import-metadata/metadata-types/database-metadata';
 import { importMetadataScripts } from '@/lib/data/import-metadata/scripts/scripts';
@@ -207,6 +208,72 @@ const textTable = (names: string[], rows: unknown[][]) => {
     ].join('\n');
 };
 
+const SQL_FILE = {
+    name: 'sql-file',
+    value: '<文件.sql>',
+    description: '从文件读 SQL（语句复杂、引号难转义时用）',
+};
+
+const readSql = ({ host, options, positionals }: CliContext, cmd: string) => {
+    const sqlFile = str(options['sql-file']);
+    if (sqlFile && positionals.length) {
+        throw new CliError('SQL 和 --sql-file 只能写一个', EXIT.USAGE);
+    }
+    const sql = sqlFile
+        ? host.readText(host.resolvePath(host.cwd, sqlFile))
+        : positionals.join(' ');
+    if (!sql.trim()) {
+        throw new CliError(
+            `请写 SQL，如 dbdraft ${cmd} "select 1" --conn 测试库`,
+            EXIT.USAGE
+        );
+    }
+    return sql;
+};
+
+export const explain: CliCommand = {
+    name: 'explain',
+    summary:
+        '看一条语句在真实库上的执行计划（不带 ANALYZE，不执行语句）；写语句也只看计划，ClickHouse 只能看查询',
+    project: true,
+    args: [
+        {
+            name: 'SQL',
+            description: '一条语句，含空格时加引号；也可以用 --sql-file',
+        },
+    ],
+    options: [CONN, SQL_FILE],
+    output: '{ connection, database, ms, plan, fullScans }；plan 是缩进的步骤树文字（操作、表或索引、估算行数和成本，全表扫描标为 [全表扫描]），解析不了时是数据库返回的原文',
+    examples: [
+        'dbdraft explain "select * from orders where user_id = 42" --conn 测试库',
+        'dbdraft explain --sql-file 统计.sql --conn 测试库',
+    ],
+    run: async (ctx) => {
+        const sql = readSql(ctx, 'explain');
+        const { p, databaseType, connection } = directProject(ctx);
+        if (!ctx.host.explain) throw new CliError('当前环境不能连接数据库');
+        const result = await ctx.host.explain({
+            scope: `project-${p.file.id}`,
+            projectId: p.file.id,
+            connection,
+            databaseType,
+            sql,
+        });
+        if (result.error) throw new CliError(`执行计划出错：${result.error}`);
+        const plan = planToText(result);
+        return {
+            data: {
+                connection: connection.name,
+                database: connection.database || undefined,
+                ms: result.ms,
+                plan,
+                fullScans: countFullScans(result.root),
+            },
+            text: plan,
+        };
+    },
+};
+
 export const query: CliCommand = {
     name: 'query',
     summary:
@@ -220,11 +287,7 @@ export const query: CliCommand = {
     ],
     options: [
         CONN,
-        {
-            name: 'sql-file',
-            value: '<文件.sql>',
-            description: '从文件读 SQL（语句复杂、引号难转义时用）',
-        },
+        SQL_FILE,
         {
             name: 'limit',
             value: '<行数>',
@@ -244,20 +307,8 @@ export const query: CliCommand = {
         'dbdraft query --sql-file 统计.sql --conn 测试库 --format table',
     ],
     run: async (ctx) => {
-        const { host, options, positionals } = ctx;
-        const sqlFile = str(options['sql-file']);
-        if (sqlFile && positionals.length) {
-            throw new CliError('SQL 和 --sql-file 只能写一个', EXIT.USAGE);
-        }
-        const sql = sqlFile
-            ? host.readText(host.resolvePath(host.cwd, sqlFile))
-            : positionals.join(' ');
-        if (!sql.trim()) {
-            throw new CliError(
-                '请写要执行的 SQL，如 dbdraft query "select 1" --conn 测试库',
-                EXIT.USAGE
-            );
-        }
+        const { host, options } = ctx;
+        const sql = readSql(ctx, 'query');
         const file = outputPath(host, options);
         const target = file ? exportFormatOf(file) : undefined;
         const limit = parseLimit(options.limit);

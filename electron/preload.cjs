@@ -89,6 +89,7 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         check: (request) => ipcRenderer.invoke('ai-query:check', request),
         run: (request) => ipcRenderer.invoke('ai-query:run', request),
         write: (request) => ipcRenderer.invoke('ai-query:write', request),
+        explain: (request) => ipcRenderer.invoke('ai-query:explain', request),
         cancel: (request) => ipcRenderer.invoke('ai-query:cancel', request),
     },
     catalog: {

@@ -21,7 +21,12 @@ const {
     touchRecent,
     projectSummary,
 } = require('../projects.cjs');
-const { runQuery, exportQuery, cancelRunning } = require('./cli-query.cjs');
+const {
+    runQuery,
+    explainSql,
+    exportQuery,
+    cancelRunning,
+} = require('./cli-query.cjs');
 const { addCliHistory } = require('./cli-history.cjs');
 const { agentEnv, serverCommand } = require('./agent-install.cjs');
 
@@ -225,6 +230,19 @@ function createHost() {
                         limit: request.limit,
                     }),
                 (result) => ({ rows: result.rows.length })
+            );
+        },
+        explain: (request) => {
+            const connection = cliConnection(request.scope, request.connection);
+            return recorded(
+                { ...request, sql: `EXPLAIN ${request.sql}` },
+                () =>
+                    explainSql({
+                        databaseType: request.databaseType,
+                        connection,
+                        sql: request.sql,
+                    }),
+                () => ({})
             );
         },
         exportQuery: (request) => {

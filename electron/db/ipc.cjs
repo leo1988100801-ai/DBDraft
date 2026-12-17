@@ -246,6 +246,13 @@ function registerAiQueryIpc(ipcMain, guard, { withSavedPassword, getGrants }) {
             sql: String(request?.sql ?? ''),
         });
     });
+    ipcMain.handle('ai-query:explain', async (event, request) => {
+        guard(event);
+        return ai.explain({
+            ...common(event, request),
+            sql: String(request?.sql ?? ''),
+        });
+    });
     ipcMain.handle('ai-query:cancel', async (event, request) => {
         guard(event);
         return {

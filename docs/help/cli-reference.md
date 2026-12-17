@@ -46,11 +46,12 @@
 | [`schema`](#schema) | 读取真实库的结构：不写表名时列出全部表，写表名时给出字段、索引和关系 |
 | [`diff`](#diff) | 比较设计与真实库，输出差异和把库改成设计的增量 DDL（只输出，不执行） |
 | [`query`](#query) | 在真实库上执行一条只读查询（任何连接都不执行写语句）；--out 把全部结果导出到文件 |
+| [`explain`](#explain) | 看一条语句在真实库上的执行计划（不带 ANALYZE，不执行语句）；写语句也只看计划，ClickHouse 只能看查询 |
 | [`new`](#new) | 新建项目：空白、从建表语句（--from-ddl）或从数据库读结构（--from-conn） |
 | [`conn`](#conn) | 管理项目里的连接。conn add：加一个连接，密码只能在终端里输入；加好后要在 DBDraft 里勾选“允许命令行使用” |
 | [`open`](#open) | 用 DBDraft 图形界面打开项目（已经开着时在现有窗口里打开） |
 | [`agent-init`](#agent-init) | 在项目所在目录的 AGENTS.md 里写入 DBDraft 段落（项目文件、数据库类型、业务域、连接名），让在这个目录工作的 Agent 知道怎么用 DBDraft；原有内容不变，重复执行只更新这一段 |
-| [`mcp`](#mcp) | 以 MCP 服务运行（标准输入输出），给 Cursor、Claude Code 等 Agent 调用；工具：get_diagram_overview、get_tables、search_schema、search_memory、get_rules、list_connections、get_db_schema、run_query、export_query、compare_db、export_ddl、export_dict、new_project、open_project |
+| [`mcp`](#mcp) | 以 MCP 服务运行（标准输入输出），给 Cursor、Claude Code 等 Agent 调用；工具：get_diagram_overview、get_tables、search_schema、search_memory、get_rules、list_connections、get_db_schema、run_query、explain_query、export_query、compare_db、export_ddl、export_dict、new_project、open_project |
 | [`capabilities`](#capabilities) | 输出 JSON 格式的能力说明：命令、参数、输出格式、限制和当前项目的连接（给 Agent 读） |
 | [`guide`](#guide) | 输出给 Agent 看的使用说明（Markdown）：能做什么、典型流程、限制和示例 |
 | [`skill`](#skill) | 输出给 Cursor 等 Agent 工具用的 Skill（SKILL.md）：什么时候用 DBDraft、怎么找到项目、MCP 工具和命令的对照、限制 |
@@ -315,6 +316,34 @@ dbdraft query "select * from orders where created_at >= current_date" --conn 测
 dbdraft query --sql-file 统计.sql --conn 测试库 --format table
 ```
 
+### explain
+
+看一条语句在真实库上的执行计划（不带 ANALYZE，不执行语句）；写语句也只看计划，ClickHouse 只能看查询
+
+```text
+dbdraft explain [SQL] [选项] [--project <项目.dbm>]
+```
+
+需要项目文件：不写 `--project` 时使用当前目录里唯一的 `.dbm`。
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `SQL` | 否 | 一条语句，含空格时加引号；也可以用 --sql-file |
+
+| 选项 | 说明 |
+| --- | --- |
+| `--conn <连接名>` | 项目里的连接（须在 DBDraft 里勾选过“允许命令行使用”） |
+| `--sql-file <文件.sql>` | 从文件读 SQL（语句复杂、引号难转义时用） |
+
+输出：`{ connection, database, ms, plan, fullScans }；plan 是缩进的步骤树文字（操作、表或索引、估算行数和成本，全表扫描标为 [全表扫描]），解析不了时是数据库返回的原文`
+
+示例：
+
+```bash
+dbdraft explain "select * from orders where user_id = 42" --conn 测试库
+dbdraft explain --sql-file 统计.sql --conn 测试库
+```
+
 ### new
 
 新建项目：空白、从建表语句（--from-ddl）或从数据库读结构（--from-conn）
@@ -422,7 +451,7 @@ dbdraft agent-init --project D:/项目/订单.dbm
 
 ### mcp
 
-以 MCP 服务运行（标准输入输出），给 Cursor、Claude Code 等 Agent 调用；工具：get_diagram_overview、get_tables、search_schema、search_memory、get_rules、list_connections、get_db_schema、run_query、export_query、compare_db、export_ddl、export_dict、new_project、open_project
+以 MCP 服务运行（标准输入输出），给 Cursor、Claude Code 等 Agent 调用；工具：get_diagram_overview、get_tables、search_schema、search_memory、get_rules、list_connections、get_db_schema、run_query、explain_query、export_query、compare_db、export_ddl、export_dict、new_project、open_project
 
 ```text
 dbdraft mcp [--project <项目.dbm>]
