@@ -8,6 +8,7 @@ import {
 import { WorkAreaTabs } from './work-area-tabs';
 import { QueryTabView } from './query-tab/query-tab';
 import { TableDataTab } from './table-tab/table-data-tab';
+import { PendingTransactions } from './pending-transactions';
 
 export interface WorkAreaProps {
     projectId: string;
@@ -57,6 +58,7 @@ export const WorkArea: React.FC<WorkAreaProps> = ({ projectId, diagram }) => {
                       ))
                     : null}
             </div>
+            <PendingTransactions />
         </div>
     );
 };

@@ -24,6 +24,8 @@ export interface QueryTab {
     /** 表数据标签的筛选条件和排序（不含 WHERE、ORDER BY 关键字）。 */
     where?: string;
     orderBy?: string;
+    /** 查询标签切回了自动提交（默认手动提交）。 */
+    autoCommit?: boolean;
 }
 
 interface TabsState {
@@ -254,6 +256,10 @@ export const renameTab = (id: string, title: string) => {
     const trimmed = title.trim().slice(0, 60);
     if (trimmed) updateTab(id, { title: trimmed });
 };
+
+/** 用这个连接的标签。 */
+export const tabIdsOfConnection = (connectionId: string) =>
+    state.tabs.filter((t) => t.connectionId === connectionId).map((t) => t.id);
 
 /** 连接被删除时，用它的标签改为未选连接。 */
 export const forgetTabConnection = (connectionId: string) => {

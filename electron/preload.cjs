@@ -9,6 +9,24 @@ ipcRenderer.on('app:flush', async () => {
     }
 });
 
+// 关闭窗口时有未提交的修改：交给页面询问；页面没有登记处理时直接关闭。
+let transactionsCloseHandler = null;
+ipcRenderer.on('app:confirm-transactions', async (_event, tabIds) => {
+    let proceed = true;
+    try {
+        if (transactionsCloseHandler) {
+            proceed = (await transactionsCloseHandler(tabIds)) !== false;
+        }
+    } finally {
+        ipcRenderer.send('app:transactions-resolved', proceed);
+    }
+});
+
+const transactionNoticeListeners = new Set();
+ipcRenderer.on('query:transaction-notice', (_event, payload) => {
+    transactionNoticeListeners.forEach((listener) => listener(payload));
+});
+
 const openRequestListeners = new Set();
 ipcRenderer.on('project:open-request', (_event, filePath) => {
     openRequestListeners.forEach((listener) => listener(filePath));
@@ -78,6 +96,18 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         closeResult: (request) =>
             ipcRenderer.invoke('query:close-result', request),
         closeTab: (request) => ipcRenderer.invoke('query:close-tab', request),
+        commit: (request) => ipcRenderer.invoke('query:commit', request),
+        rollback: (request) => ipcRenderer.invoke('query:rollback', request),
+        implicitCommit: (request) =>
+            ipcRenderer.invoke('query:implicit-commit', request),
+        onTransactionNotice: (listener) => {
+            transactionNoticeListeners.add(listener);
+            return () => transactionNoticeListeners.delete(listener);
+        },
+        setTransactionsCloseHandler: (handler) => {
+            transactionsCloseHandler =
+                typeof handler === 'function' ? handler : null;
+        },
         cliHistory: (projectId) =>
             ipcRenderer.invoke('cli-history:list', projectId),
         removeCliHistory: (projectId, id) =>

@@ -8,6 +8,7 @@ import {
 } from '@/lib/desktop/desktop-bridge';
 import { getTabsProjectId, onTabReleased } from './query-tabs-store';
 import { addHistory } from './query-history-store';
+import { markTransactionLost, setTabTransaction } from './query-tx-store';
 import { cleanIpcError } from '../connection-profiles';
 
 // 每个查询标签最近一次执行的状态和结果，只在内存里。
@@ -77,6 +78,7 @@ export const runQuery = async ({
     sql,
     scope,
     offset,
+    manualCommit,
     history,
 }: {
     tabId: string;
@@ -85,6 +87,8 @@ export const runQuery = async ({
     sql: string;
     scope: RunScope;
     offset: number;
+    /** 手动提交：写语句前自动开始事务。 */
+    manualCommit?: boolean;
     /** 记入执行历史（查询标签传，表数据标签不传）。 */
     history?: {
         connectionId: string;
@@ -114,8 +118,10 @@ export const runQuery = async ({
             databaseType,
             connection,
             sql,
+            ...(manualCommit ? { manualCommit } : {}),
         });
         next = { ...base, status: 'done', result, finishedAt: Date.now() };
+        if (result.transaction) setTabTransaction(tabId, result.transaction);
     } catch (error) {
         next = {
             ...base,
@@ -123,6 +129,7 @@ export const runQuery = async ({
             error: cleanIpcError(error),
             finishedAt: Date.now(),
         };
+        markTransactionLost(tabId, next.error);
     }
     if (history && projectId) {
         const results = next.result?.results ?? [];
@@ -193,6 +200,7 @@ export const explainQuery = async ({
             error: cleanIpcError(error),
             finishedAt: Date.now(),
         };
+        markTransactionLost(tabId, next.error);
     }
     if (tokens.get(tabId) === token) set(tabId, next);
 };

@@ -46,7 +46,12 @@ import {
 import {
     forgetTabConnection,
     openTab,
+    tabIdsOfConnection,
 } from '@/lib/desktop/query/query-tabs-store';
+import {
+    confirmPendingTransactions,
+    pendingTabIds,
+} from '@/lib/desktop/query/query-tx-store';
 import { clearCatalog } from '@/lib/desktop/query/catalog-store';
 import { Input } from '@/components/input/input';
 import { ObjectTree } from './object-tree';
@@ -95,7 +100,9 @@ export const ConnectionsSection: React.FC = () => {
         openCompareDatabaseDialog();
     };
 
-    const remove = (profile: ConnectionProfile) =>
+    const remove = async (profile: ConnectionProfile) => {
+        const pending = pendingTabIds(tabIdsOfConnection(profile.id));
+        if (!(await confirmPendingTransactions(pending, '删除连接'))) return;
         showAlert({
             title: '删除连接',
             description: `确定删除连接「${profile.name}」吗？会删除项目里的连接信息和本机保存的密码，不会影响数据库。`,
@@ -107,6 +114,7 @@ export const ConnectionsSection: React.FC = () => {
                 clearCatalog(profile.id);
             },
         });
+    };
 
     return (
         <section
@@ -271,7 +279,7 @@ export const ConnectionsSection: React.FC = () => {
                                                 <DropdownMenuItem
                                                     className="text-red-600"
                                                     onClick={() =>
-                                                        remove(profile)
+                                                        void remove(profile)
                                                     }
                                                 >
                                                     <Trash2 className="mr-2 size-4" />

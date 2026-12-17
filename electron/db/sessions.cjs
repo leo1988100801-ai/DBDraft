@@ -7,13 +7,26 @@ const {
     explainNetworkError,
 } = require('./connection.cjs');
 
-const IDLE_MS = 30 * 60 * 1000;
-const SWEEP_MS = 60 * 1000;
+// 端到端测试用：设了这个环境变量（毫秒）时缩短空闲时限，提醒提前 1/6。
+const TEST_IDLE_MS = Number(process.env.DBDRAFT_TEST_SESSION_IDLE_MS) || 0;
+const IDLE_MS = TEST_IDLE_MS || 30 * 60 * 1000;
+const IDLE_WARN_MS = TEST_IDLE_MS ? (TEST_IDLE_MS * 5) / 6 : 25 * 60 * 1000;
+const SWEEP_MS = TEST_IDLE_MS ? Math.max(1000, TEST_IDLE_MS / 12) : 60 * 1000;
 const CANCEL_WAIT_MS = 5000;
 
 const sessions = new Map();
 
 const keyOf = (owner, tabId) => `${owner}/${tabId}`;
+const splitKey = (key) => {
+    const at = key.indexOf('/');
+    return { owner: key.slice(0, at), tabId: key.slice(at + 1) };
+};
+
+// 有未提交修改的会话快要空闲释放（idle-warning）或已经释放（idle-released）时通知界面。
+let notifyTransaction = () => {};
+function onTransactionNotice(listener) {
+    notifyTransaction = listener;
+}
 
 // 连接设置有任何变化（含密码、只读）都要换新会话；密码只以摘要形式留在内存里。
 function fingerprint(databaseType, connection) {
@@ -183,13 +196,46 @@ async function closeOwner(owner) {
 const closeAll = () =>
     Promise.all([...sessions.keys()].map((key) => dispose(key)));
 
+const txOpen = (entry) => !!entry?.session?.txOpen && !entry.disposed;
+
+const hasTabSession = (owner, tabId) =>
+    !!sessions.get(keyOf(owner, tabId))?.session;
+
+const tabTransactionOpen = (owner, tabId) =>
+    txOpen(sessions.get(keyOf(owner, tabId)));
+
+/** 窗口里有未提交修改的标签。 */
+function pendingTransactions(owner) {
+    const prefix = `${owner}/`;
+    return [...sessions.entries()]
+        .filter(([key, entry]) => key.startsWith(prefix) && txOpen(entry))
+        .map(([key]) => splitKey(key).tabId);
+}
+
 async function sweep(now = Date.now()) {
+    const idle = [...sessions.entries()].filter(([, entry]) => !entry.busy);
+    for (const [key, entry] of idle) {
+        const quiet = now - entry.lastUsed;
+        if (quiet > IDLE_WARN_MS && quiet <= IDLE_MS && txOpen(entry)) {
+            if (entry.warnedAt !== entry.lastUsed) {
+                entry.warnedAt = entry.lastUsed;
+                notifyTransaction({ ...splitKey(key), kind: 'idle-warning' });
+            }
+        }
+    }
     await Promise.all(
-        [...sessions.entries()]
-            .filter(
-                ([, entry]) => !entry.busy && now - entry.lastUsed > IDLE_MS
-            )
-            .map(([key]) => dispose(key))
+        idle
+            .filter(([, entry]) => now - entry.lastUsed > IDLE_MS)
+            .map(async ([key, entry]) => {
+                const pending = txOpen(entry);
+                await dispose(key, entry);
+                if (pending) {
+                    notifyTransaction({
+                        ...splitKey(key),
+                        kind: 'idle-released',
+                    });
+                }
+            })
     );
 }
 
@@ -206,5 +252,9 @@ module.exports = {
     closeAll,
     sweep,
     isDisconnect,
+    hasTabSession,
+    tabTransactionOpen,
+    pendingTransactions,
+    onTransactionNotice,
     sessionCount: () => sessions.size,
 };

@@ -56,7 +56,19 @@ import {
     ensureSqlCompletion,
     setCompletionContext,
 } from '@/lib/desktop/query/sql-completion';
-import { Sparkles } from 'lucide-react';
+import {
+    confirmPendingTransactions,
+    dismissReleased,
+    endTabTransaction,
+    hasImplicitCommit,
+    isManualCommit,
+    pendingTabIds,
+    supportsManualCommit,
+    useTabTransaction,
+} from '@/lib/desktop/query/query-tx-store';
+import { desktopBridge } from '@/lib/desktop/desktop-bridge';
+import { useAlert } from '@/context/alert-context/alert-context';
+import { Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/button/button';
 import { databaseTypeToLabelMap } from '@/lib/databases';
 import { askAiExplainPlan, useAiEntryAvailable } from '../../ai-panel/ai-entry';
@@ -173,40 +185,107 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
         [databaseType, profile]
     );
 
+    const transaction = useTabTransaction(tab.id);
+    const canManual =
+        !!profile && !profile.readOnly && supportsManualCommit(databaseType);
+    const manual = canManual && isManualCommit(tab, databaseType);
+
+    // MySQL、MariaDB 手动提交时，DDL 会先提交前面未提交的修改，执行前提醒。
+    const { showAlert } = useAlert();
+    const gateImplicitCommit = useCallback(
+        async (sql: string, run: () => void) => {
+            const check = desktopBridge?.query?.implicitCommit;
+            if (!manual || !hasImplicitCommit(databaseType) || !check) {
+                run();
+                return;
+            }
+            const hit = await check({ tabId: tab.id, databaseType, sql }).catch(
+                () => null
+            );
+            if (!hit) {
+                run();
+                return;
+            }
+            const statement =
+                hit.statement.length > 300
+                    ? `${hit.statement.slice(0, 300)}…`
+                    : hit.statement;
+            showAlert({
+                title: '这条 DDL 会先提交前面的修改',
+                description: `${databaseTypeToLabelMap[databaseType]} 执行 DDL 时会自动提交当前事务：前面未提交的修改会立即生效，不能再回滚，DDL 本身执行后也不能回滚。`,
+                content: (
+                    <pre
+                        className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-muted px-2 py-1.5 font-mono text-xs"
+                        data-testid="implicit-commit-sql"
+                    >
+                        {statement}
+                    </pre>
+                ),
+                actionLabel: '继续执行',
+                closeLabel: '取消',
+                onAction: run,
+            });
+        },
+        [manual, databaseType, tab.id, showAlert]
+    );
+
     const execute = useCallback(
         (scope: 'auto' | 'all') => {
             if (!profile) return;
             const picked = pickSql(scope);
             if (!picked) return;
             const { sql, offset, kind } = picked;
-            void gateProd(
-                sql,
-                () =>
-                    void withPassword(databaseType, profile, async () => {
-                        await runQuery({
-                            tabId: tab.id,
+            const start = () =>
+                void withPassword(databaseType, profile, async () => {
+                    await runQuery({
+                        tabId: tab.id,
+                        databaseType,
+                        connection: queryConnection(
                             databaseType,
-                            connection: queryConnection(
-                                databaseType,
-                                profile,
-                                tab.database
-                            ),
-                            sql,
-                            scope: kind,
-                            offset,
-                            history: {
-                                connectionId: profile.id,
-                                connectionName: profile.name,
-                                ...(tab.database
-                                    ? { database: tab.database }
-                                    : {}),
-                            },
-                        });
-                        return getRun(tab.id)?.error;
-                    })
+                            profile,
+                            tab.database
+                        ),
+                        sql,
+                        scope: kind,
+                        offset,
+                        manualCommit: manual,
+                        history: {
+                            connectionId: profile.id,
+                            connectionName: profile.name,
+                            ...(tab.database ? { database: tab.database } : {}),
+                        },
+                    });
+                    return getRun(tab.id)?.error;
+                });
+            void gateImplicitCommit(sql, () => void gateProd(sql, start));
+        },
+        [
+            databaseType,
+            profile,
+            tab.id,
+            tab.database,
+            manual,
+            pickSql,
+            gateProd,
+            gateImplicitCommit,
+        ]
+    );
+
+    const endTransaction = useCallback(
+        async (action: 'commit' | 'rollback') => {
+            const error = await endTabTransaction(tab.id, action);
+            const label = action === 'commit' ? '提交' : '回滚';
+            toast(
+                error
+                    ? {
+                          title: `${label}失败`,
+                          description: error,
+                          variant: 'destructive',
+                      }
+                    : { title: `已${label}` }
             );
         },
-        [databaseType, profile, tab.id, tab.database, pickSql, gateProd]
+        [tab.id, toast]
     );
 
     const explain = useCallback(
@@ -445,8 +524,10 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
         [tab.id]
     );
 
-    const selectConnection = (id: string) => {
+    const selectConnection = async (id: string) => {
         if (id === tab.connectionId) return;
+        const pending = pendingTabIds([tab.id]);
+        if (!(await confirmPendingTransactions(pending, '切换连接'))) return;
         resetTabSession(tab.id);
         updateTab(tab.id, { connectionId: id, database: undefined });
     };
@@ -458,7 +539,7 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                 profile={profile}
                 database={tab.database}
                 run={run}
-                onSelectConnection={selectConnection}
+                onSelectConnection={(id) => void selectConnection(id)}
                 onExecute={() => execute('auto')}
                 onExecuteAll={() => execute('all')}
                 onCancel={() => cancelRun(tab.id)}
@@ -475,7 +556,42 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                 onSaveFile={(saveAs) => void saveFile(saveAs)}
                 historyOpen={historyOpen}
                 onToggleHistory={() => toggleHistory(!historyOpen)}
+                commitMode={
+                    !profile || profile.readOnly
+                        ? undefined
+                        : canManual
+                          ? manual
+                              ? 'manual'
+                              : 'auto'
+                          : databaseType === DatabaseType.CLICKHOUSE
+                            ? 'none'
+                            : undefined
+                }
+                onCommitModeChange={(mode) =>
+                    updateTab(tab.id, { autoCommit: mode === 'auto' })
+                }
+                transaction={transaction}
+                onCommit={() => void endTransaction('commit')}
+                onRollback={() => void endTransaction('rollback')}
             />
+            {transaction?.released ? (
+                <div
+                    className="flex shrink-0 items-center gap-2 border-b bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                    data-testid="tx-released"
+                >
+                    <span className="flex-1">
+                        会话空闲超过 30 分钟已释放，未提交的修改已回滚。
+                    </span>
+                    <button
+                        type="button"
+                        className="rounded-sm p-0.5 hover:bg-amber-200/60 dark:hover:bg-amber-900"
+                        aria-label="关闭提示"
+                        onClick={() => dismissReleased(tab.id)}
+                    >
+                        <X className="size-3" />
+                    </button>
+                </div>
+            ) : null}
             <div className="flex min-h-0 flex-1">
                 <div className="flex min-w-0 flex-1 flex-col">
                     <ResizablePanelGroup

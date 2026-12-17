@@ -58,8 +58,29 @@ export interface QueryExecuteResult {
     queryId: string;
     statementCount: number;
     results: QueryStatementResult[];
+    /** 执行后标签会话的事务状态 */
+    transaction?: QueryTransaction;
     /** 上次的连接已断开，这次是重新连接的：之前的事务和会话设置已丢失 */
     reconnected?: boolean;
+}
+
+export interface QueryTransaction {
+    /** 有没结束的事务（未提交的修改） */
+    open: boolean;
+    /** 事务里有语句出错，只能回滚（PostgreSQL） */
+    failed?: boolean;
+}
+
+export interface QueryTransactionEnd {
+    transaction: QueryTransaction;
+    lost?: boolean;
+    error?: string;
+}
+
+export interface QueryTransactionNotice {
+    tabId: string;
+    /** idle-warning：空闲快到时限，会话即将释放；idle-released：已释放，未提交的修改已回滚 */
+    kind: 'idle-warning' | 'idle-released';
 }
 
 export interface QueryBatch {
@@ -116,8 +137,24 @@ export interface QueryBridge {
             databaseType: DatabaseType;
             connection: DatabaseConnection;
             sql: string;
+            /** 手动提交：写语句前自动开始事务，要点“提交”才生效 */
+            manualCommit?: boolean;
         }
     ) => Promise<QueryExecuteResult>;
+    /** 提交或回滚标签上的事务；lost 表示会话已经不在，error 是提交时数据库报的错 */
+    commit?: (request: QueryTabRequest) => Promise<QueryTransactionEnd>;
+    rollback?: (request: QueryTabRequest) => Promise<QueryTransactionEnd>;
+    /** 手动提交时，要执行的语句里会先提交前面修改的 DDL（MySQL、MariaDB） */
+    implicitCommit?: (
+        request: QueryTabRequest & { databaseType: DatabaseType; sql: string }
+    ) => Promise<{ index: number; statement: string } | null>;
+    onTransactionNotice?: (
+        listener: (notice: QueryTransactionNotice) => void
+    ) => () => void;
+    /** 关闭窗口时有未提交的修改，返回 false 取消关闭 */
+    setTransactionsCloseHandler?: (
+        handler: ((tabIds: string[]) => Promise<boolean>) | null
+    ) => void;
     /** 分析一条语句的执行计划；analyze 为真时实际执行（只允许查询） */
     explain: (
         request: QueryTabRequest & {

@@ -17,6 +17,11 @@ import {
     type QueryTab,
 } from '@/lib/desktop/query/query-tabs-store';
 import {
+    confirmPendingTransactions,
+    pendingTabIds,
+    useTabTransaction,
+} from '@/lib/desktop/query/query-tx-store';
+import {
     Tooltip,
     TooltipContent,
     TooltipTrigger,
@@ -33,6 +38,8 @@ interface TabButtonProps {
     envColor?: string;
     readOnly?: boolean;
     hint?: string;
+    /** 查询标签的编号，用来显示有没有未提交的修改。 */
+    queryTabId?: string;
 }
 
 const TabButton: React.FC<TabButtonProps> = ({
@@ -42,10 +49,12 @@ const TabButton: React.FC<TabButtonProps> = ({
     envColor,
     readOnly,
     hint,
+    queryTabId,
     onSelect,
     onClose,
     onRename,
 }) => {
+    const pending = !!useTabTransaction(queryTabId ?? '')?.open;
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(title);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -126,6 +135,14 @@ const TabButton: React.FC<TabButtonProps> = ({
                     className="size-3 shrink-0 text-muted-foreground"
                 />
             ) : null}
+            {pending ? (
+                <span
+                    aria-label="有未提交的修改"
+                    title="有未提交的修改"
+                    data-testid="tab-pending-tx"
+                    className="size-2 shrink-0 rounded-full bg-amber-500"
+                />
+            ) : null}
             {onClose ? (
                 <button
                     type="button"
@@ -192,6 +209,7 @@ export const WorkAreaTabs: React.FC<WorkAreaTabsProps> = ({
                                 : undefined
                         }
                         readOnly={connection?.readOnly}
+                        queryTabId={tab.id}
                         hint={[
                             connection
                                 ? `${connection.name}（${connectionEnvLabel[connection.env]}${connection.readOnly ? '，只读' : ''}）`
@@ -201,7 +219,12 @@ export const WorkAreaTabs: React.FC<WorkAreaTabsProps> = ({
                             .filter(Boolean)
                             .join('\n')}
                         onSelect={() => activateTab(tab.id)}
-                        onClose={() => closeTab(tab.id)}
+                        onClose={() =>
+                            void confirmPendingTransactions(
+                                pendingTabIds([tab.id]),
+                                '关闭标签'
+                            ).then((ok) => ok && closeTab(tab.id))
+                        }
                         onRename={(title) => renameTab(tab.id, title)}
                     />
                 );

@@ -321,4 +321,54 @@ function planWrite({ databaseType, sql, statements, forbidDrop = false }) {
     };
 }
 
-module.exports = { planWrite, scanTop, estimateOf, dangersOf, classify };
+// 开始事务的语句；不在这里的数据库（如 ClickHouse）没有手动提交。
+const BEGIN = {
+    postgresql: 'BEGIN',
+    cockroachdb: 'BEGIN',
+    mysql: 'START TRANSACTION',
+    mariadb: 'START TRANSACTION',
+};
+
+const TX_OPEN = new Set(['BEGIN', 'START']);
+const TX_CLOSE = new Set(['COMMIT', 'END', 'ROLLBACK', 'ABORT']);
+
+/**
+ * 查询标签手动提交时这条语句怎么处理：read 不开事务；tx 执行前要先开事务；
+ * implicit 是执行时会先提交前面修改的 DDL（MySQL、MariaDB）；single 不能放进事务；
+ * begin、end、control 是用户自己写的事务控制语句。
+ */
+function manualKind(statement, type) {
+    const keyword = firstKeyword(statement, type);
+    if (TX_OPEN.has(keyword)) return 'begin';
+    if (TX_CLOSE.has(keyword) && !/\bto\b/i.test(statement)) return 'end';
+    if (TX_CONTROL.has(keyword)) return 'control';
+    if (isReadOnlyStatement(statement, type)) return 'read';
+    const words = scanTop(statement, type).words;
+    const kind =
+        !isChMutation(type, keyword, words) && DDL.has(keyword) ? 'ddl' : 'dml';
+    if (txClass(type, statement, kind) !== 'single') return 'tx';
+    return isMy(type) && kind === 'ddl' ? 'implicit' : 'single';
+}
+
+/** 手动提交时，脚本里第一条会顺带提交前面未提交修改的语句；没有时返回 -1。 */
+function implicitCommitAt(statements, type, open) {
+    let pending = !!open;
+    for (const [index, statement] of statements.entries()) {
+        const kind = manualKind(statement, type);
+        if (kind === 'implicit' && pending) return index;
+        if (kind === 'tx' || kind === 'begin') pending = true;
+        if (kind === 'end' || kind === 'implicit') pending = false;
+    }
+    return -1;
+}
+
+module.exports = {
+    planWrite,
+    scanTop,
+    estimateOf,
+    dangersOf,
+    classify,
+    manualKind,
+    implicitCommitAt,
+    BEGIN,
+};

@@ -6,9 +6,11 @@ const {
     fetchMore,
     cancelQuery,
     closeResult,
+    endTransaction,
+    implicitCommitCheck,
 } = require('./query.cjs');
 const { explainQuery } = require('./explain.cjs');
-const { closeTab } = require('./sessions.cjs');
+const { closeTab, onTransactionNotice } = require('./sessions.cjs');
 const { listChildren, objectDdl } = require('./catalog.cjs');
 const exportJobs = require('./export/jobs.cjs');
 const { FORMATS } = require('./export/writer.cjs');
@@ -356,7 +358,30 @@ function registerQueryIpc(ipcMain, guard, deps) {
             databaseType: request?.databaseType,
             connection: withSavedPassword(request?.connection),
             sql: String(request?.sql ?? ''),
+            manualCommit: request?.manualCommit === true,
         });
+    });
+    for (const action of ['commit', 'rollback']) {
+        ipcMain.handle(`query:${action}`, async (event, request) => {
+            guard(event);
+            return endTransaction({ ...tabOf(event, request), action });
+        });
+    }
+    ipcMain.handle('query:implicit-commit', async (event, request) => {
+        guard(event);
+        return implicitCommitCheck({
+            ...tabOf(event, request),
+            databaseType: request?.databaseType,
+            sql: request?.sql,
+        });
+    });
+    onTransactionNotice(({ owner, tabId, kind }) => {
+        const win = deps.BrowserWindow?.getAllWindows().find(
+            (w) => String(w.webContents.id) === String(owner)
+        );
+        if (win && !win.webContents.isDestroyed()) {
+            win.webContents.send('query:transaction-notice', { tabId, kind });
+        }
     });
     ipcMain.handle('query:explain', async (event, request) => {
         guard(event);

@@ -283,13 +283,35 @@ function registerProjectIpc(ipcMain, guard) {
 
 /**
  * Gives the renderer a chance to flush a pending autosave before the window
- * goes away; closes anyway after a short timeout.
+ * goes away; closes anyway after a short timeout. When query tabs still have
+ * uncommitted changes the renderer is asked first and may cancel the close.
  */
-function installCloseFlush(win, ipcMain) {
+function installCloseFlush(win, ipcMain, { pendingTransactions } = {}) {
     let allowClose = false;
+    let confirming = false;
     win.on('close', (event) => {
-        if (allowClose || win.webContents.isDestroyed()) return;
+        const contents = win.webContents;
+        if (allowClose || contents.isDestroyed() || contents.isCrashed()) {
+            return;
+        }
         event.preventDefault();
+        if (confirming) return;
+        const pending = pendingTransactions?.() ?? [];
+        if (!pending.length) {
+            flushThenClose();
+            return;
+        }
+        confirming = true;
+        const onResolved = (e, proceed) => {
+            if (e.sender !== win.webContents) return;
+            ipcMain.removeListener('app:transactions-resolved', onResolved);
+            confirming = false;
+            if (proceed && !win.isDestroyed()) flushThenClose();
+        };
+        ipcMain.on('app:transactions-resolved', onResolved);
+        win.webContents.send('app:confirm-transactions', pending);
+    });
+    function flushThenClose() {
         const finish = () => {
             if (allowClose) return;
             allowClose = true;
@@ -303,7 +325,7 @@ function installCloseFlush(win, ipcMain) {
         const timer = setTimeout(finish, 3000);
         ipcMain.on('app:flushed', onFlushed);
         win.webContents.send('app:flush');
-    });
+    }
 }
 
 module.exports = {

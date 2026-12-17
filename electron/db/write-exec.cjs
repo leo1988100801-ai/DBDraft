@@ -10,18 +10,11 @@ const {
 const { explainQuery } = require('./explain.cjs');
 const { convertRows } = require('./convert.cjs');
 const { explainAuthError } = require('./connection.cjs');
-const { planWrite } = require('./write-plan.cjs');
+const { planWrite, BEGIN } = require('./write-plan.cjs');
 
 const ESTIMATE_TIMEOUT_MS = 5000;
 const MAX_ESTIMATES = 20;
 const DISPLAY_ROWS = 200;
-
-const BEGIN = {
-    postgresql: 'BEGIN',
-    cockroachdb: 'BEGIN',
-    mysql: 'START TRANSACTION',
-    mariadb: 'START TRANSACTION',
-};
 
 const DISCONNECTED =
     '与数据库的连接已断开：没有提交的事务会由数据库自动回滚，已经提交的步骤保持生效。没有自动重试，请核对数据后再决定是否重新执行。';

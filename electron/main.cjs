@@ -16,6 +16,7 @@ const { fetchMetadata } = require('./db/index.cjs');
 const {
     closeOwner: closeOwnerSessions,
     closeAll: closeAllSessions,
+    pendingTransactions,
 } = require('./db/sessions.cjs');
 const { registerQueryIpc } = require('./db/ipc.cjs');
 const { cancelOwnerExports } = require('./db/export/jobs.cjs');
@@ -234,7 +235,9 @@ function createWindow({ splash = null } = {}) {
     });
     if (splash) revealAfterSplash(win, splash);
 
-    installCloseFlush(win, ipcMain);
+    installCloseFlush(win, ipcMain, {
+        pendingTransactions: () => pendingTransactions(sessionOwner),
+    });
     win.loadURL(process.env.CHARTDB_DEV_URL || `${ORIGIN}/`);
     return win;
 }

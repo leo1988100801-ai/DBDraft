@@ -6,6 +6,7 @@ import React, {
     useState,
 } from 'react';
 import {
+    Check,
     ChevronDown,
     Ellipsis,
     FolderOpen,
@@ -17,6 +18,7 @@ import {
     Save,
     Square,
     Star,
+    Undo2,
     WandSparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -41,6 +43,7 @@ import {
 import { toProjectConnection } from '@/lib/desktop/project/project-file';
 import type { ConnectionProfile } from '@/lib/desktop/connection-profiles';
 import type { QueryRun } from '@/lib/desktop/query/query-run-store';
+import type { TabTransaction } from '@/lib/desktop/query/query-tx-store';
 
 export interface QueryToolbarProps {
     profiles: ConnectionProfile[];
@@ -62,6 +65,13 @@ export interface QueryToolbarProps {
     onSaveFile: (saveAs: boolean) => void;
     historyOpen: boolean;
     onToggleHistory: () => void;
+    /** 提交方式：manual 手动提交，auto 自动提交，none 数据库没有事务（ClickHouse）；不显示时为空 */
+    commitMode?: 'manual' | 'auto' | 'none';
+    onCommitModeChange?: (mode: 'manual' | 'auto') => void;
+    /** 标签上的事务状态 */
+    transaction?: TabTransaction;
+    onCommit?: () => void;
+    onRollback?: () => void;
 }
 
 /** 窗口变窄时依次收进“更多”的按钮 */
@@ -110,9 +120,16 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
     onSaveFile,
     historyOpen,
     onToggleHistory,
+    commitMode,
+    onCommitModeChange,
+    transaction,
+    onCommit,
+    onRollback,
 }) => {
     const saved = profile ? toProjectConnection(profile) : undefined;
     const running = run?.status === 'running';
+    const pending = !!transaction?.open;
+    const ending = !!transaction?.ending;
 
     const barRef = useRef<HTMLDivElement>(null);
     const spacerRef = useRef<HTMLDivElement>(null);
@@ -282,6 +299,114 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                 <Square className="size-3.5 text-red-600" />
                 取消
             </Button>
+            {commitMode === 'none' ? (
+                <span
+                    className="shrink-0 px-1 text-xs text-muted-foreground"
+                    title="ClickHouse 没有事务：写语句执行后立即生效，不能回滚"
+                    data-testid="commit-mode-none"
+                >
+                    不能回滚
+                </span>
+            ) : commitMode ? (
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            className="h-7 shrink-0 gap-1 px-2 text-xs"
+                            disabled={running}
+                            title={
+                                commitMode === 'manual'
+                                    ? '手动提交：写语句执行后要点“提交”才生效，可以回滚'
+                                    : '自动提交：每条语句执行后立即生效'
+                            }
+                            data-testid="commit-mode"
+                            data-mode={commitMode}
+                        >
+                            {commitMode === 'manual' ? '手动提交' : '自动提交'}
+                            <ChevronDown className="size-3" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="text-xs">
+                        <DropdownMenuItem
+                            className="flex-col items-start text-xs"
+                            onClick={() => onCommitModeChange?.('manual')}
+                            data-testid="commit-mode-manual"
+                        >
+                            手动提交{commitMode === 'manual' ? '（当前）' : ''}
+                            <span className="text-[11px] text-muted-foreground">
+                                写语句前自动开始事务，点“提交”才生效，可以回滚
+                            </span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                            className="flex-col items-start text-xs"
+                            disabled={pending}
+                            onClick={() => onCommitModeChange?.('auto')}
+                            data-testid="commit-mode-auto"
+                        >
+                            自动提交{commitMode === 'auto' ? '（当前）' : ''}
+                            <span className="text-[11px] text-muted-foreground">
+                                {pending
+                                    ? '有未提交的修改，先提交或回滚'
+                                    : '每条语句执行后立即生效'}
+                            </span>
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            ) : null}
+            {pending ? (
+                <>
+                    <span
+                        className={cn(
+                            'shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium',
+                            transaction?.failed
+                                ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                        )}
+                        title={
+                            transaction?.failed
+                                ? '事务里有语句出错，PostgreSQL 只能回滚'
+                                : '这个标签的修改还没有提交，别的会话看不到'
+                        }
+                        data-testid="tx-pending"
+                    >
+                        {transaction?.failed ? '事务出错' : '有未提交的修改'}
+                    </span>
+                    <Button
+                        variant="ghost"
+                        className="h-7 shrink-0 gap-1 px-2 text-xs"
+                        disabled={running || ending || transaction?.failed}
+                        title={
+                            transaction?.failed
+                                ? '事务里有语句出错，只能回滚'
+                                : '提交这个标签的修改'
+                        }
+                        onClick={onCommit}
+                        data-testid="tx-commit"
+                    >
+                        {transaction?.ending === 'commit' ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                            <Check className="size-3.5 text-emerald-600" />
+                        )}
+                        提交
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        className="h-7 shrink-0 gap-1 px-2 text-xs"
+                        disabled={running || ending}
+                        title="撤销这个标签未提交的修改"
+                        onClick={onRollback}
+                        data-testid="tx-rollback"
+                    >
+                        {transaction?.ending === 'rollback' ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                            <Undo2 className="size-3.5 text-red-600" />
+                        )}
+                        回滚
+                    </Button>
+                </>
+            ) : null}
             {hidden.has('explain') ? null : (
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>

@@ -128,6 +128,8 @@ async function openSession(conn, { databaseType } = {}) {
             await pendingRollback;
             return client.getTransactionStatus() !== 'I';
         },
+        // 事务里有语句出错后只能回滚，COMMIT 也会变成回滚。
+        transactionFailed: () => client.getTransactionStatus() === 'E',
         cancel: async () => {
             if (cockroach) {
                 return cancelOn(
