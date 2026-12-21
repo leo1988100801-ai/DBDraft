@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
     ResizableHandle,
     ResizablePanel,
@@ -31,6 +31,23 @@ export const EditorDesktopLayout: React.FC<EditorDesktopLayoutProps> = ({
 }) => {
     const { isSidePanelShowed } = useLayout();
     const project = useProject();
+    const projectId = project?.project.id;
+    const projectName = project?.project.name;
+    const envs = JSON.stringify(
+        Object.fromEntries(
+            (project?.project.connections ?? []).map((c) => [c.id, c.env])
+        )
+    );
+    useEffect(() => {
+        const execLog = desktopBridge?.execLog;
+        if (!execLog || !projectId) return;
+        execLog.setProject({
+            id: projectId,
+            name: projectName ?? '',
+            envs: JSON.parse(envs),
+        });
+        return () => execLog.setProject(null);
+    }, [projectId, projectName, envs]);
     const aiPanelOpen = useAiPanelOpen();
     const aiAvailable = !!project && isAiSupported();
     const showAiPanel = aiAvailable && aiPanelOpen;

@@ -11,6 +11,7 @@ const { explainQuery } = require('./explain.cjs');
 const { convertRows } = require('./convert.cjs');
 const { explainAuthError } = require('./connection.cjs');
 const { planWrite, BEGIN } = require('./write-plan.cjs');
+const { appendLog } = require('../exec-log.cjs');
 
 const ESTIMATE_TIMEOUT_MS = 5000;
 const MAX_ESTIMATES = 20;
@@ -173,6 +174,32 @@ async function runStatement(session, statement, queryId) {
     }
 }
 
+// 执行日志：执行过的语句各记一条，事务组里的语句带同一个事务编号和组的最终状态。
+function logResults({ plan, results, groups, timing, record }) {
+    for (const [g, group] of plan.groups.entries()) {
+        const status = groups[g].status;
+        const tx = group.transactional
+            ? {
+                  id: randomUUID(),
+                  state: status === 'committed' ? 'committed' : 'rolledBack',
+              }
+            : { state: 'auto' };
+        for (const index of group.indexes) {
+            const result = results[index];
+            if (result.status === 'skipped' || !timing[index]) continue;
+            record({
+                at: timing[index].at,
+                sql: result.statement,
+                ms: result.ms ?? timing[index].ms,
+                ok: result.status !== 'error',
+                error: result.error,
+                rows: result.affectedRows,
+                tx,
+            });
+        }
+    }
+}
+
 /**
  * 按方案执行。返回每条语句的结果（ok 已生效、rolledBack 执行过但已回滚、error、skipped 没有执行）
  * 和每组的结果（committed、rolledBack、done、failed、skipped）。
@@ -187,9 +214,29 @@ async function executeWrite({
     sql,
     statements,
     forbidDrop,
+    log,
 }) {
-    const plan = planWrite({ databaseType, sql, statements, forbidDrop });
-    checkConfirm({ connection, guard, confirm, plan });
+    const record = (fields) =>
+        log &&
+        appendLog({
+            ...log,
+            source: log.source ?? 'user',
+            action: log.action ?? 'write',
+            databaseType,
+            ...fields,
+        });
+    let plan;
+    try {
+        plan = planWrite({ databaseType, sql, statements, forbidDrop });
+        checkConfirm({ connection, guard, confirm, plan });
+    } catch (error) {
+        record({
+            sql: sql ?? (statements ?? []).join(';\n'),
+            ok: false,
+            error: error?.message ?? String(error),
+        });
+        throw error;
+    }
     const id = tabId ?? `write-${randomUUID()}`;
     const results = plan.statements.map((s) => ({
         statement: s.statement,
@@ -197,6 +244,7 @@ async function executeWrite({
     }));
     const groups = plan.groups.map(() => ({ status: 'skipped' }));
     const outcome = { failed: false, cancelled: false, disconnected: false };
+    const timing = [];
     try {
         await runInTab(
             {
@@ -221,6 +269,7 @@ async function executeWrite({
                                     atIndex: index,
                                 });
                             }
+                            timing[index] = { at: Date.now() };
                             try {
                                 results[index] = {
                                     statement: results[index].statement,
@@ -231,6 +280,8 @@ async function executeWrite({
                                     )),
                                 };
                             } catch (error) {
+                                timing[index].ms =
+                                    Date.now() - timing[index].at;
                                 throw Object.assign(error, { atIndex: index });
                             }
                         }
@@ -281,10 +332,19 @@ async function executeWrite({
             }
         );
     } catch (error) {
-        if (!outcome.failed) throw explainAuthError(error);
+        if (!outcome.failed) {
+            const explained = explainAuthError(error);
+            record({
+                sql: plan.statements.map((s) => s.statement).join(';\n'),
+                ok: false,
+                error: explained?.message ?? String(explained),
+            });
+            throw explained;
+        }
     } finally {
         await closeTab(owner, id).catch(() => {});
     }
+    if (log) logResults({ plan, results, groups, timing, record });
     const effective = results.filter((r) => r.status === 'ok').length;
     return {
         plan,

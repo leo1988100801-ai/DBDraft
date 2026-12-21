@@ -10,6 +10,7 @@ const { listChildren } = require('./catalog.cjs');
 const { explainAuthError } = require('./connection.cjs');
 const { planWrite } = require('./write-plan.cjs');
 const { estimateWrite, executeWrite } = require('./write-exec.cjs');
+const { appendLog } = require('../exec-log.cjs');
 
 const CARD_ID = /^[\w.:-]{1,80}$/;
 // 卡片里最多显示的行数，更多的到查询标签里看。
@@ -66,7 +67,14 @@ function createAiQuery({ getGrants, withSavedPassword }) {
         }
     }
 
-    async function runOnce({ owner, cardId, databaseType, connection, sql }) {
+    async function runOnce({
+        owner,
+        cardId,
+        databaseType,
+        connection,
+        sql,
+        log,
+    }) {
         const tabId = tabIdOf(cardId);
         try {
             return await executeQuery({
@@ -75,6 +83,7 @@ function createAiQuery({ getGrants, withSavedPassword }) {
                 databaseType,
                 connection: withSavedPassword(connection),
                 sql,
+                log,
             });
         } catch (error) {
             throw explainAuthError(error);
@@ -128,8 +137,22 @@ function createAiQuery({ getGrants, withSavedPassword }) {
 
     /** 只读查询，一次一条；不管连接是否只读，都按只读检查并用只读会话执行。 */
     async function run(request) {
-        const options = checkRead(request);
         const sql = String(request.sql ?? '');
+        let options;
+        try {
+            options = checkRead(request);
+        } catch (error) {
+            if (request.log) {
+                appendLog({
+                    ...request.log,
+                    databaseType: request.databaseType,
+                    sql,
+                    ok: false,
+                    error: error?.message ?? String(error),
+                });
+            }
+            throw error;
+        }
         const out = await runOnce({
             ...request,
             connection: { ...request.connection, readOnly: true },
@@ -170,11 +193,19 @@ function createAiQuery({ getGrants, withSavedPassword }) {
             guard: request.guard,
             confirm: request.confirm,
             sql: String(request.sql ?? ''),
+            log: request.log,
         });
     }
 
     /** 只看执行计划，不实际执行；写语句也只取计划。用只读的临时会话，用完关闭。 */
-    async function explain({ owner, databaseType, connection, guard, sql }) {
+    async function explain({
+        owner,
+        databaseType,
+        connection,
+        guard,
+        sql,
+        log,
+    }) {
         access(connection, guard);
         const [first] = splitStatements(String(sql ?? ''), databaseType);
         if (
@@ -199,6 +230,7 @@ function createAiQuery({ getGrants, withSavedPassword }) {
                 }),
                 sql: String(sql ?? ''),
                 analyze: false,
+                log,
             });
         } catch (error) {
             throw explainAuthError(error);

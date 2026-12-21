@@ -38,6 +38,7 @@ import {
 import { APP_NAME, SOURCE_URL } from '@/lib/brand';
 import { AboutDialog } from '@/dialogs/about-dialog/about-dialog';
 import { CliToolDialog } from '@/dialogs/cli-tool-dialog/cli-tool-dialog';
+import { ExecLogDialog } from '../../work-area/exec-log-dialog';
 import { useAgentUpdatePrompt } from '@/dialogs/cli-tool-dialog/use-agent-update-prompt';
 import { AppearanceDialog } from '@/dialogs/appearance-dialog/appearance-dialog';
 import { PALETTES } from '@/lib/palette';
@@ -118,6 +119,7 @@ export const Menu: React.FC<MenuProps> = () => {
 
     const [aboutOpen, setAboutOpen] = useState(false);
     const [cliToolOpen, setCliToolOpen] = useState(false);
+    const [execLogOpen, setExecLogOpen] = useState(false);
     const openCliTool = useCallback(() => setCliToolOpen(true), []);
     useAgentUpdatePrompt(openCliTool);
 
@@ -441,6 +443,14 @@ export const Menu: React.FC<MenuProps> = () => {
                             }
                         </MenubarShortcut>
                     </MenubarItem>
+                    {desktopBridge?.execLog ? (
+                        <MenubarItem
+                            data-testid="menu-exec-log"
+                            onClick={() => setExecLogOpen(true)}
+                        >
+                            执行日志...
+                        </MenubarItem>
+                    ) : null}
                     <MenubarSeparator />
                     <MenubarItem onClick={showOrHideCardinality}>
                         {showCardinality
@@ -589,6 +599,13 @@ export const Menu: React.FC<MenuProps> = () => {
             </MenubarMenu>
             <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
             <CliToolDialog open={cliToolOpen} onOpenChange={setCliToolOpen} />
+            {desktopBridge?.execLog ? (
+                <ExecLogDialog
+                    open={execLogOpen}
+                    onOpenChange={setExecLogOpen}
+                    projectId={project?.project.id}
+                />
+            ) : null}
             <AppearanceDialog
                 open={appearanceOpen}
                 onOpenChange={setAppearanceOpen}

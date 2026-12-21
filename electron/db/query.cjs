@@ -13,6 +13,7 @@ const { splitStatements } = require('./sql-split.cjs');
 const { manualKind, implicitCommitAt, BEGIN } = require('./write-plan.cjs');
 const { convertRows } = require('./convert.cjs');
 const { assertReadOnly } = require('./readonly.cjs');
+const { appendLog } = require('../exec-log.cjs');
 const {
     MAX_RESULT_ROWS: MAX_ROWS,
     isAuthFailure,
@@ -65,19 +66,80 @@ async function transactionOf(session) {
 const manualBegin = ({ manualCommit, databaseType, connection }) =>
     manualCommit && !connection?.readOnly ? BEGIN[databaseType] : undefined;
 
-async function executeQuery({ sql, manualCommit = false, ...tab }) {
+// 执行日志里的事务：事务开始时给会话一个编号，事务里的语句、提交、回滚和丢失都记这个编号，
+// 查看日志时按编号给出事务的最终状态。
+async function txTag(session, statement, failedBefore) {
+    const id = session.txLogId;
+    if (session.forcedClose || !session.alive()) {
+        return id ? { id, state: 'rolledBack' } : { state: 'auto' };
+    }
+    const open = !!(await session.inTransaction?.().catch(() => false));
+    session.txOpen = open;
+    if (open) {
+        session.txLogId = id ?? randomUUID();
+        return { id: session.txLogId, state: 'open' };
+    }
+    session.txLogId = undefined;
+    if (!id) return { state: 'auto' };
+    const rolledBack =
+        failedBefore || /^\s*(rollback|abort)\b/i.test(statement);
+    return { id, state: rolledBack ? 'rolledBack' : 'committed' };
+}
+
+// 会话被释放时事务还没结束：记一条回滚（数据库在断开时回滚）。
+function watchLostTransaction(session, context) {
+    session.logContext = context;
+    session.onTransactionLost = (reason) => {
+        const id = session.txLogId;
+        if (!id) return;
+        appendLog({
+            ...session.logContext,
+            action: 'rollback',
+            reason: reason ? `事务未提交，${reason}` : '事务未提交',
+            tx: { id, state: 'rolledBack' },
+        });
+    };
+}
+
+const messageOf = (error) => error?.message ?? String(error);
+
+async function executeQuery({ sql, manualCommit = false, log, ...tab }) {
+    const context = log
+        ? {
+              ...log,
+              source: log.source ?? 'user',
+              databaseType: tab.databaseType,
+          }
+        : null;
+    let logged = 0;
+    const record = (fields) => {
+        if (!context) return;
+        logged += 1;
+        appendLog({ ...context, action: log.action ?? 'query', ...fields });
+    };
+    try {
+        return await runQuery({ sql, manualCommit, tab, context, record });
+    } catch (error) {
+        if (logged === 0) record({ sql, ok: false, error: messageOf(error) });
+        throw error;
+    }
+}
+
+async function runQuery({ sql, manualCommit, tab, context, record }) {
     const statements = splitStatements(sql, tab.databaseType);
     if (statements.length === 0) throw new Error('没有要执行的语句');
     if (tab.connection?.readOnly) assertReadOnly(statements, tab.databaseType);
     const begin = manualBegin({ manualCommit, ...tab });
     return runInTab(tab, async (session) => {
         await closeActive(session);
+        if (context) watchLostTransaction(session, context);
         const queryId = randomUUID();
         const results = [];
         for (const [index, statement] of statements.entries()) {
             if (session.cancelRequested) break;
             const started = Date.now();
             const last = index === statements.length - 1;
+            const failedBefore = !!session.transactionFailed?.();
             let cursor;
             try {
                 if (
@@ -117,9 +179,38 @@ async function executeQuery({ sql, manualCommit = false, ...tab }) {
                     };
                 }
                 results.push(result);
+                if (context) {
+                    record({
+                        at: started,
+                        sql: statement,
+                        ms: result.ms,
+                        rows: result.affectedRows,
+                        tx: await txTag(session, statement, failedBefore),
+                    });
+                }
             } catch (error) {
                 if (cursor) await cursor.close().catch(() => {});
                 const cancelled = session.cancelRequested;
+                const message = session.forcedClose
+                    ? FORCED_MESSAGE
+                    : cancelled
+                      ? '查询已取消'
+                      : messageOf(error);
+                if (context) {
+                    const lost = isDisconnect(error) && !cancelled;
+                    record({
+                        at: started,
+                        sql: statement,
+                        ms: Date.now() - started,
+                        ok: false,
+                        error: message,
+                        tx: lost
+                            ? session.txLogId
+                                ? { id: session.txLogId, state: 'rolledBack' }
+                                : { state: 'auto' }
+                            : await txTag(session, statement, failedBefore),
+                    });
+                }
                 if (isDisconnect(error) && !cancelled) throw error;
                 // ClickHouse 走 HTTP，密码不对要到第一条语句才报出来。
                 if (isAuthFailure(error)) throw explainAuthError(error);
@@ -131,11 +222,7 @@ async function executeQuery({ sql, manualCommit = false, ...tab }) {
                     index,
                     statement,
                     ...(offset === undefined ? {} : { errorOffset: offset }),
-                    error: session.forcedClose
-                        ? FORCED_MESSAGE
-                        : cancelled
-                          ? '查询已取消'
-                          : (error?.message ?? String(error)),
+                    error: message,
                     cancelled,
                     ms: Date.now() - started,
                 });
@@ -164,17 +251,43 @@ async function endTransaction({ owner, tabId, action }) {
             throw new Error('事务里有语句出错，只能回滚');
         }
         await closeActive(session);
+        const sql = action === 'commit' ? 'COMMIT' : 'ROLLBACK';
+        const started = Date.now();
+        let error;
         try {
-            await session.command(action === 'commit' ? 'COMMIT' : 'ROLLBACK');
-        } catch (error) {
-            if (isDisconnect(error)) throw error;
+            await session.command(sql);
+        } catch (caught) {
+            if (isDisconnect(caught)) throw caught;
             // 提交时才报错（如延迟检查的约束）：事务已经结束，返回实际状态。
-            return {
-                transaction: await transactionOf(session),
-                error: error?.message ?? String(error),
-            };
+            error = messageOf(caught);
         }
-        return { transaction: await transactionOf(session) };
+        const transaction = await transactionOf(session);
+        const id = session.txLogId;
+        if (!transaction.open) session.txLogId = undefined;
+        if (session.logContext) {
+            appendLog({
+                ...session.logContext,
+                action,
+                at: started,
+                sql,
+                ms: Date.now() - started,
+                ok: !error,
+                error,
+                ...(id
+                    ? {
+                          tx: {
+                              id,
+                              state: transaction.open
+                                  ? 'open'
+                                  : action === 'commit' && !error
+                                    ? 'committed'
+                                    : 'rolledBack',
+                          },
+                      }
+                    : {}),
+            });
+        }
+        return error ? { transaction, error } : { transaction };
     });
 }
 

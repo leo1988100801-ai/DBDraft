@@ -28,6 +28,7 @@ const {
     cancelRunning,
 } = require('./cli-query.cjs');
 const { addCliHistory } = require('./cli-history.cjs');
+const { appendLog, pruneLog } = require('../exec-log.cjs');
 const { agentEnv, serverCommand } = require('./agent-install.cjs');
 
 const withExit = (message, exitCode) =>
@@ -74,8 +75,8 @@ function cliConnection(scope, connection, { allowTyped = false } = {}) {
     };
 }
 
-// 执行过的（含只读检查没通过的）都记进项目的执行历史；记录失败不影响命令本身。
-async function recorded(request, run, summarize) {
+// 执行过的（含只读检查没通过的）都记进项目的执行历史和本机的执行日志；记录失败不影响命令本身。
+async function recorded(request, run, summarize, { source, action }) {
     const started = Date.now();
     const base = {
         sql: request.sql,
@@ -84,6 +85,22 @@ async function recorded(request, run, summarize) {
         database: request.connection?.database,
     };
     const save = (entry) => {
+        appendLog({
+            ...base,
+            source,
+            action,
+            at: started,
+            projectId: request.projectId,
+            projectName: request.projectName,
+            env: request.connection?.env,
+            databaseType: request.databaseType,
+            ok: entry.ok,
+            ms: entry.ms,
+            error: entry.error,
+            returned: entry.rows,
+            file: entry.file,
+            tx: { state: 'auto' },
+        });
         try {
             addCliHistory(request.projectId, { ...base, ...entry });
         } catch {
@@ -162,7 +179,8 @@ function openInGui(file) {
     child.unref();
 }
 
-function createHost() {
+// source：执行日志里的发起方，命令行为 cli，AI 工具经 MCP 调用为 mcp。
+function createHost(source = 'cli') {
     return {
         version: app.getVersion(),
         mcpCommand: serverCommand,
@@ -229,7 +247,8 @@ function createHost() {
                         sql: request.sql,
                         limit: request.limit,
                     }),
-                (result) => ({ rows: result.rows.length })
+                (result) => ({ rows: result.rows.length }),
+                { source, action: 'query' }
             );
         },
         explain: (request) => {
@@ -242,7 +261,8 @@ function createHost() {
                         connection,
                         sql: request.sql,
                     }),
-                () => ({})
+                () => ({}),
+                { source, action: 'explain' }
             );
         },
         exportQuery: (request) => {
@@ -259,7 +279,8 @@ function createHost() {
                         format: request.format,
                         options: request.options,
                     }),
-                (result) => ({ rows: result.rows, file: result.file })
+                (result) => ({ rows: result.rows, file: result.file }),
+                { source, action: 'export' }
             );
         },
     };
@@ -312,7 +333,7 @@ function feedMcp(message) {
 }
 
 async function serveMcp(core, args) {
-    const host = createHost();
+    const host = createHost('mcp');
     host.cancelRunning = () => {
         cancelRunning().catch(() => {});
     };
@@ -393,6 +414,7 @@ function runCliMode(args) {
         .then(async () => {
             // 打包后与 main.cjs 同在 dist-electron 目录。
             const core = require(path.join(__dirname, 'cli-core.cjs'));
+            pruneLog();
             if (isMcp(args)) {
                 exitCode = await serveMcp(core, args.slice(1));
                 return;

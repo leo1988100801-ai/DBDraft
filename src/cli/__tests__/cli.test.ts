@@ -635,6 +635,7 @@ describe('命令行', () => {
         expect(queryRequests[0]).toEqual({
             scope: 'project-proj1',
             projectId: 'proj1',
+            projectName: '权限',
             connection: '测试库',
             databaseType: 'postgresql',
             sql: 'update auth_role set role_name = 1',
@@ -704,6 +705,7 @@ describe('命令行', () => {
         expect(queryRequests[0]).toEqual({
             scope: 'project-proj1',
             projectId: 'proj1',
+            projectName: '权限',
             connection: '测试库',
             databaseType: 'postgresql',
             sql: 'select role_id, role_name from auth_role',

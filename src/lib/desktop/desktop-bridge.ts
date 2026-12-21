@@ -537,6 +537,74 @@ export interface WriteBridge {
     cancel: (request: { requestId: string }) => Promise<{ status: string }>;
 }
 
+export type ExecLogSource = 'user' | 'ai' | 'cli' | 'mcp';
+
+/** 执行日志的一条：一次执行的一条语句，或一次提交、回滚；不含结果数据 */
+export interface ExecLogEntry {
+    id: string;
+    at: number;
+    source: ExecLogSource;
+    action:
+        | 'query'
+        | 'explain'
+        | 'analyze'
+        | 'write'
+        | 'sync'
+        | 'export'
+        | 'commit'
+        | 'rollback';
+    projectId?: string;
+    projectName?: string;
+    connectionId?: string;
+    connectionName?: string;
+    env?: string;
+    database?: string;
+    databaseType?: string;
+    sql?: string;
+    ms?: number;
+    ok: boolean;
+    /** 影响行数 */
+    rows?: number;
+    /** 命令行查询、导出读到的行数 */
+    returned?: number;
+    error?: string;
+    /** 事务丢失等原因 */
+    reason?: string;
+    file?: string;
+    /** auto 自动提交；事务里的语句为事务的最终状态，还没结束时为 open */
+    tx?: {
+        id?: string;
+        state: 'auto' | 'open' | 'committed' | 'rolledBack';
+    };
+}
+
+export interface ExecLogPage {
+    entries: ExecLogEntry[];
+    /** 还有更早的记录 */
+    more: boolean;
+    projects: { id: string; name: string }[];
+    connections: { id: string; name: string; projectName?: string }[];
+}
+
+export interface ExecLogBridge {
+    /** 窗口当前打开的项目，随每次执行记进日志；envs 为连接标识到环境 */
+    setProject: (
+        project: {
+            id: string;
+            name: string;
+            envs: Record<string, string>;
+        } | null
+    ) => void;
+    list: (request: {
+        before?: number;
+        limit?: number;
+        projectId?: string;
+        connectionId?: string;
+        source?: ExecLogSource;
+        search?: string;
+    }) => Promise<ExecLogPage>;
+}
+
 export interface SqlFileInfo {
     path: string;
     name: string;
@@ -564,6 +632,7 @@ export interface DesktopBridge {
         query: string;
     }) => Promise<string>;
     write?: WriteBridge;
+    execLog?: ExecLogBridge;
     connections?: ConnectionSecretsBridge;
     query?: QueryBridge;
     catalog?: CatalogBridge;

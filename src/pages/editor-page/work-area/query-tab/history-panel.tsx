@@ -3,6 +3,7 @@ import {
     CircleAlert,
     CircleCheck,
     Pencil,
+    ScrollText,
     Search,
     SquarePlus,
     Star,
@@ -25,6 +26,8 @@ import {
     sqlKey,
     useHistoryVersion,
 } from '@/lib/desktop/query/query-history-store';
+import { desktopBridge } from '@/lib/desktop/desktop-bridge';
+import { ExecLogDialog } from '../exec-log-dialog';
 
 export type UseSqlMode = 'replace' | 'insert' | 'newTab';
 
@@ -82,6 +85,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     const [keyword, setKeyword] = useState('');
     const [renaming, setRenaming] = useState<string>();
     const [draft, setDraft] = useState('');
+    const [logOpen, setLogOpen] = useState(false);
     useEffect(() => {
         loadCliHistory(projectId);
         const reload = () => loadCliHistory(projectId);
@@ -145,6 +149,15 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     </button>
                 ))}
                 <div className="ml-auto flex items-center gap-1">
+                    {desktopBridge?.execLog ? (
+                        <IconButton
+                            label="执行日志（含 AI、命令行、MCP 的执行和提交、回滚）"
+                            onClick={() => setLogOpen(true)}
+                            className="p-1"
+                        >
+                            <ScrollText />
+                        </IconButton>
+                    ) : null}
                     {view === 'history' && history.length ? (
                         <Button
                             variant="ghost"
@@ -167,6 +180,11 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     </IconButton>
                 </div>
             </div>
+            <ExecLogDialog
+                open={logOpen}
+                onOpenChange={setLogOpen}
+                projectId={projectId}
+            />
             <div className="relative shrink-0 border-b p-2">
                 <Search className="absolute left-4 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input

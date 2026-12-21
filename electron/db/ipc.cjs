@@ -21,6 +21,7 @@ const {
     executeWrite,
     cancelWrite,
 } = require('./write-exec.cjs');
+const { appendLog, logContext } = require('../exec-log.cjs');
 
 const TAB_ID = /^[\w.:-]{1,80}$/;
 const COLUMN_KINDS = new Set([
@@ -147,21 +148,41 @@ function registerExportIpc(
         guard(event);
         const jobId = exportJobId(request?.jobId);
         const sender = event.sender;
-        return exportJobs.exportQuery({
-            owner: sender.id,
-            jobId,
-            token: String(request?.token ?? ''),
-            databaseType: request?.databaseType,
-            connection: withSavedPassword(request?.connection),
-            sql: String(request?.sql ?? ''),
-            format: exportFormat(request?.format),
-            options: exportOptions(request?.options),
-            onProgress: ({ rows }) => {
-                if (!sender.isDestroyed()) {
-                    sender.send('export:progress', { jobId, rows });
-                }
-            },
-        });
+        const sql = String(request?.sql ?? '');
+        const started = Date.now();
+        const record = (fields) =>
+            appendLog({
+                ...logContext(request?.log, request?.connection),
+                source: 'user',
+                action: 'export',
+                databaseType: request?.databaseType,
+                at: started,
+                sql,
+                ms: Date.now() - started,
+                ...fields,
+            });
+        try {
+            const result = await exportJobs.exportQuery({
+                owner: sender.id,
+                jobId,
+                token: String(request?.token ?? ''),
+                databaseType: request?.databaseType,
+                connection: withSavedPassword(request?.connection),
+                sql,
+                format: exportFormat(request?.format),
+                options: exportOptions(request?.options),
+                onProgress: ({ rows }) => {
+                    if (!sender.isDestroyed()) {
+                        sender.send('export:progress', { jobId, rows });
+                    }
+                },
+            });
+            record({ ms: result.ms, returned: result.rows, file: result.file });
+            return result;
+        } catch (error) {
+            record({ ok: false, error: error?.message ?? String(error) });
+            throw error;
+        }
     });
     ipcMain.handle('export:begin-result', async (event, request) => {
         guard(event);
@@ -271,6 +292,11 @@ function registerWriteIpc(ipcMain, guard, { withSavedPassword }) {
             confirm: confirmOf(request?.confirm),
             forbidDrop: request?.forbidDrop === true,
             ...writeStatementsOf(request),
+            log: {
+                ...logContext(request?.log, request?.connection),
+                source: 'user',
+                action: 'sync',
+            },
         });
     });
     ipcMain.handle('db:write-cancel', async (event, request) => {
@@ -288,6 +314,7 @@ function registerAiQueryIpc(ipcMain, guard, { withSavedPassword, getGrants }) {
         databaseType: request?.databaseType,
         connection: request?.connection,
         guard: connectionGuardOf(request?.guard),
+        log: { ...logContext(request?.log, request?.connection), source: 'ai' },
     });
     ipcMain.handle('ai-query:schema', async (event, request) => {
         guard(event);
@@ -359,6 +386,10 @@ function registerQueryIpc(ipcMain, guard, deps) {
             connection: withSavedPassword(request?.connection),
             sql: String(request?.sql ?? ''),
             manualCommit: request?.manualCommit === true,
+            log: {
+                ...logContext(request?.log, request?.connection),
+                source: 'user',
+            },
         });
     });
     for (const action of ['commit', 'rollback']) {
@@ -391,6 +422,10 @@ function registerQueryIpc(ipcMain, guard, deps) {
             connection: withSavedPassword(request?.connection),
             sql: String(request?.sql ?? ''),
             analyze: request?.analyze === true,
+            log: {
+                ...logContext(request?.log, request?.connection),
+                source: 'user',
+            },
         });
     });
     ipcMain.handle('query:fetch-more', async (event, request) => {

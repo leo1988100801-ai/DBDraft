@@ -8,6 +8,7 @@ const { isReadOnlyStatement } = require('./readonly.cjs');
 const { closeActive, errorOffset, FORCED_MESSAGE } = require('./query.cjs');
 const { parsePlan } = require('./explain-parse.cjs');
 const { isAuthFailure, explainAuthError } = require('./connection.cjs');
+const { appendLog } = require('../exec-log.cjs');
 
 const isPg = (type) => type === 'postgresql' || type === 'cockroachdb';
 const isMy = (type) => type === 'mysql' || type === 'mariadb';
@@ -98,7 +99,32 @@ function wrap(type, analyze, explain) {
     return { sql: explain, before: '' };
 }
 
-async function explainQuery({ sql, analyze = false, ...tab }) {
+// log：执行日志的项目、连接和发起方，不传时不记（内部估算等）。
+async function explainQuery({ log, ...request }) {
+    if (!log) return runExplain(request);
+    const started = Date.now();
+    const record = (fields) =>
+        appendLog({
+            ...log,
+            source: log.source ?? 'user',
+            action: request.analyze ? 'analyze' : 'explain',
+            databaseType: request.databaseType,
+            at: started,
+            sql: String(request.sql ?? ''),
+            ms: Date.now() - started,
+            ...fields,
+        });
+    try {
+        const result = await runExplain(request);
+        record({ ok: !result.error, error: result.error, ms: result.ms });
+        return result;
+    } catch (error) {
+        record({ ok: false, error: error?.message ?? String(error) });
+        throw error;
+    }
+}
+
+async function runExplain({ sql, analyze = false, ...tab }) {
     const type = tab.databaseType;
     const statement = checkStatement(String(sql ?? ''), type, !!analyze);
     const prefix = explainPrefix(type, !!analyze);

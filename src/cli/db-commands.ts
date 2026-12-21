@@ -255,6 +255,7 @@ export const explain: CliCommand = {
         const result = await ctx.host.explain({
             scope: `project-${p.file.id}`,
             projectId: p.file.id,
+            projectName: p.file.name,
             connection,
             databaseType,
             sql,
@@ -316,6 +317,7 @@ export const query: CliCommand = {
         const request = {
             scope: `project-${p.file.id}`,
             projectId: p.file.id,
+            projectName: p.file.name,
             connection,
             databaseType,
             sql,

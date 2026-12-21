@@ -49,13 +49,34 @@ ipcRenderer.on('export:progress', (_event, payload) => {
     exportProgressListeners.forEach((listener) => listener(payload));
 });
 
+// 执行日志：窗口当前打开的项目，随每次执行一起发给主进程；连接信息主进程从连接本身取。
+let logProject = null;
+const logged = (channel) => (request) =>
+    ipcRenderer.invoke(channel, {
+        ...request,
+        log: logProject
+            ? {
+                  projectId: logProject.id,
+                  projectName: logProject.name,
+                  env: logProject.envs?.[request?.connection?.ref?.id],
+              }
+            : undefined,
+    });
+
 contextBridge.exposeInMainWorld('chartdbDesktop', {
     fetchMetadata: (request) =>
         ipcRenderer.invoke('db:fetch-metadata', request),
+    execLog: {
+        setProject: (project) => {
+            logProject =
+                project && typeof project.id === 'string' ? project : null;
+        },
+        list: (request) => ipcRenderer.invoke('exec-log:list', request),
+    },
     write: {
         plan: (request) => ipcRenderer.invoke('db:write-plan', request),
         estimate: (request) => ipcRenderer.invoke('db:write-estimate', request),
-        execute: (request) => ipcRenderer.invoke('db:write-execute', request),
+        execute: logged('db:write-execute'),
         cancel: (request) => ipcRenderer.invoke('db:write-cancel', request),
     },
     cliInstall: {
@@ -89,8 +110,8 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
             ipcRenderer.invoke('conn:import-legacy', entries),
     },
     query: {
-        execute: (request) => ipcRenderer.invoke('query:execute', request),
-        explain: (request) => ipcRenderer.invoke('query:explain', request),
+        execute: logged('query:execute'),
+        explain: logged('query:explain'),
         fetchMore: (request) => ipcRenderer.invoke('query:fetch-more', request),
         cancel: (request) => ipcRenderer.invoke('query:cancel', request),
         closeResult: (request) =>
@@ -122,10 +143,10 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
     aiQuery: {
         schema: (request) => ipcRenderer.invoke('ai-query:schema', request),
         check: (request) => ipcRenderer.invoke('ai-query:check', request),
-        run: (request) => ipcRenderer.invoke('ai-query:run', request),
+        run: logged('ai-query:run'),
         plan: (request) => ipcRenderer.invoke('ai-query:plan', request),
-        write: (request) => ipcRenderer.invoke('ai-query:write', request),
-        explain: (request) => ipcRenderer.invoke('ai-query:explain', request),
+        write: logged('ai-query:write'),
+        explain: logged('ai-query:explain'),
         cancel: (request) => ipcRenderer.invoke('ai-query:cancel', request),
     },
     catalog: {
@@ -135,7 +156,7 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
     exports: {
         chooseFile: (request) =>
             ipcRenderer.invoke('export:choose-file', request),
-        query: (request) => ipcRenderer.invoke('export:query', request),
+        query: logged('export:query'),
         beginResult: (request) =>
             ipcRenderer.invoke('export:begin-result', request),
         writeResult: (request) =>

@@ -62,11 +62,19 @@ function isDisconnect(error) {
 }
 
 // 只释放指定的会话：同一标签可能已经换上了新会话，不能误关。
-async function dispose(key, expected) {
+// 会话里还有没结束的事务时，告诉会话的使用方事务因什么丢失（由数据库回滚）。
+async function dispose(key, expected, reason) {
     const entry = sessions.get(key);
     if (!entry || (expected && entry !== expected)) return;
     sessions.delete(key);
     entry.disposed = true;
+    if (entry.session?.txOpen) {
+        try {
+            entry.session.onTransactionLost?.(reason);
+        } catch {
+            // 忽略
+        }
+    }
     await entry.session?.close();
 }
 
@@ -82,7 +90,9 @@ async function acquire(key, databaseType, raw) {
     }
     // 连接设置没变而会话已断开（如被服务端结束）：重连后告诉界面之前的事务和会话设置丢了。
     const lost = !!existing && existing.print === print;
-    if (existing) await dispose(key);
+    if (existing) {
+        await dispose(key, existing, lost ? '连接已断开' : '连接设置已改变');
+    }
     const entry = {
         print,
         busy: true,
@@ -125,7 +135,7 @@ async function runOnEntry(key, entry, run) {
             throw forced;
         }
         if (isDisconnect(error) || !entry.session.alive()) {
-            await dispose(key, entry);
+            await dispose(key, entry, '连接已断开');
             const reason = explainNetworkError(error, entry.target).message;
             const wrapped = new Error(
                 `与数据库的连接已断开，未提交的事务已丢失，再执行一次会自动重连。\n（${reason}）`
@@ -178,23 +188,26 @@ async function cancelTab(owner, tabId, { waitMs = CANCEL_WAIT_MS } = {}) {
     while (entry.busy && Date.now() < deadline) await sleep(50);
     if (!entry.busy) return 'cancelled';
     if (entry.session) entry.session.forcedClose = true;
-    await dispose(key, entry);
+    await dispose(key, entry, '取消时强制断开');
     return 'forced';
 }
 
-const closeTab = (owner, tabId) => dispose(keyOf(owner, tabId));
+const closeTab = (owner, tabId) =>
+    dispose(keyOf(owner, tabId), undefined, '标签关闭或换了连接');
 
 async function closeOwner(owner) {
     const prefix = `${owner}/`;
     await Promise.all(
         [...sessions.keys()]
             .filter((key) => key.startsWith(prefix))
-            .map((key) => dispose(key))
+            .map((key) => dispose(key, undefined, '窗口关闭或页面重新加载'))
     );
 }
 
 const closeAll = () =>
-    Promise.all([...sessions.keys()].map((key) => dispose(key)));
+    Promise.all(
+        [...sessions.keys()].map((key) => dispose(key, undefined, '程序退出'))
+    );
 
 const txOpen = (entry) => !!entry?.session?.txOpen && !entry.disposed;
 
@@ -228,7 +241,7 @@ async function sweep(now = Date.now()) {
             .filter(([, entry]) => now - entry.lastUsed > IDLE_MS)
             .map(async ([key, entry]) => {
                 const pending = txOpen(entry);
-                await dispose(key, entry);
+                await dispose(key, entry, '会话空闲超时释放');
                 if (pending) {
                     notifyTransaction({
                         ...splitKey(key),

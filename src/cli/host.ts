@@ -111,6 +111,7 @@ export interface CliProjectHost {
 export interface CliQueryRequest {
     scope: string;
     projectId: string;
+    projectName?: string;
     connection: ProjectConnection;
     databaseType: string;
     sql: string;

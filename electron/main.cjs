@@ -30,6 +30,7 @@ const { registerSqlFileIpc } = require('./sql-files.cjs');
 const { registerAiIpc } = require('./ai/ai-service.cjs');
 const { cliArgsOf, runCliMode } = require('./cli/cli-main.cjs');
 const { registerCliHistoryIpc } = require('./cli/cli-history.cjs');
+const { registerExecLogIpc, pruneLog } = require('./exec-log.cjs');
 const { registerCliInstallIpc } = require('./cli/cli-install.cjs');
 const { registerAgentInstallIpc } = require('./cli/agent-install.cjs');
 const {
@@ -306,6 +307,8 @@ if (cliArgs) {
         });
         registerAiIpc(ipcMain, guardInternal);
         registerCliHistoryIpc(ipcMain, guardInternal);
+        registerExecLogIpc(ipcMain, guardInternal);
+        setTimeout(pruneLog, 10000).unref?.();
         registerCliInstallIpc(ipcMain, guardInternal);
         registerAgentInstallIpc(ipcMain, guardInternal);
 
