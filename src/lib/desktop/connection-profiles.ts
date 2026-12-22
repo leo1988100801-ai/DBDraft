@@ -2,6 +2,7 @@ import type { DatabaseType } from '@/lib/domain/database-type';
 import { generateId } from '@/lib/utils';
 import {
     desktopBridge,
+    isFileDatabase,
     type ConnectionGrants,
     type ConnectionGuard,
     type ConnectionLocalStatus,
@@ -240,7 +241,7 @@ export const hasUsablePassword = async (
     profile: ConnectionProfile
 ) => {
     const bridge = desktopBridge?.connections;
-    if (!bridge) return true;
+    if (!bridge || isFileDatabase(databaseType)) return true;
     const ref = connectionRef(databaseType, profile.id);
     const status = await bridge
         .status(ref.scope, [{ id: profile.id, ...connectionGuard(profile) }])

@@ -46,6 +46,8 @@ function explainPrefix(type, analyze) {
             return analyze ? 'ANALYZE FORMAT=JSON ' : 'EXPLAIN FORMAT=JSON ';
         case 'clickhouse':
             return 'EXPLAIN json = 1, indexes = 1 ';
+        case 'sqlite':
+            return 'EXPLAIN QUERY PLAN ';
         default:
             throw new Error(`不支持直连的数据库类型：${type}`);
     }
@@ -64,6 +66,11 @@ function checkStatement(sql, type, analyze) {
     const keyword = firstKeyword(statement, type);
     if (EXPLAIN_KEYWORDS.has(keyword)) {
         throw new Error('这条语句本身就是 EXPLAIN / ANALYZE，直接执行即可。');
+    }
+    if (type === 'sqlite' && analyze) {
+        throw new Error(
+            'SQLite 不支持实际执行并分析。可以先看执行计划，执行后在“消息”页看耗时。'
+        );
     }
     if (type === 'clickhouse') {
         if (analyze) {

@@ -4,6 +4,7 @@ const { createHash } = require('node:crypto');
 const { driverFor } = require('./index.cjs');
 const {
     normalizeConnection,
+    assertTarget,
     explainNetworkError,
 } = require('./connection.cjs');
 
@@ -79,8 +80,8 @@ async function dispose(key, expected, reason) {
 }
 
 async function acquire(key, databaseType, raw) {
-    const connection = normalizeConnection(raw);
-    if (!connection.host) throw new Error('请填写主机地址');
+    const connection = normalizeConnection(raw, databaseType);
+    assertTarget(connection, databaseType);
     const driver = driverFor(databaseType);
     const print = fingerprint(databaseType, connection);
     const existing = sessions.get(key);

@@ -3,8 +3,10 @@
 const postgres = require('./drivers/postgres.cjs');
 const mysql = require('./drivers/mysql.cjs');
 const clickhouse = require('./drivers/clickhouse.cjs');
+const sqlite = require('./drivers/sqlite.cjs');
 const {
     normalizeConnection,
+    assertTarget,
     explainNetworkError,
 } = require('./connection.cjs');
 
@@ -14,6 +16,7 @@ const drivers = {
     mysql,
     mariadb: mysql,
     clickhouse,
+    sqlite,
 };
 
 function driverFor(databaseType) {
@@ -24,8 +27,8 @@ function driverFor(databaseType) {
 
 async function withSession(databaseType, raw, run) {
     const driver = driverFor(databaseType);
-    const connection = normalizeConnection(raw);
-    if (!connection.host) throw new Error('请填写主机地址');
+    const connection = normalizeConnection(raw, databaseType);
+    assertTarget(connection, databaseType);
     try {
         const session = await driver.openSession(connection);
         try {

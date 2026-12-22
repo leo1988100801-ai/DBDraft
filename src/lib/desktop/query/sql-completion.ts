@@ -53,6 +53,7 @@ const DIALECT_KEYWORDS: Partial<Record<DatabaseType, string[]>> = {
     ],
     [DatabaseType.MYSQL]: ['DESCRIBE', 'DATABASES', 'TABLES'],
     [DatabaseType.MARIADB]: ['DESCRIBE', 'DATABASES', 'TABLES'],
+    [DatabaseType.SQLITE]: ['PRAGMA', 'RETURNING', 'VACUUM', 'ATTACH'],
 };
 
 const isPg = (type: DatabaseType) =>

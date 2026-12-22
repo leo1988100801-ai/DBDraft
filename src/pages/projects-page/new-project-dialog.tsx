@@ -16,6 +16,7 @@ import { databaseTypeLabel } from './labels';
 import { useTheme } from '@/hooks/use-theme';
 import {
     desktopBridge,
+    isFileDatabase,
     supportsDirectConnect,
 } from '@/lib/desktop/desktop-bridge';
 import { cn } from '@/lib/utils';
@@ -413,13 +414,17 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
                                     </Select>
                                 </div>
                                 <div className="text-xs text-muted-foreground">
-                                    {!local
-                                        ? localProfiles.length
-                                            ? '可以选择本机保存过的连接；或创建后在弹出的窗口里填写地址、账号，连接会保存到项目里。'
-                                            : '创建后会弹出连接窗口，填写数据库地址、账号后读取表结构，连接会保存到项目里。'
-                                        : localStatus[local.id]?.hasPassword
-                                          ? '创建后自动读取这个库的表结构，确认后点“导入”。连接和已保存的密码会一起加入项目。'
-                                          : '这个连接没有保存密码，创建后在弹出的窗口里填写密码再读取。'}
+                                    {isFileDatabase(databaseType)
+                                        ? local
+                                            ? '创建后自动读取这个文件的表结构，确认后点“导入”。连接会加入项目。'
+                                            : '创建后会弹出连接窗口，选择 SQLite 数据库文件后读取表结构，连接会保存到项目里。'
+                                        : !local
+                                          ? localProfiles.length
+                                              ? '可以选择本机保存过的连接；或创建后在弹出的窗口里填写地址、账号，连接会保存到项目里。'
+                                              : '创建后会弹出连接窗口，填写数据库地址、账号后读取表结构，连接会保存到项目里。'
+                                          : localStatus[local.id]?.hasPassword
+                                            ? '创建后自动读取这个库的表结构，确认后点“导入”。连接和已保存的密码会一起加入项目。'
+                                            : '这个连接没有保存密码，创建后在弹出的窗口里填写密码再读取。'}
                                 </div>
                             </div>
                         ) : null}

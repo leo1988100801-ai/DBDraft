@@ -6,7 +6,14 @@ const MAX_RESULT_ROWS = 500000;
 // 粘贴来的主机地址常带空格、换行或零宽字符，会导致域名解析失败（ENOTFOUND）。
 const invisible = /[\s\u200b-\u200d\u2060\ufeff]/g;
 
-function normalizeConnection(connection) {
+// SQLite 的 host 是数据库文件路径：只去掉首尾空白和“复制为路径”带上的引号。
+function normalizeConnection(connection, databaseType) {
+    if (databaseType === 'sqlite') {
+        const file = String(connection?.host ?? '')
+            .replace(/^[\s\u200b-\u200d\u2060\ufeff"]+/, '')
+            .replace(/[\s\u200b-\u200d\u2060\ufeff"]+$/, '');
+        return { ...connection, host: file, port: undefined };
+    }
     const host = String(connection?.host ?? '')
         .replace(invisible, '')
         .replace(/^[a-z]+:\/\//i, '')
@@ -18,6 +25,13 @@ function normalizeConnection(connection) {
         database: connection?.database?.trim(),
         port: Number(String(connection?.port ?? '').trim()) || undefined,
     };
+}
+
+function assertTarget(connection, databaseType) {
+    if (connection.host) return;
+    throw new Error(
+        databaseType === 'sqlite' ? '请选择数据库文件' : '请填写主机地址'
+    );
 }
 
 // 各数据库表示“用户名或密码不对”的错误码和提示各不相同；pg_hba 之类的拒绝不算。
@@ -73,6 +87,7 @@ module.exports = {
     QUERY_TIMEOUT_MS,
     MAX_RESULT_ROWS,
     normalizeConnection,
+    assertTarget,
     explainNetworkError,
     explainAuthError,
     isAuthFailure,

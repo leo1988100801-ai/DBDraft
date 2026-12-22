@@ -22,6 +22,7 @@ const MANUAL_COMMIT_TYPES = new Set<DatabaseType>([
     DatabaseType.COCKROACHDB,
     DatabaseType.MYSQL,
     DatabaseType.MARIADB,
+    DatabaseType.SQLITE,
 ]);
 
 /** 数据库支持手动提交（ClickHouse 没有事务，不支持）。 */

@@ -547,7 +547,9 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                 analyzeUnsupported={
                     databaseType === DatabaseType.CLICKHOUSE
                         ? 'ClickHouse 不支持，只能看执行计划'
-                        : undefined
+                        : databaseType === DatabaseType.SQLITE
+                          ? 'SQLite 不支持，只能看执行计划'
+                          : undefined
                 }
                 onFormat={format}
                 onFavorite={favorite}

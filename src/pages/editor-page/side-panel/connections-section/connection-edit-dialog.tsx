@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import {
     desktopBridge,
     directConnectDefaults,
+    isFileDatabase,
     type ConnectionLocalStatus,
     type DatabaseConnection,
 } from '@/lib/desktop/desktop-bridge';
@@ -63,7 +64,7 @@ const emptyConnection = (databaseType: DatabaseType): DatabaseConnection => {
     return {
         name: '',
         host: '',
-        port: defaults?.port,
+        port: defaults?.port || undefined,
         user: defaults?.user,
         database: defaults?.database,
         ssl: false,
@@ -79,6 +80,7 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
     onSaved,
 }) => {
     const inProject = !!useProject();
+    const fileDb = isFileDatabase(databaseType);
     const hasPassword = !!localStatus?.hasPassword;
     const [connection, setConnection] = useState<DatabaseConnection>(() =>
         emptyConnection(databaseType)
@@ -290,75 +292,120 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                         ))}
                     </div>
 
-                    <Label htmlFor="conn-host">主机</Label>
-                    <div className="grid grid-cols-[1fr_6rem] gap-2">
-                        <Input
-                            id="conn-host"
-                            placeholder="域名或 IP"
-                            value={connection.host}
-                            onChange={(e) => update({ host: e.target.value })}
-                        />
-                        <Input
-                            id="conn-port"
-                            placeholder="端口"
-                            value={connection.port ?? ''}
-                            onChange={(e) => update({ port: e.target.value })}
-                        />
-                    </div>
+                    {fileDb ? (
+                        <>
+                            <Label htmlFor="conn-host">数据库文件</Label>
+                            <div className="flex gap-2">
+                                <Input
+                                    id="conn-host"
+                                    placeholder="SQLite 数据库文件的完整路径"
+                                    value={connection.host}
+                                    onChange={(e) =>
+                                        update({ host: e.target.value })
+                                    }
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    data-testid="conn-choose-file"
+                                    disabled={!desktopBridge?.chooseSqliteFile}
+                                    onClick={async () => {
+                                        const file =
+                                            await desktopBridge?.chooseSqliteFile?.();
+                                        if (file) update({ host: file });
+                                    }}
+                                >
+                                    选择…
+                                </Button>
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <Label htmlFor="conn-host">主机</Label>
+                            <div className="grid grid-cols-[1fr_6rem] gap-2">
+                                <Input
+                                    id="conn-host"
+                                    placeholder="域名或 IP"
+                                    value={connection.host}
+                                    onChange={(e) =>
+                                        update({ host: e.target.value })
+                                    }
+                                />
+                                <Input
+                                    id="conn-port"
+                                    placeholder="端口"
+                                    value={connection.port ?? ''}
+                                    onChange={(e) =>
+                                        update({ port: e.target.value })
+                                    }
+                                />
+                            </div>
 
-                    <Label htmlFor="conn-user">用户名</Label>
-                    <Input
-                        id="conn-user"
-                        value={connection.user ?? ''}
-                        onChange={(e) => update({ user: e.target.value })}
-                    />
+                            <Label htmlFor="conn-user">用户名</Label>
+                            <Input
+                                id="conn-user"
+                                value={connection.user ?? ''}
+                                onChange={(e) =>
+                                    update({ user: e.target.value })
+                                }
+                            />
 
-                    <Label htmlFor="conn-password">密码</Label>
-                    <Input
-                        id="conn-password"
-                        type="password"
-                        placeholder={
-                            hasPassword && remember
-                                ? '已保存，留空则不修改'
-                                : undefined
-                        }
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                    />
+                            <Label htmlFor="conn-password">密码</Label>
+                            <Input
+                                id="conn-password"
+                                type="password"
+                                placeholder={
+                                    hasPassword && remember
+                                        ? '已保存，留空则不修改'
+                                        : undefined
+                                }
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                            />
 
-                    <Label htmlFor="conn-database">数据库</Label>
-                    <Input
-                        id="conn-database"
-                        value={connection.database ?? ''}
-                        onChange={(e) => update({ database: e.target.value })}
-                    />
+                            <Label htmlFor="conn-database">数据库</Label>
+                            <Input
+                                id="conn-database"
+                                value={connection.database ?? ''}
+                                onChange={(e) =>
+                                    update({ database: e.target.value })
+                                }
+                            />
+                        </>
+                    )}
 
                     <span />
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-                        <label className="flex items-center gap-2">
-                            <Checkbox
-                                checked={!!connection.ssl}
-                                onCheckedChange={(v) =>
-                                    update({ ssl: v === true })
-                                }
-                            />
-                            使用 SSL
-                        </label>
-                        <label
-                            className="flex items-center gap-2"
-                            title={
-                                canEncrypt
-                                    ? undefined
-                                    : '系统加密不可用，无法记住密码'
-                            }
-                        >
-                            <Checkbox
-                                checked={remember && canEncrypt}
-                                disabled={!canEncrypt}
-                                onCheckedChange={(v) => setRemember(v === true)}
-                            />
-                            记住密码（仅保存在本机）
-                        </label>
+                        {fileDb ? null : (
+                            <>
+                                <label className="flex items-center gap-2">
+                                    <Checkbox
+                                        checked={!!connection.ssl}
+                                        onCheckedChange={(v) =>
+                                            update({ ssl: v === true })
+                                        }
+                                    />
+                                    使用 SSL
+                                </label>
+                                <label
+                                    className="flex items-center gap-2"
+                                    title={
+                                        canEncrypt
+                                            ? undefined
+                                            : '系统加密不可用，无法记住密码'
+                                    }
+                                >
+                                    <Checkbox
+                                        checked={remember && canEncrypt}
+                                        disabled={!canEncrypt}
+                                        onCheckedChange={(v) =>
+                                            setRemember(v === true)
+                                        }
+                                    />
+                                    记住密码（仅保存在本机）
+                                </label>
+                            </>
+                        )}
                         <label
                             className="flex items-center gap-2"
                             title="只读连接上只能执行查询，写语句和 DDL 会被拦截"

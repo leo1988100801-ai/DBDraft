@@ -16,6 +16,7 @@ import type { DatabaseType } from '@/lib/domain/database-type';
 import {
     desktopBridge,
     directConnectDefaults,
+    isFileDatabase,
     type DatabaseConnection,
 } from '@/lib/desktop/desktop-bridge';
 import {
@@ -50,6 +51,9 @@ const labels = {
         save: '保存连接',
         remove: '删除这个连接',
         host: '主机',
+        file: 'SQLite 数据库文件的完整路径',
+        chooseFile: '选择…',
+        fileHint: '只读取表结构，不修改文件。',
         port: '端口',
         user: '用户名',
         password: '密码',
@@ -77,6 +81,9 @@ const labels = {
         save: 'Save connection',
         remove: 'Delete this connection',
         host: 'Host',
+        file: 'Full path of the SQLite database file',
+        chooseFile: 'Browse…',
+        fileHint: 'Only the schema is read; the file is not modified.',
         port: 'Port',
         user: 'User',
         password: 'Password',
@@ -106,8 +113,8 @@ const defaultConnection = (databaseType: DatabaseType): DatabaseConnection => {
     const defaults = directConnectDefaults[databaseType];
     const initial: DatabaseConnection = {
         name: '',
-        host: 'localhost',
-        port: defaults?.port,
+        host: isFileDatabase(databaseType) ? '' : 'localhost',
+        port: defaults?.port || undefined,
         user: defaults?.user,
         database: defaults?.database,
         ssl: false,
@@ -154,6 +161,7 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
     const canEncrypt = useCanEncrypt();
     const [loading, setLoading] = useState(false);
     const [status, setStatus] = useState<{ ok: boolean; message: string }>();
+    const fileDb = isFileDatabase(databaseType);
     const saved = useConnectionStatus(databaseType, profiles);
     const selected = profiles.find((p) => p.id === selectedId);
     const hasPassword = !!selected && !!saved[selected.id]?.hasPassword;
@@ -392,47 +400,75 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
                     <Trash2 className="size-4" />
                 </Button>
             </div>
-            <div className="grid grid-cols-[1fr_6rem] gap-2">
-                <Input
-                    className="h-8"
-                    placeholder={text.host}
-                    value={connection.host}
-                    onChange={(e) => update({ host: e.target.value })}
-                />
-                <Input
-                    className="h-8"
-                    placeholder={text.port}
-                    value={connection.port ?? ''}
-                    onChange={(e) => update({ port: e.target.value })}
-                />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-                <Input
-                    className="h-8"
-                    placeholder={text.user}
-                    value={connection.user ?? ''}
-                    onChange={(e) => update({ user: e.target.value })}
-                />
-                <Input
-                    className="h-8"
-                    type="password"
-                    placeholder={
-                        hasPassword && remember
-                            ? text.savedPassword
-                            : text.password
-                    }
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                />
-            </div>
-            <Input
-                className="h-8"
-                placeholder={text.database}
-                value={connection.database ?? ''}
-                onChange={(e) => update({ database: e.target.value })}
-            />
+            {fileDb ? (
+                <div className="flex gap-2">
+                    <Input
+                        className="h-8"
+                        placeholder={text.file}
+                        data-testid="direct-connect-file"
+                        value={connection.host}
+                        onChange={(e) => update({ host: e.target.value })}
+                    />
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8"
+                        disabled={!desktopBridge?.chooseSqliteFile}
+                        onClick={async () => {
+                            const file =
+                                await desktopBridge?.chooseSqliteFile?.();
+                            if (file) update({ host: file });
+                        }}
+                    >
+                        {text.chooseFile}
+                    </Button>
+                </div>
+            ) : (
+                <>
+                    <div className="grid grid-cols-[1fr_6rem] gap-2">
+                        <Input
+                            className="h-8"
+                            placeholder={text.host}
+                            value={connection.host}
+                            onChange={(e) => update({ host: e.target.value })}
+                        />
+                        <Input
+                            className="h-8"
+                            placeholder={text.port}
+                            value={connection.port ?? ''}
+                            onChange={(e) => update({ port: e.target.value })}
+                        />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                        <Input
+                            className="h-8"
+                            placeholder={text.user}
+                            value={connection.user ?? ''}
+                            onChange={(e) => update({ user: e.target.value })}
+                        />
+                        <Input
+                            className="h-8"
+                            type="password"
+                            placeholder={
+                                hasPassword && remember
+                                    ? text.savedPassword
+                                    : text.password
+                            }
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                        />
+                    </div>
+                    <Input
+                        className="h-8"
+                        placeholder={text.database}
+                        value={connection.database ?? ''}
+                        onChange={(e) => update({ database: e.target.value })}
+                    />
+                </>
+            )}
             <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-4">
+                <div className={fileDb ? 'hidden' : 'flex items-center gap-4'}>
                     <label className="flex items-center gap-2 text-xs">
                         <Checkbox
                             checked={!!connection.ssl}
@@ -479,7 +515,11 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
                 </div>
             ) : (
                 <div className="text-xs text-muted-foreground">
-                    {remember && canEncrypt ? text.hintRemember : text.hint}
+                    {fileDb
+                        ? text.fileHint
+                        : remember && canEncrypt
+                          ? text.hintRemember
+                          : text.hint}
                 </div>
             )}
         </div>

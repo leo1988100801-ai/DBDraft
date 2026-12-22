@@ -2,6 +2,7 @@ import {
     parseProject,
     type ProjectFile,
 } from '@/lib/desktop/project/project-file';
+import { isFileDatabase } from '@/lib/desktop/desktop-bridge';
 import { CliError, EXIT } from './args';
 import type { CliHost } from './host';
 
@@ -62,7 +63,9 @@ export const projectConnections = (host: CliHost, project: LoadedProject) => {
     return file.connections.map((c) => {
         const s = status[c.id];
         const allowCli = !!s?.cli;
-        const passwordSaved = !!s?.hasPassword;
+        // SQLite 连接的是本机文件，不需要密码。
+        const passwordSaved =
+            !!s?.hasPassword || isFileDatabase(file.diagram.databaseType);
         return {
             name: c.name,
             env: c.env,
@@ -81,6 +84,13 @@ export const projectConnections = (host: CliHost, project: LoadedProject) => {
 export type ProjectConnectionInfo = ReturnType<
     typeof projectConnections
 >[number];
+
+/** 连接的地址：主机:端口/库，SQLite 是文件路径。 */
+export const connectionTarget = (c: {
+    host: string;
+    port?: string | number;
+    database?: string;
+}) => (c.port ? `${c.host}:${c.port}/${c.database ?? ''}` : c.host);
 
 /** 按 --conn 找项目里的连接，并确认命令行可以用它；不可用时以退出码 3 拒绝。 */
 export const requireConnection = (

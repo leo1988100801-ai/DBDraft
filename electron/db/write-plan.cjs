@@ -212,6 +212,10 @@ function txClass(type, statement, kind) {
     if (type === 'cockroachdb') return kind === 'ddl' ? 'tx-ddl' : 'tx-dml';
     if (isPg(type))
         return PG_NO_TX.test(stripLiterals(statement, type)) ? 'single' : 'tx';
+    if (type === 'sqlite')
+        return /^\s*VACUUM\b/i.test(stripLiterals(statement, type))
+            ? 'single'
+            : 'tx';
     return 'single';
 }
 
@@ -221,6 +225,7 @@ const SINGLE_NOTE = {
     mariadb: 'DDL 执行时会自动提交，不能回滚',
     postgresql: '这条语句不能放在事务里执行，不能回滚',
     cockroachdb: '这条语句不能放在事务里执行，不能回滚',
+    sqlite: 'VACUUM 不能放在事务里执行，不能回滚',
 };
 
 /**
@@ -327,6 +332,7 @@ const BEGIN = {
     cockroachdb: 'BEGIN',
     mysql: 'START TRANSACTION',
     mariadb: 'START TRANSACTION',
+    sqlite: 'BEGIN',
 };
 
 const TX_OPEN = new Set(['BEGIN', 'START']);

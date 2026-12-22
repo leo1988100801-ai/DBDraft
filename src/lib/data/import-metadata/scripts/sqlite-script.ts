@@ -6,7 +6,7 @@ const withExtras = true;
 const withDefault = `COALESCE(REPLACE(p.dflt_value, '"', '\\"'), '')`;
 const withoutDefault = `null`;
 
-const sqliteQuery = `${`/* Standard SQLite */`}
+const rawSqliteQuery = `${`/* Standard SQLite */`}
 WITH fk_info AS (
   SELECT
       json_group_array(
@@ -38,23 +38,23 @@ WITH fk_info AS (
               'table', pk.table_name,
               'field_count', pk.field_count,
               'column', pk.pk_column,
-              'pk_def', 'PRIMARY KEY (' || pk.pk_column || ')'
+              'pk_def', 'PRIMARY KEY (' || pk.pk_columns || ')'
           )
       ) AS pk_metadata
   FROM
   (
+      -- One row per primary key column; composite keys list all columns in pk_def
       SELECT
           m.name AS table_name,
-          COUNT(p.name) AS field_count,  -- Count of primary key columns
-          GROUP_CONCAT(p.name) AS pk_column  -- Concatenated list of primary key columns
+          (SELECT COUNT(*) FROM pragma_table_info(m.name) q WHERE q.pk > 0) AS field_count,
+          p.name AS pk_column,
+          (SELECT GROUP_CONCAT(q.name, ', ') FROM (SELECT name FROM pragma_table_info(m.name) WHERE pk > 0 ORDER BY pk) q) AS pk_columns
       FROM
           sqlite_master m
       JOIN
           pragma_table_info(m.name) p
       ON
           m.type = 'table' AND p.pk > 0
-      GROUP BY
-          m.name
   ) pk
 ), indexes_metadata AS (
   SELECT
@@ -178,6 +178,12 @@ replace(replace(replace(
       '\\"', '"'),'"[', '['), ']"', ']'
 ) AS metadata_json_to_import;
 `;
+
+// SQLite's own tables (sqlite_sequence, sqlite_stat1, ...) are not part of the schema.
+const sqliteQuery = rawSqliteQuery.replace(
+    /\bsqlite_master m\b/g,
+    `(SELECT * FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\') m`
+);
 
 const cloudflareD1Query = `${`/* Cloudflare D1 SQLite */`}
 WITH fk_info AS (

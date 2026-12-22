@@ -66,6 +66,7 @@ const logged = (channel) => (request) =>
 contextBridge.exposeInMainWorld('chartdbDesktop', {
     fetchMetadata: (request) =>
         ipcRenderer.invoke('db:fetch-metadata', request),
+    chooseSqliteFile: () => ipcRenderer.invoke('db:choose-sqlite-file'),
     execLog: {
         setProject: (project) => {
             logProject =

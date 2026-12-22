@@ -24,7 +24,7 @@
         "test:ci": "vitest run --reporter=verbose --bail=1",
         "test:ui": "vitest --ui",
         "test:coverage": "vitest --coverage",
-        "build:electron": "esbuild electron/main.cjs electron/preload.cjs --bundle --platform=node --format=cjs --target=node22 --outdir=dist-electron --out-extension:.js=.cjs --external:electron --external:pg-native --external:cloudflare:sockets && esbuild electron/ai/bridge.mjs --platform=node --format=esm --target=node24 --outfile=dist-electron/ai-bridge.mjs && esbuild electron/ai/plugin-host.mjs electron/ai/plugin-runner.mjs --platform=node --format=esm --target=node24 --outdir=dist-electron --out-extension:.js=.mjs && node scripts/build-cli.mjs && node scripts/build-plugin.mjs && node scripts/build-cli-docs.mjs",
+        "build:electron": "esbuild electron/main.cjs electron/preload.cjs --bundle --platform=node --format=cjs --target=node22 --outdir=dist-electron --out-extension:.js=.cjs --external:electron --external:pg-native --external:cloudflare:sockets && esbuild electron/ai/bridge.mjs --platform=node --format=esm --target=node24 --outfile=dist-electron/ai-bridge.mjs && esbuild electron/ai/plugin-host.mjs electron/ai/plugin-runner.mjs --platform=node --format=esm --target=node24 --outdir=dist-electron --out-extension:.js=.mjs && esbuild electron/db/drivers/sqlite-child.cjs --bundle --platform=node --format=cjs --target=node24 --outfile=dist-electron/sqlite-child.cjs && node scripts/build-cli.mjs && node scripts/build-plugin.mjs && node scripts/build-cli-docs.mjs",
         "build:plugin": "node scripts/build-plugin.mjs",
         "build:cli-docs": "node scripts/build-cli-docs.mjs",
         "prepare:ai-runtime": "node scripts/prepare-ai-runtime.mjs",
@@ -256,7 +256,8 @@
         "asarUnpack": [
             "dist-electron/ai-bridge.mjs",
             "dist-electron/plugin-host.mjs",
-            "dist-electron/plugin-runner.mjs"
+            "dist-electron/plugin-runner.mjs",
+            "dist-electron/sqlite-child.cjs"
         ],
         "portable": {
             "artifactName": "${productName}-${version}-portable.${ext}"

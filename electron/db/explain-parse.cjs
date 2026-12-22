@@ -452,6 +452,47 @@ function parseClickhouse(rows, estimates = []) {
     };
 }
 
+// ---------- SQLite（EXPLAIN QUERY PLAN：id、parent、notused、detail） ----------
+
+function sqliteNode(detail) {
+    const node = newNode(detail);
+    const access = /^(SCAN|SEARCH)\s+(\S+)(?:\s+USING\s+(.*))?$/i.exec(detail);
+    if (access) {
+        node.label =
+            access[1].toUpperCase() === 'SCAN' ? '全表扫描' : '按索引查找';
+        node.object = access[2];
+        if (access[3]) node.details.push(`使用 ${access[3]}`);
+        node.fullScan =
+            access[1].toUpperCase() === 'SCAN' &&
+            !/COVERING INDEX|INTEGER PRIMARY KEY/i.test(access[3] ?? '');
+    }
+    return node;
+}
+
+function parseSqlite(rows) {
+    const raw = rows
+        .map((r) => r.map((c) => cellText(c)).join('\t'))
+        .join('\n');
+    const byId = new Map();
+    const roots = [];
+    for (const [id, parent, , detail] of rows) {
+        const node = sqliteNode(cellText(detail ?? ''));
+        byId.set(Number(id), node);
+        const up = byId.get(Number(parent));
+        if (up) up.children.push(node);
+        else roots.push(node);
+    }
+    if (roots.length === 0) throw new Error('没有执行计划');
+    return {
+        format: 'text',
+        raw,
+        root:
+            roots.length === 1
+                ? roots[0]
+                : { ...newNode('执行计划'), children: roots },
+    };
+}
+
 // 解析失败时只返回原文，界面照样能看。
 function parsePlan(databaseType, analyze, rows, estimates) {
     const list = rows ?? [];
@@ -467,6 +508,8 @@ function parsePlan(databaseType, analyze, rows, estimates) {
                 return parseMysqlJson(list);
             case 'clickhouse':
                 return parseClickhouse(list, estimates);
+            case 'sqlite':
+                return parseSqlite(list);
             default:
                 throw new Error('不支持的数据库');
         }

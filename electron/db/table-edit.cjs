@@ -13,31 +13,42 @@ const MAX_CHANGES = 2000;
 const NUMERIC = {
     pg: /^(smallint|integer|bigint|numeric|decimal|real|double precision|int[248]?|float[48]?|oid)\b/i,
     mysql: /^(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|real)\b/i,
+    // SQLite 按声明类型里的关键字决定类型亲和性。
+    sqlite: /INT|REAL|FLOA|DOUB|NUM|DEC/i,
 };
 // 这些类型的原值不能可靠地写回比较，只按键定位。
 const NO_COMPARE = {
     pg: /(json|xml|\[\]|bytea|money|point|line|lseg|box|path|polygon|circle|tsvector|tsquery)/i,
     mysql: /^(json|float|double|real|tinyblob|blob|mediumblob|longblob|binary|varbinary|bit|geometry|point|linestring|polygon|multi|geometrycollection)\b/i,
+    sqlite: /BLOB|REAL|FLOA|DOUB/i,
 };
 // 界面上不能编辑的列类型。
 const NO_EDIT = {
     pg: /(\[\]|bytea)/i,
     mysql: /^(tinyblob|blob|mediumblob|longblob|binary|varbinary|bit|geometry|point|linestring|polygon|multi|geometrycollection)\b/i,
+    sqlite: /BLOB/i,
 };
 
 const dialectOf = (databaseType) =>
-    PG.has(databaseType) ? 'pg' : MYSQL.has(databaseType) ? 'mysql' : '';
+    PG.has(databaseType)
+        ? 'pg'
+        : MYSQL.has(databaseType)
+          ? 'mysql'
+          : databaseType === 'sqlite'
+            ? 'sqlite'
+            : '';
 
 const quoteIdent = (dialect, name) =>
-    dialect === 'pg'
-        ? `"${String(name).replace(/"/g, '""')}"`
-        : `\`${String(name).replace(/`/g, '``')}\``;
+    dialect === 'mysql'
+        ? `\`${String(name).replace(/`/g, '``')}\``
+        : `"${String(name).replace(/"/g, '""')}"`;
 
 const textLiteral = (dialect, text, { noBackslashEscapes } = {}) => {
     const s = String(text).replace(/'/g, "''");
     if (dialect === 'pg') {
         return s.includes('\\') ? `E'${s.replace(/\\/g, '\\\\')}'` : `'${s}'`;
     }
+    if (dialect === 'sqlite') return `'${s}'`;
     return noBackslashEscapes ? `'${s}'` : `'${s.replace(/\\/g, '\\\\')}'`;
 };
 
@@ -202,6 +213,47 @@ ORDER BY INDEX_NAME = 'PRIMARY' DESC, INDEX_NAME, SEQ_IN_INDEX`
     };
 }
 
+async function sqliteInfo(session, table) {
+    const name = textLiteral('sqlite', table.name);
+    const [rel] = await rows(
+        session,
+        `SELECT type FROM sqlite_schema WHERE name = ${name} AND type IN ('table', 'view')`
+    );
+    if (!rel) return { reason: '找不到这张表，可能已被删除或改名' };
+    if (rel[0] !== 'table') return { reason: '视图不能编辑' };
+    // hidden：2、3 是生成列，1 是虚拟表的隐藏列。
+    const columnRows = await rows(
+        session,
+        `SELECT name, type, "notnull", pk, hidden FROM pragma_table_xinfo(${name}) WHERE hidden <> 1 ORDER BY cid`
+    );
+    const columns = columnRows.map(([col, type, notNull, pk, hidden]) => ({
+        name: String(col),
+        type: String(type ?? ''),
+        // 主键列按不为空处理：SQLite 旧行为允许非 INTEGER 主键为 NULL，这种行定位时会提示没有值。
+        notNull: Number(notNull) === 1 || Number(pk) > 0,
+        ...(Number(hidden) >= 2 ? { readOnly: '生成列，由数据库计算' } : {}),
+    }));
+    const pk = columnRows
+        .filter(([, , , order]) => Number(order) > 0)
+        .sort((a, b) => Number(a[3]) - Number(b[3]))
+        .map(([col]) => String(col));
+    const uniques = await rows(
+        session,
+        `SELECT il.name, (SELECT json_group_array(ii.name) FROM pragma_index_info(il.name) ii)
+FROM pragma_index_list(${name}) il WHERE il."unique" = 1 AND il.partial = 0 AND il.origin <> 'pk'`
+    );
+    return {
+        columns,
+        candidates: [
+            ...(pk.length ? [{ primary: true, columns: pk }] : []),
+            ...uniques
+                .map(([, cols]) => JSON.parse(String(cols ?? '[]')))
+                .filter((cols) => cols.every((c) => c !== null))
+                .map((cols) => ({ primary: false, columns: cols })),
+        ],
+    };
+}
+
 /** 选定位用的键：主键优先，否则选列都不为空的唯一索引（列少的优先）。 */
 function pickKey(columns, candidates) {
     const notNull = new Set(
@@ -246,7 +298,9 @@ async function tableEditInfo({ owner, databaseType, connection, table }) {
             (session) =>
                 dialect === 'pg'
                     ? pgInfo(session, table)
-                    : mysqlInfo(session, table, connection)
+                    : dialect === 'sqlite'
+                      ? sqliteInfo(session, table)
+                      : mysqlInfo(session, table, connection)
         );
         if (info.reason) return { editable: false, reason: info.reason };
         const key = pickKey(info.columns, info.candidates);
@@ -371,7 +425,7 @@ function buildEditStatements({ databaseType, table, info, changes }) {
         statements.push(
             values.length
                 ? `INSERT INTO ${target} (${values.map(([c]) => q(c.name)).join(', ')}) VALUES (${values.map(([c, v]) => lit(c, v)).join(', ')})`
-                : dialect === 'pg'
+                : dialect !== 'mysql'
                   ? `INSERT INTO ${target} DEFAULT VALUES`
                   : `INSERT INTO ${target} () VALUES ()`
         );

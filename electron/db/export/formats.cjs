@@ -122,7 +122,7 @@ const markdownLine = (values) =>
 const isPgLike = (type) => type === 'postgresql' || type === 'cockroachdb';
 
 function quoteIdent(name, databaseType) {
-    return isPgLike(databaseType)
+    return isPgLike(databaseType) || databaseType === 'sqlite'
         ? `"${String(name).replace(/"/g, '""')}"`
         : `\`${String(name).replace(/`/g, '``')}\``;
 }
@@ -149,6 +149,8 @@ function quoteString(text, databaseType) {
             ? `E'${escapeBreaks(text.replace(/\\/g, '\\\\').replace(/'/g, "''"))}'`
             : `'${text.replace(/'/g, "''")}'`;
     }
+    // SQLite 没有转义符，换行原样写在字符串里。
+    if (databaseType === 'sqlite') return `'${text.replace(/'/g, "''")}'`;
     return `'${escapeBreaks(text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\0/g, '\\0'))}'`;
 }
 

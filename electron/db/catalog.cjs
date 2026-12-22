@@ -6,16 +6,18 @@ const { explainAuthError } = require('./connection.cjs');
 const isPg = (type) => type === 'postgresql' || type === 'cockroachdb';
 const isMy = (type) => type === 'mysql' || type === 'mariadb';
 
+const doubleQuoted = (type) => isPg(type) || type === 'sqlite';
+
 // 字符串字面量：MySQL 和 ClickHouse 里反斜杠是转义符。
 function literal(type, value) {
     let text = String(value ?? '');
-    if (!isPg(type)) text = text.replace(/\\/g, '\\\\');
+    if (!doubleQuoted(type)) text = text.replace(/\\/g, '\\\\');
     return `'${text.replace(/'/g, "''")}'`;
 }
 
 function ident(type, name) {
     const text = String(name ?? '');
-    return isPg(type)
+    return doubleQuoted(type)
         ? `"${text.replace(/"/g, '""')}"`
         : `\`${text.replace(/`/g, '``')}\``;
 }
@@ -445,8 +447,95 @@ const ch = {
     },
 };
 
+// ---- SQLite ----
+// 只有一个库 main；表、视图、索引、触发器的定义都在 sqlite_schema 里。
+
+const lite = {
+    async databases() {
+        return [{ kind: 'database', name: 'main' }];
+    },
+    async objects(session) {
+        const rows = await rowsOf(
+            session,
+            `SELECT name, type FROM sqlite_schema
+             WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+             ORDER BY name`
+        );
+        return rows.map(([name, objectType]) => ({
+            kind: objectType === 'view' ? 'view' : 'table',
+            name,
+        }));
+    },
+    async tableChildren(session, type, { name }) {
+        const table = literal(type, name);
+        const columns = await rowsOf(
+            session,
+            `SELECT name, type, "notnull", pk FROM pragma_table_info(${table}) ORDER BY cid`
+        );
+        const indexes = await rowsOf(
+            session,
+            `SELECT il.name, il."unique", il.origin,
+                    (SELECT group_concat(ii.name, ', ') FROM pragma_index_info(il.name) ii)
+             FROM pragma_index_list(${table}) il ORDER BY il.origin = 'pk' DESC, il.name`
+        );
+        const pkColumns = columns.filter(([, , , pk]) => Number(pk) > 0);
+        // INTEGER PRIMARY KEY 是 rowid 的别名，不出现在索引列表里，单独补一项。
+        const rowidPk =
+            pkColumns.length > 0 &&
+            !indexes.some(([, , origin]) => origin === 'pk');
+        return [
+            ...columns.map(([col, dataType, notNull, pk]) => ({
+                kind: 'column',
+                name: col,
+                detail: text(dataType),
+                notNull: Number(notNull) === 1 || Number(pk) > 0,
+                primaryKey: Number(pk) > 0,
+            })),
+            ...(rowidPk
+                ? [
+                      {
+                          kind: 'index',
+                          name: 'PRIMARY KEY',
+                          unique: true,
+                          primaryKey: true,
+                          detail: `(${pkColumns
+                              .sort((a, b) => Number(a[3]) - Number(b[3]))
+                              .map(([col]) => col)
+                              .join(', ')})`,
+                      },
+                  ]
+                : []),
+            ...indexes.map(([idx, unique, origin, cols]) => ({
+                kind: 'index',
+                name: idx,
+                unique: Number(unique) === 1,
+                primaryKey: origin === 'pk',
+                detail: `(${cols ?? ''})`,
+            })),
+        ];
+    },
+    async ddl(session, type, item) {
+        const rows = await rowsOf(
+            session,
+            `SELECT type, sql FROM sqlite_schema
+             WHERE sql IS NOT NULL AND (name = ${literal(type, item.name)} OR
+                   (type IN ('index', 'trigger') AND tbl_name = ${literal(type, item.name)}))
+             ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name`
+        );
+        return rows.map(([, sql]) => `${String(sql).trim()};`).join('\n\n');
+    },
+};
+
 const dialectFor = (type) =>
-    isPg(type) ? pg : isMy(type) ? my : type === 'clickhouse' ? ch : null;
+    isPg(type)
+        ? pg
+        : isMy(type)
+          ? my
+          : type === 'clickhouse'
+            ? ch
+            : type === 'sqlite'
+              ? lite
+              : null;
 
 // 同一会话上的请求排队：展开几个节点时不会因“该标签正在执行”而失败。
 const queues = new Map();

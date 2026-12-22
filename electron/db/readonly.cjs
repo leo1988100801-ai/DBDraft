@@ -5,7 +5,9 @@
 const { Parser: PgParser } = require('node-sql-parser/build/postgresql');
 const { Parser: MySQLParser } = require('node-sql-parser/build/mysql');
 const { Parser: MariaDBParser } = require('node-sql-parser/build/mariadb');
+const { Parser: SQLiteParser } = require('node-sql-parser/build/sqlite');
 const { skipComment, skipQuoted, firstKeyword } = require('./sql-split.cjs');
+const { READ_PRAGMAS } = require('./sqlite-pragmas.cjs');
 
 // ClickHouse 没有对应语法，按 MySQL 语法解析，解析不了再走词法检查。
 const parsers = {
@@ -14,7 +16,18 @@ const parsers = {
     mysql: [new MySQLParser(), 'MySQL'],
     mariadb: [new MariaDBParser(), 'MariaDB'],
     clickhouse: [new MySQLParser(), 'MySQL'],
+    sqlite: [new SQLiteParser(), 'sqlite'],
 };
+
+// SQLite 的 PRAGMA：不带值或查结构的只读，带 = 值或其他带参数的是改设置。
+function sqlitePragmaReadOnly(sql) {
+    const body = stripLiterals(sql, 'sqlite').trim().replace(/;\s*$/, '');
+    if (body.includes(';')) return false;
+    const match = /^PRAGMA\s+(?:\w+\s*\.\s*)?(\w+)\s*(=|\()?/i.exec(body);
+    if (!match) return false;
+    if (match[2] === '=') return false;
+    return !match[2] || READ_PRAGMAS.has(match[1].toLowerCase());
+}
 
 const READ_TYPES = new Set(['select', 'show', 'desc']);
 
@@ -79,6 +92,8 @@ const OTHER_CONNECTION_FUNCTIONS = /\b(dblink\w*)\s*\(/i;
 
 function isReadOnlyStatement(sql, type) {
     if (OTHER_CONNECTION_FUNCTIONS.test(stripLiterals(sql, type))) return false;
+    if (type === 'sqlite' && firstKeyword(sql, type) === 'PRAGMA')
+        return sqlitePragmaReadOnly(sql);
     // EXPLAIN 解析器不认，直接走词法检查：不带 ANALYZE 且内层是查询才放行。
     if (firstKeyword(sql, type) === 'EXPLAIN')
         return lexicalReadOnly(sql, type);

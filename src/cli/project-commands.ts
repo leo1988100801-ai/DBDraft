@@ -1,6 +1,9 @@
 import { databaseTypeToLabelMap } from '@/lib/databases';
 import { DatabaseType } from '@/lib/domain/database-type';
-import { directConnectDefaults } from '@/lib/desktop/desktop-bridge';
+import {
+    directConnectDefaults,
+    isFileDatabase,
+} from '@/lib/desktop/desktop-bridge';
 import { CONNECTION_ENVS, isConnectionEnv } from '@/lib/desktop/connection-env';
 import {
     createProjectFile,
@@ -15,7 +18,12 @@ import type { CliCommand, CliContext } from './commands';
 import { DIRECT_TYPES, readDatabaseSchema } from './db-commands';
 import type { CliHost } from './host';
 import { iniBool, parseIni, pickSection } from './ini';
-import { ENV_LABEL, requireConnection, resolveProjectPath } from './project';
+import {
+    connectionTarget,
+    ENV_LABEL,
+    requireConnection,
+    resolveProjectPath,
+} from './project';
 import { str } from './util';
 
 const DB_TYPES = Object.values(DatabaseType) as string[];
@@ -87,7 +95,7 @@ const buildConnection = (
         id: generateId(),
         name: spec.name.trim(),
         host: spec.host.trim(),
-        port: spec.port || String(defaults?.port ?? ''),
+        port: spec.port || (defaults?.port ? String(defaults.port) : ''),
         user: spec.user ?? defaults?.user ?? '',
         database: spec.database ?? defaults?.database ?? '',
         ssl: !!spec.ssl,
@@ -337,6 +345,8 @@ const newProject: CliCommand = {
                         },
                         to: { scope, connection },
                     });
+                } else if (isFileDatabase(databaseType)) {
+                    status.password = true;
                 } else {
                     status.password =
                         (await host.askPassword?.({
@@ -412,7 +422,7 @@ const newProject: CliCommand = {
                 `已新建项目 ${file}（${databaseTypeToLabelMap[databaseType]}，${data.tableCount} 张表）`,
                 ...data.connections.map(
                     (c) =>
-                        `连接：${c.name}（${ENV_LABEL[c.env] ?? c.env}${c.readOnly ? '，只读' : ''}）${c.host}:${c.port}/${c.database}  ${c.allowCli ? '命令行可用' : '命令行未授权'}`
+                        `连接：${c.name}（${ENV_LABEL[c.env] ?? c.env}${c.readOnly ? '，只读' : ''}）${connectionTarget(c)}  ${c.allowCli ? '命令行可用' : '命令行未授权'}`
                 ),
                 backup ? `原文件已备份为 ${backup}` : '',
                 ...notes,
@@ -510,11 +520,13 @@ const conn: CliCommand = {
         }
         const scope = scopeOf(p.file);
         const passwordSaved =
-            (await host.askPassword?.({
+            isFileDatabase(databaseType) ||
+            ((await host.askPassword?.({
                 scope,
                 connectionId: connection.id,
                 label: passwordLabel(connection),
-            })) ?? false;
+            })) ??
+                false);
         try {
             write({
                 file: p.path,
@@ -548,7 +560,7 @@ const conn: CliCommand = {
         return {
             data,
             text: [
-                `已在 ${p.path} 加入连接 ${connection.name}（${ENV_LABEL[connection.env]}${connection.readOnly ? '，只读' : ''}）${connection.host}:${connection.port}/${connection.database}`,
+                `已在 ${p.path} 加入连接 ${connection.name}（${ENV_LABEL[connection.env]}${connection.readOnly ? '，只读' : ''}）${connectionTarget(connection)}`,
                 passwordSaved ? '密码已加密保存在本机' : '',
                 ...notes,
             ]

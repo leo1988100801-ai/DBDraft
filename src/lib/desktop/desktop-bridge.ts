@@ -686,6 +686,8 @@ export interface DesktopBridge {
         connection: DatabaseConnection;
         query: string;
     }) => Promise<string>;
+    /** Picks a SQLite database file; null when cancelled */
+    chooseSqliteFile?: () => Promise<string | null>;
     write?: WriteBridge;
     tableEdit?: TableEditBridge;
     execLog?: ExecLogBridge;
@@ -848,7 +850,13 @@ export const directConnectDefaults: Partial<
         user: 'default',
         database: 'default',
     },
+    // The file path goes in host; there is no port, user or password.
+    [DatabaseType.SQLITE]: { port: 0, user: '', database: '' },
 };
 
 export const supportsDirectConnect = (databaseType: DatabaseType): boolean =>
     !!desktopBridge && databaseType in directConnectDefaults;
+
+/** Databases opened from a local file: the connection's host is the file path. */
+export const isFileDatabase = (databaseType: DatabaseType): boolean =>
+    databaseType === DatabaseType.SQLITE;

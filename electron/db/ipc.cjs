@@ -431,6 +431,24 @@ function registerAiQueryIpc(ipcMain, guard, { withSavedPassword, getGrants }) {
 
 function registerQueryIpc(ipcMain, guard, deps) {
     const { withSavedPassword } = deps;
+    ipcMain.handle('db:choose-sqlite-file', async (event) => {
+        guard(event);
+        const result = await deps.dialog.showOpenDialog(
+            deps.BrowserWindow.fromWebContents(event.sender),
+            {
+                title: '选择 SQLite 数据库文件',
+                filters: [
+                    {
+                        name: 'SQLite 数据库',
+                        extensions: ['db', 'sqlite', 'sqlite3', 'db3'],
+                    },
+                    { name: '所有文件', extensions: ['*'] },
+                ],
+                properties: ['openFile'],
+            }
+        );
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+    });
     registerExportIpc(ipcMain, guard, deps);
     registerAiQueryIpc(ipcMain, guard, deps);
     registerWriteIpc(ipcMain, guard, deps);

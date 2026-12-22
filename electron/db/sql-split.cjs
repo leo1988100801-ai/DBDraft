@@ -46,11 +46,17 @@ function skipQuoted(sql, i, type) {
         }
         return -1;
     }
+    if (type === 'sqlite' && c === '[') {
+        const end = sql.indexOf(']', i + 1);
+        return end === -1 ? sql.length : end + 1;
+    }
     const quotes = isPgLike(type) ? `'"` : `'"\``;
     if (!quotes.includes(c)) return -1;
-    // PostgreSQL 只有 E'...' 里反斜杠是转义符；MySQL、ClickHouse 的字符串都认反斜杠。
+    // PostgreSQL 只有 E'...' 里反斜杠是转义符；MySQL、ClickHouse 的字符串都认反斜杠；
+    // SQLite 不认反斜杠。
     const backslash =
         c !== '`' &&
+        type !== 'sqlite' &&
         (!isPgLike(type) ||
             (c === "'" &&
                 /[Ee]/.test(sql[i - 1] ?? '') &&
@@ -70,6 +76,36 @@ function skipQuoted(sql, i, type) {
         }
     }
     return sql.length;
+}
+
+// SQLite 触发器体 BEGIN ... END 里的分号不是语句结尾，要到 END 之后才算。
+const TRIGGER_START = /^\s*CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i;
+function insideTrigger(text, start, i, type) {
+    if (type !== 'sqlite') return false;
+    const body = stripComments(text.slice(start, i), type);
+    return TRIGGER_START.test(body) && !/\bEND\s*$/i.test(body);
+}
+
+function stripComments(sql, type) {
+    let out = '';
+    let i = 0;
+    while (i < sql.length) {
+        const comment = skipComment(sql, i, type);
+        if (comment !== -1) {
+            out += ' ';
+            i = comment;
+            continue;
+        }
+        const quoted = skipQuoted(sql, i, type);
+        if (quoted !== -1) {
+            out += sql.slice(i, quoted);
+            i = quoted;
+            continue;
+        }
+        out += sql[i];
+        i += 1;
+    }
+    return out;
 }
 
 function splitStatements(sql, type) {
@@ -94,7 +130,7 @@ function splitStatements(sql, type) {
             i = quoted;
             continue;
         }
-        if (text[i] === ';') {
+        if (text[i] === ';' && !insideTrigger(text, start, i, type)) {
             flush(i);
             start = i + 1;
         } else if (!/\s/.test(text[i])) {
