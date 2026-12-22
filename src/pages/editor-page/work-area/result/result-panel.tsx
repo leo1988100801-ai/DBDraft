@@ -6,7 +6,8 @@ import {
     type QueryRun,
 } from '@/lib/desktop/query/query-run-store';
 import { QueryResultSummary } from '../query-tab/query-result-summary';
-import { ResultGrid, type ServerSort } from './result-grid';
+import type { QueryCell } from '@/lib/desktop/desktop-bridge';
+import { ResultGrid, type GridEditing, type ServerSort } from './result-grid';
 import { PlanView } from './plan-view';
 import { ExportMenu, type ExportContext } from './export-menu';
 import { ExportStatus } from './export-status';
@@ -23,6 +24,8 @@ export interface ResultPanelProps {
     planActions?: React.ReactNode;
     /** 有它时结果网格上显示“导出” */
     exportContext?: ExportContext;
+    /** 表数据标签编辑时：最后一个结果显示的行（含修改和新增）和编辑操作 */
+    edit?: { rows: QueryCell[][]; grid: GridEditing };
 }
 
 /** 执行结果，底部是这个标签的导出进度。 */
@@ -43,6 +46,7 @@ const ResultBody: React.FC<ResultPanelProps> = ({
     serverSort,
     planActions,
     exportContext,
+    edit,
 }) => {
     const results = run?.result?.results ?? [];
     const pages = results.filter((r) => r.columns?.length);
@@ -124,7 +128,14 @@ const ResultBody: React.FC<ResultPanelProps> = ({
                     <ResultGrid
                         key={`${queryId}:${current.index}`}
                         columns={current.columns}
-                        rows={current.rows ?? []}
+                        rows={
+                            edit && current.index === lastIndex
+                                ? edit.rows
+                                : (current.rows ?? [])
+                        }
+                        edit={
+                            current.index === lastIndex ? edit?.grid : undefined
+                        }
                         done={current.done ?? true}
                         limited={current.limited}
                         truncated={current.truncated}

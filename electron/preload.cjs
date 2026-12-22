@@ -79,6 +79,12 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         execute: logged('db:write-execute'),
         cancel: (request) => ipcRenderer.invoke('db:write-cancel', request),
     },
+    tableEdit: {
+        info: (request) => ipcRenderer.invoke('db:table-edit-info', request),
+        preview: (request) =>
+            ipcRenderer.invoke('db:table-edit-preview', request),
+        execute: logged('db:table-edit-execute'),
+    },
     cliInstall: {
         status: () => ipcRenderer.invoke('cli-install:status'),
         install: () => ipcRenderer.invoke('cli-install:install'),

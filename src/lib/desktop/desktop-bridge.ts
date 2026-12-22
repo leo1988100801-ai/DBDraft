@@ -537,6 +537,60 @@ export interface WriteBridge {
     cancel: (request: { requestId: string }) => Promise<{ status: string }>;
 }
 
+export interface TableEditColumn {
+    name: string;
+    /** 数据库里的类型，如 integer、varchar(20) */
+    type: string;
+    notNull: boolean;
+    /** 不能编辑时的原因（生成列、标识列、二进制、数组等） */
+    readOnly?: string;
+}
+
+/** 表能否编辑；能编辑时给出定位行用的键 */
+export interface TableEditInfo {
+    editable: boolean;
+    reason?: string;
+    key?: string[];
+    columns?: TableEditColumn[];
+}
+
+/** 新值：文本或 NULL；原值和键值按查询结果原样传 */
+export type TableEditValue = string | null;
+
+export interface TableEditChanges {
+    updates: {
+        key: Record<string, QueryCell>;
+        old: Record<string, QueryCell>;
+        set: Record<string, TableEditValue>;
+    }[];
+    deletes: { key: Record<string, QueryCell> }[];
+    inserts: { values: Record<string, TableEditValue> }[];
+}
+
+export interface TableEditBridge {
+    info: (request: {
+        databaseType: DatabaseType;
+        connection: DatabaseConnection;
+        table: { database?: string; schema?: string; name: string };
+    }) => Promise<TableEditInfo>;
+    preview: (request: {
+        databaseType: DatabaseType;
+        connection: DatabaseConnection;
+        table: { database?: string; schema?: string; name: string };
+        changes: TableEditChanges;
+    }) => Promise<{ statements: string[]; plan: WritePlan }>;
+    /** 每条语句应正好影响 1 行，否则整体回滚 */
+    execute: (request: {
+        requestId: string;
+        databaseType: DatabaseType;
+        connection: DatabaseConnection;
+        guard: { env: string; readOnly: boolean; name: string };
+        confirm: WriteConfirm;
+        table: { database?: string; schema?: string; name: string };
+        changes: TableEditChanges;
+    }) => Promise<WriteOutcome>;
+}
+
 export type ExecLogSource = 'user' | 'ai' | 'cli' | 'mcp';
 
 /** 执行日志的一条：一次执行的一条语句，或一次提交、回滚；不含结果数据 */
@@ -550,6 +604,7 @@ export interface ExecLogEntry {
         | 'analyze'
         | 'write'
         | 'sync'
+        | 'edit'
         | 'export'
         | 'commit'
         | 'rollback';
@@ -632,6 +687,7 @@ export interface DesktopBridge {
         query: string;
     }) => Promise<string>;
     write?: WriteBridge;
+    tableEdit?: TableEditBridge;
     execLog?: ExecLogBridge;
     connections?: ConnectionSecretsBridge;
     query?: QueryBridge;

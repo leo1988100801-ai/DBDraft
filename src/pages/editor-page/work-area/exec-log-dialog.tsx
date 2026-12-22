@@ -43,6 +43,7 @@ const ACTION_LABEL: Partial<Record<ExecLogEntry['action'], string>> = {
     explain: '执行计划',
     analyze: '执行并分析',
     sync: '同步到数据库',
+    edit: '编辑表数据',
     export: '导出',
     commit: '提交',
     rollback: '回滚',

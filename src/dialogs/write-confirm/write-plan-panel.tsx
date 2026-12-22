@@ -35,6 +35,8 @@ export interface WritePlanPanelProps {
     value: WriteConfirm;
     onChange: (value: WriteConfirm) => void;
     disabled?: boolean;
+    /** 每条写语句应正好影响 1 行（表数据编辑），代替影响行数估算 */
+    expectOne?: boolean;
 }
 
 export const WritePlanPanel: React.FC<WritePlanPanelProps> = ({
@@ -46,6 +48,7 @@ export const WritePlanPanel: React.FC<WritePlanPanelProps> = ({
     value,
     onChange,
     disabled,
+    expectOne,
 }) => {
     if (error) {
         return (
@@ -124,7 +127,11 @@ export const WritePlanPanel: React.FC<WritePlanPanelProps> = ({
                                         {preview(s.statement)}
                                     </code>
                                     <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
-                                        {s.kind === 'dml' ? (
+                                        {s.kind === 'dml' && expectOne ? (
+                                            <span data-testid="write-plan-estimate">
+                                                应影响 1 行，不是 1 行时全部回滚
+                                            </span>
+                                        ) : s.kind === 'dml' ? (
                                             estimating && !e ? (
                                                 <span>正在估算影响行数…</span>
                                             ) : (

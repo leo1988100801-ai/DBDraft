@@ -20,6 +20,7 @@ const ACTIONS = new Set([
     'analyze',
     'write',
     'sync',
+    'edit',
     'export',
     'commit',
     'rollback',

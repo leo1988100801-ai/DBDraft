@@ -21,6 +21,11 @@ const {
     executeWrite,
     cancelWrite,
 } = require('./write-exec.cjs');
+const {
+    tableEditInfo,
+    previewTableEdit,
+    executeTableEdit,
+} = require('./table-edit.cjs');
 const { appendLog, logContext } = require('../exec-log.cjs');
 
 const TAB_ID = /^[\w.:-]{1,80}$/;
@@ -296,6 +301,57 @@ function registerWriteIpc(ipcMain, guard, { withSavedPassword }) {
                 ...logContext(request?.log, request?.connection),
                 source: 'user',
                 action: 'sync',
+            },
+        });
+    });
+    const tableOf = (raw) => {
+        const pick = (v) =>
+            typeof v === 'string' && v ? v.slice(0, NAME_MAX) : undefined;
+        return {
+            database: pick(raw?.database),
+            schema: pick(raw?.schema),
+            name: pick(raw?.name) ?? '',
+        };
+    };
+    ipcMain.handle('db:table-edit-info', async (event, request) => {
+        guard(event);
+        return tableEditInfo({
+            owner: event.sender.id,
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            table: tableOf(request?.table),
+        });
+    });
+    ipcMain.handle('db:table-edit-preview', async (event, request) => {
+        guard(event);
+        return previewTableEdit({
+            owner: event.sender.id,
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            table: tableOf(request?.table),
+            changes: request?.changes,
+        });
+    });
+    ipcMain.handle('db:table-edit-execute', async (event, request) => {
+        guard(event);
+        return executeTableEdit({
+            owner: event.sender.id,
+            tabId: requestTab(request),
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            guard: {
+                ...connectionGuardOf(request?.guard),
+                name:
+                    typeof request?.guard?.name === 'string'
+                        ? request.guard.name
+                        : '',
+            },
+            confirm: confirmOf(request?.confirm),
+            table: tableOf(request?.table),
+            changes: request?.changes,
+            log: {
+                ...logContext(request?.log, request?.connection),
+                source: 'user',
             },
         });
     });

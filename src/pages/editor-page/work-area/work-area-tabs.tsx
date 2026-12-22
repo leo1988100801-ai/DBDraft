@@ -16,6 +16,7 @@ import {
     renameTab,
     type QueryTab,
 } from '@/lib/desktop/query/query-tabs-store';
+import { confirmDiscardEdits } from '@/lib/desktop/query/table-edit-store';
 import {
     confirmPendingTransactions,
     pendingTabIds,
@@ -220,10 +221,16 @@ export const WorkAreaTabs: React.FC<WorkAreaTabsProps> = ({
                             .join('\n')}
                         onSelect={() => activateTab(tab.id)}
                         onClose={() =>
-                            void confirmPendingTransactions(
-                                pendingTabIds([tab.id]),
-                                '关闭标签'
-                            ).then((ok) => ok && closeTab(tab.id))
+                            void confirmDiscardEdits([tab.id], '关闭标签')
+                                .then(
+                                    (ok) =>
+                                        ok &&
+                                        confirmPendingTransactions(
+                                            pendingTabIds([tab.id]),
+                                            '关闭标签'
+                                        )
+                                )
+                                .then((ok) => ok && closeTab(tab.id))
                         }
                         onRename={(title) => renameTab(tab.id, title)}
                     />

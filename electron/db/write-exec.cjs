@@ -201,7 +201,8 @@ function logResults({ plan, results, groups, timing, record }) {
 }
 
 /**
- * 按方案执行。返回每条语句的结果（ok 已生效、rolledBack 执行过但已回滚、error、skipped 没有执行）
+ * 按方案执行。expectRows 按输入语句的序号给出应影响的行数，不符时当作出错：当前事务回滚、后面的不再执行。
+ * 返回每条语句的结果（ok 已生效、rolledBack 执行过但已回滚、error、skipped 没有执行）
  * 和每组的结果（committed、rolledBack、done、failed、skipped）。
  */
 async function executeWrite({
@@ -214,6 +215,7 @@ async function executeWrite({
     sql,
     statements,
     forbidDrop,
+    expectRows,
     log,
 }) {
     const record = (fields) =>
@@ -283,6 +285,19 @@ async function executeWrite({
                                 timing[index].ms =
                                     Date.now() - timing[index].at;
                                 throw Object.assign(error, { atIndex: index });
+                            }
+                            const expected =
+                                expectRows?.[
+                                    plan.statements[index].source ?? index
+                                ];
+                            const got = results[index].affectedRows;
+                            if (expected !== undefined && got !== expected) {
+                                throw Object.assign(
+                                    new Error(
+                                        `影响了 ${got ?? '未知'} 行，应为 ${expected} 行：数据已被其他人修改或删除，请刷新后重试`
+                                    ),
+                                    { atIndex: index, unexpectedRows: true }
+                                );
                             }
                         }
                         if (open) {
