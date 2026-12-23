@@ -856,6 +856,8 @@ export const directConnectDefaults: Partial<
     // The file path goes in host; there is no port, user or password.
     [DatabaseType.SQLITE]: { port: 0, user: '', database: '' },
     [DatabaseType.SQL_SERVER]: { port: 1433, user: 'sa', database: 'master' },
+    // database is the service name.
+    [DatabaseType.ORACLE]: { port: 1521, user: 'system', database: 'FREEPDB1' },
 };
 
 export const supportsDirectConnect = (databaseType: DatabaseType): boolean =>

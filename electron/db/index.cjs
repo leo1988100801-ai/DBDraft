@@ -11,6 +11,7 @@ const {
 } = require('./connection.cjs');
 
 let sqlserver;
+let oracle;
 const drivers = {
     postgresql: postgres,
     cockroachdb: postgres,
@@ -18,13 +19,20 @@ const drivers = {
     mariadb: mysql,
     clickhouse,
     sqlite,
-    // 用到时才加载 tedious。
+    // 用到时才加载 tedious、oracledb。
     get sql_server() {
         sqlserver ??= require('./drivers/sqlserver.cjs');
         return sqlserver;
     },
     set sql_server(driver) {
         sqlserver = driver;
+    },
+    get oracle() {
+        oracle ??= require('./drivers/oracle.cjs');
+        return oracle;
+    },
+    set oracle(driver) {
+        oracle = driver;
     },
 };
 

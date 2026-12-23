@@ -100,7 +100,8 @@ function isReadOnlyStatement(sql, type) {
     if (type === 'sqlite' && firstKeyword(sql, type) === 'PRAGMA')
         return sqlitePragmaReadOnly(sql);
     // EXPLAIN 解析器不认，直接走词法检查：不带 ANALYZE 且内层是查询才放行。
-    if (firstKeyword(sql, type) === 'EXPLAIN')
+    // node-sql-parser 没有 Oracle 方言，也只做词法检查。
+    if (firstKeyword(sql, type) === 'EXPLAIN' || type === 'oracle')
         return lexicalReadOnly(sql, type);
     const [parser, database] = parsers[type] ?? parsers.postgresql;
     let ast;

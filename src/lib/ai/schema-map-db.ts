@@ -14,6 +14,7 @@ import { loadDatabaseMetadata } from '@/lib/data/import-metadata/metadata-types/
 import { loadFromDatabaseMetadata } from '@/lib/data/import-metadata/import';
 import { aiConnections, aiQueryTarget, type AiConnection } from './db-tools';
 import { tableKey } from './schema-map';
+import { oracleDefaultSchema } from '@/lib/desktop/query/sql-ident';
 
 const STATE_PREFIX = 'dbdraft-schema-map-db:';
 const INTERVAL_KEY = 'dbdraft-schema-map-db-interval';
@@ -307,9 +308,24 @@ const checkConnection = async (
                       database,
                       schema,
                   }))
-            : database
-              ? [{ kind: 'database' as const, database }]
-              : [];
+            : databaseType === DatabaseType.ORACLE
+              ? // Oracle 的第一层是模式：按设计里各表的模式读，没写模式的是登录用户的模式。
+                [
+                    ...new Set(
+                        design.map(
+                            (t) => t.schema ?? oracleDefaultSchema(profile.user)
+                        )
+                    ),
+                ]
+                    .filter(Boolean)
+                    .slice(0, MAX_SCHEMAS)
+                    .map((schema) => ({
+                        kind: 'database' as const,
+                        database: schema,
+                    }))
+              : database
+                ? [{ kind: 'database' as const, database }]
+                : [];
         const catalogs = await Promise.all(
             nodes.map(async (node) => ({
                 ...node,

@@ -6,7 +6,7 @@ const { runInTab, isDisconnect } = require('./sessions.cjs');
 const { splitStatements, firstKeyword } = require('./sql-split.cjs');
 const { isReadOnlyStatement } = require('./readonly.cjs');
 const { closeActive, errorOffset, FORCED_MESSAGE } = require('./query.cjs');
-const { parsePlan } = require('./explain-parse.cjs');
+const { parsePlan, ORACLE_PLAN_COLUMNS } = require('./explain-parse.cjs');
 const { isAuthFailure, explainAuthError } = require('./connection.cjs');
 const { appendLog } = require('../exec-log.cjs');
 
@@ -14,6 +14,7 @@ const isPg = (type) => type === 'postgresql' || type === 'cockroachdb';
 const isMy = (type) => type === 'mysql' || type === 'mariadb';
 
 const EXPLAIN_KEYWORDS = new Set(['EXPLAIN', 'ANALYZE', 'DESCRIBE', 'DESC']);
+const ORACLE_PLAN_ID = 'DBDRAFT';
 
 // 错误信息里的位置（ClickHouse 的 position N、MySQL 的 at line N）是按拼好的整段 SQL 算的，
 // 换算成用户语句里的位置。
@@ -51,6 +52,8 @@ function explainPrefix(type, analyze) {
         // 只看计划时在执行前单独打开 SHOWPLAN_ALL（它必须独占一个批次）。
         case 'sql_server':
             return analyze ? 'SET STATISTICS PROFILE ON;\n' : '';
+        case 'oracle':
+            return `EXPLAIN PLAN SET STATEMENT_ID = '${ORACLE_PLAN_ID}' FOR `;
         default:
             throw new Error(`不支持直连的数据库类型：${type}`);
     }
@@ -70,9 +73,9 @@ function checkStatement(sql, type, analyze) {
     if (EXPLAIN_KEYWORDS.has(keyword)) {
         throw new Error('这条语句本身就是 EXPLAIN / ANALYZE，直接执行即可。');
     }
-    if (type === 'sqlite' && analyze) {
+    if ((type === 'sqlite' || type === 'oracle') && analyze) {
         throw new Error(
-            'SQLite 不支持实际执行并分析。可以先看执行计划，执行后在“消息”页看耗时。'
+            `${type === 'oracle' ? 'Oracle' : 'SQLite'} 不支持实际执行并分析。可以先看执行计划，执行后在“消息”页看耗时。`
         );
     }
     if (type === 'clickhouse') {
@@ -133,6 +136,22 @@ async function querySqlServer(session, sql, analyze) {
     }
 }
 
+// Oracle：EXPLAIN PLAN 把计划写进会话自己的 PLAN_TABLE，读出后删掉。
+// 标签里有未提交的事务时，写入和删除都在这个事务里，互相抵消，不影响用户的修改。
+async function queryOracle(session, sql) {
+    const clear = `DELETE FROM plan_table WHERE statement_id = '${ORACLE_PLAN_ID}'`;
+    await session.command(clear);
+    try {
+        await session.command(sql);
+        return await session.query(
+            `SELECT ${ORACLE_PLAN_COLUMNS} FROM plan_table WHERE statement_id = '${ORACLE_PLAN_ID}' ORDER BY id`,
+            { plain: true }
+        );
+    } finally {
+        if (session.alive()) await session.command(clear).catch(() => {});
+    }
+}
+
 // log：执行日志的项目、连接和发起方，不传时不记（内部估算等）。
 async function explainQuery({ log, ...request }) {
     if (!log) return runExplain(request);
@@ -177,7 +196,9 @@ async function runExplain({ sql, analyze = false, ...tab }) {
             sets =
                 type === 'sql_server'
                     ? await querySqlServer(session, wrapped.sql, !!analyze)
-                    : await session.query(wrapped.sql);
+                    : type === 'oracle'
+                      ? await queryOracle(session, wrapped.sql)
+                      : await session.query(wrapped.sql);
         } catch (error) {
             if (wrapped.tx && session.alive()) {
                 await session.command('ROLLBACK').catch(() => {});

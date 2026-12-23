@@ -25,6 +25,18 @@ const DDL = new Set([
     'DETACH',
     'EXCHANGE',
 ]);
+// Oracle 里这些也是 DDL，执行时会先提交当前事务。
+const ORACLE_DDL = new Set([
+    'PURGE',
+    'FLASHBACK',
+    'AUDIT',
+    'NOAUDIT',
+    'ANALYZE',
+    'ASSOCIATE',
+    'DISASSOCIATE',
+]);
+const isDdl = (type, keyword) =>
+    DDL.has(keyword) || (type === 'oracle' && ORACLE_DDL.has(keyword));
 const TX_CONTROL = new Set([
     'BEGIN',
     'START',
@@ -46,6 +58,8 @@ const DESTRUCTIVE_DROP =
 
 const isPg = (type) => type === 'postgresql' || type === 'cockroachdb';
 const isMy = (type) => type === 'mysql' || type === 'mariadb';
+// 执行 DDL 前会先提交当前事务的数据库。
+const implicitDdl = (type) => isMy(type) || type === 'oracle';
 
 /** 扫描最外层（不在括号、字符串、注释里）的单词、左括号和逗号的位置。 */
 function scanTop(sql, type) {
@@ -102,7 +116,16 @@ const isChMutation = (type, keyword, words) =>
 // SQL Server 的 BEGIN 后面不是 TRAN 时是语句块（BEGIN ... END、BEGIN TRY），按普通语句处理。
 const MSSQL_TX_WORD = /^\s*\w+\s+(TRAN|TRANSACTION|DISTRIBUTED)\b/i;
 const MSSQL_SAVE = /^\s*SAVE\s+(TRAN|TRANSACTION)\b/i;
+// Oracle 没有 BEGIN 事务：BEGIN、DECLARE 开头的是 PL/SQL 块；SET TRANSACTION 开始事务。
+const ORACLE_SET_TX = /^\s*SET\s+TRANSACTION\b/i;
+const ORACLE_TX_CONTROL = new Set(['COMMIT', 'ROLLBACK', 'SAVEPOINT']);
 function isTxControl(statement, type, keyword) {
+    if (type === 'oracle') {
+        return (
+            ORACLE_TX_CONTROL.has(keyword) ||
+            ORACLE_SET_TX.test(stripLiterals(statement, type))
+        );
+    }
     if (type !== 'sql_server') return TX_CONTROL.has(keyword);
     const body = stripLiterals(statement, type);
     if (MSSQL_SAVE.test(body)) return true;
@@ -121,7 +144,7 @@ function classify(statement, type, words = scanTop(statement, type).words) {
     }
     if (isReadOnlyStatement(statement, type)) return 'read';
     if (isChMutation(type, keyword, words)) return 'dml';
-    return DDL.has(keyword) ? 'ddl' : 'dml';
+    return isDdl(type, keyword) ? 'ddl' : 'dml';
 }
 
 /** 危险语句：不带 WHERE 的 UPDATE、DELETE，删除对象或列，清空表。 */
@@ -222,7 +245,7 @@ function estimateOf(statement, type, { words, opens, commas }) {
 // 同一组里的语句放在一个事务里；single 每条单独执行，不能回滚。
 function txClass(type, statement, kind) {
     if (type === 'clickhouse') return 'single';
-    if (isMy(type)) return kind === 'ddl' ? 'single' : 'tx';
+    if (implicitDdl(type)) return kind === 'ddl' ? 'single' : 'tx';
     if (type === 'cockroachdb') return kind === 'ddl' ? 'tx-ddl' : 'tx-dml';
     if (isPg(type))
         return PG_NO_TX.test(stripLiterals(statement, type)) ? 'single' : 'tx';
@@ -245,6 +268,7 @@ const SINGLE_NOTE = {
     cockroachdb: '这条语句不能放在事务里执行，不能回滚',
     sqlite: 'VACUUM 不能放在事务里执行，不能回滚',
     sql_server: '这条语句不能放在事务里执行，不能回滚',
+    oracle: 'DDL 执行时会自动提交，不能回滚',
 };
 
 /**
@@ -353,6 +377,7 @@ const BEGIN = {
     mariadb: 'START TRANSACTION',
     sqlite: 'BEGIN',
     sql_server: 'BEGIN TRANSACTION',
+    oracle: 'SET TRANSACTION READ WRITE',
 };
 
 const TX_OPEN = new Set(['BEGIN', 'START']);
@@ -368,6 +393,7 @@ function manualKind(statement, type) {
     if (isTxControl(statement, type, keyword)) {
         if (type === 'sql_server' && MSSQL_SAVE.test(statement))
             return 'control';
+        if (type === 'oracle' && ORACLE_SET_TX.test(statement)) return 'begin';
         if (TX_OPEN.has(keyword)) return 'begin';
         if (TX_CLOSE.has(keyword) && !/\bto\b/i.test(statement)) return 'end';
         return 'control';
@@ -375,9 +401,11 @@ function manualKind(statement, type) {
     if (isReadOnlyStatement(statement, type)) return 'read';
     const words = scanTop(statement, type).words;
     const kind =
-        !isChMutation(type, keyword, words) && DDL.has(keyword) ? 'ddl' : 'dml';
+        !isChMutation(type, keyword, words) && isDdl(type, keyword)
+            ? 'ddl'
+            : 'dml';
     if (txClass(type, statement, kind) !== 'single') return 'tx';
-    return isMy(type) && kind === 'ddl' ? 'implicit' : 'single';
+    return implicitDdl(type) && kind === 'ddl' ? 'implicit' : 'single';
 }
 
 /** 手动提交时，脚本里第一条会顺带提交前面未提交修改的语句；没有时返回 -1。 */

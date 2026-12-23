@@ -125,7 +125,9 @@ function quoteIdent(name, databaseType) {
     if (databaseType === 'sql_server') {
         return `[${String(name).replace(/]/g, ']]')}]`;
     }
-    return isPgLike(databaseType) || databaseType === 'sqlite'
+    return isPgLike(databaseType) ||
+        databaseType === 'sqlite' ||
+        databaseType === 'oracle'
         ? `"${String(name).replace(/"/g, '""')}"`
         : `\`${String(name).replace(/`/g, '``')}\``;
 }
@@ -152,8 +154,10 @@ function quoteString(text, databaseType) {
             ? `E'${escapeBreaks(text.replace(/\\/g, '\\\\').replace(/'/g, "''"))}'`
             : `'${text.replace(/'/g, "''")}'`;
     }
-    // SQLite 没有转义符，换行原样写在字符串里。
-    if (databaseType === 'sqlite') return `'${text.replace(/'/g, "''")}'`;
+    // SQLite、Oracle 没有转义符，换行原样写在字符串里。
+    if (databaseType === 'sqlite' || databaseType === 'oracle') {
+        return `'${text.replace(/'/g, "''")}'`;
+    }
     // SQL Server 同样没有转义符，用 N'...' 保留中文。
     if (databaseType === 'sql_server') return `N'${text.replace(/'/g, "''")}'`;
     return `'${escapeBreaks(text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\0/g, '\\0'))}'`;
@@ -175,14 +179,16 @@ function sqlLiteral(value, kind, databaseType) {
     if (value === null || value === undefined) return 'NULL';
     const ch = databaseType === 'clickhouse';
     const ms = databaseType === 'sql_server';
+    const ora = databaseType === 'oracle';
     if (isBytes(value)) {
         if (isPgLike(databaseType)) return `'\\x${hex(value)}'`;
         if (ms) return `0x${hex(value)}`;
+        if (ora) return `HEXTORAW('${hex(value)}')`;
         return ch ? `unhex('${hex(value)}')` : `X'${hex(value)}'`;
     }
     if (typeof value === 'boolean') {
         if (ch) return value ? 'true' : 'false';
-        if (ms) return value ? '1' : '0';
+        if (ms || ora) return value ? '1' : '0';
         return value ? 'TRUE' : 'FALSE';
     }
     if (typeof value === 'bigint') return value.toString();
@@ -214,13 +220,17 @@ function insertStatement(table, columns, rows, databaseType) {
     const names = columns
         .map((c) => quoteIdent(c.name, databaseType))
         .join(', ');
-    const values = rows
-        .map(
-            (row) =>
-                `(${row.map((v, i) => sqlLiteral(v, columns[i]?.kind, databaseType)).join(', ')})`
-        )
-        .join(',\n');
-    return `INSERT INTO ${table} (${names}) VALUES\n${values};\n`;
+    const tuples = rows.map(
+        (row) =>
+            `(${row.map((v, i) => sqlLiteral(v, columns[i]?.kind, databaseType)).join(', ')})`
+    );
+    // Oracle 23ai 之前不支持一条 INSERT 写多行，每行一条。
+    if (databaseType === 'oracle') {
+        return tuples
+            .map((t) => `INSERT INTO ${table} (${names}) VALUES ${t};\n`)
+            .join('');
+    }
+    return `INSERT INTO ${table} (${names}) VALUES\n${tuples.join(',\n')};\n`;
 }
 
 /** 界面传来的二进制只有前 64 字节的预览，导出不完整。 */

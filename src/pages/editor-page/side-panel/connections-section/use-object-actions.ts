@@ -18,7 +18,11 @@ import {
     markAutoRun,
     openTab,
 } from '@/lib/desktop/query/query-tabs-store';
-import { qualifiedName, quoteIdent } from '@/lib/desktop/query/sql-ident';
+import {
+    qualifiedName,
+    quoteIdent,
+    selectFirst,
+} from '@/lib/desktop/query/sql-ident';
 import { queryConnection } from '@/lib/desktop/query/query-connection';
 import {
     findTable,
@@ -84,11 +88,11 @@ export const useObjectActions = (profile: ConnectionProfile) => {
                 title: object.name,
                 connectionId: profile.id,
                 database: tabDatabase(object),
-                sql: `SELECT * FROM ${nameOf(object)} LIMIT 1000;`,
+                sql: selectFirst(databaseType, nameOf(object), 1000),
             });
             if (id) markAutoRun(id);
         },
-        [profile.id, tabDatabase, nameOf]
+        [profile.id, databaseType, tabDatabase, nameOf]
     );
 
     const browse = useCallback(
@@ -150,7 +154,7 @@ export const useObjectActions = (profile: ConnectionProfile) => {
             const names = columns.map((c) => quoteIdent(databaseType, c.name));
             const sql =
                 mode === 'select'
-                    ? `SELECT\n    ${names.join(',\n    ')}\nFROM ${nameOf(object)}\nLIMIT 1000;\n`
+                    ? `${selectFirst(databaseType, nameOf(object), 1000, names)}\n`
                     : `INSERT INTO ${nameOf(object)} (\n    ${names.join(',\n    ')}\n) VALUES (\n${columns
                           .map(
                               (c, i) =>

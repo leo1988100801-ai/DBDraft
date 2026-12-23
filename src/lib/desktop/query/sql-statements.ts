@@ -4,7 +4,7 @@ import { DatabaseType } from '@/lib/domain/database-type';
 // 供编辑器找“光标所在的语句”。
 
 export interface StatementRange {
-    /** 语句在原文中的起止位置（不含分号，去掉首尾空白）。 */
+    /** 语句在原文中的起止位置（不含分号，Oracle 的 PL/SQL 块保留结尾分号；去掉首尾空白）。 */
     start: number;
     end: number;
     text: string;
@@ -43,9 +43,29 @@ const skipComment = (sql: string, i: number, type: DatabaseType) => {
 };
 
 const isSqlServer = (type: DatabaseType) => type === DatabaseType.SQL_SERVER;
+const isOracle = (type: DatabaseType) => type === DatabaseType.ORACLE;
+
+const Q_CLOSE: Record<string, string> = {
+    '[': ']',
+    '{': '}',
+    '(': ')',
+    '<': '>',
+};
 
 const skipQuoted = (sql: string, i: number, type: DatabaseType) => {
     const c = sql[i];
+    if (
+        isOracle(type) &&
+        /[qQ]/.test(c) &&
+        sql[i + 1] === "'" &&
+        !identChar.test(sql[i - 1] ?? '') &&
+        i + 2 < sql.length
+    ) {
+        const open = sql[i + 2];
+        const close = Q_CLOSE[open] ?? open;
+        const end = sql.indexOf(`${close}'`, i + 3);
+        return end === -1 ? sql.length : end + 2;
+    }
     if (isPgLike(type) && c === '$' && !identChar.test(sql[i - 1] ?? '')) {
         const tag = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
         if (tag) {
@@ -67,12 +87,14 @@ const skipQuoted = (sql: string, i: number, type: DatabaseType) => {
         }
         return sql.length;
     }
-    const quotes = isPgLike(type) || isSqlServer(type) ? `'"` : `'"\``;
+    const quotes =
+        isPgLike(type) || isSqlServer(type) || isOracle(type) ? `'"` : `'"\``;
     if (!quotes.includes(c)) return -1;
     const backslash =
         c !== '`' &&
         type !== DatabaseType.SQLITE &&
         !isSqlServer(type) &&
+        !isOracle(type) &&
         (!isPgLike(type) ||
             (c === "'" &&
                 /[Ee]/.test(sql[i - 1] ?? '') &&
@@ -124,14 +146,29 @@ const BLOCK_OPEN =
     /\bBEGIN\b(?!\s+(?:TRAN|TRANSACTION|DISTRIBUTED|DIALOG|CONVERSATION)\b)|\bCASE\b/gi;
 const BLOCK_CLOSE = /\bEND\b/gi;
 const GO_LINE = /^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?:--[^\n]*)?(?:\r?\n|$)/i;
+const SLASH_LINE = /^[ \t]*\/[ \t]*(?:\r?\n|$)/;
+const PLSQL_UNIT =
+    /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(?:PROCEDURE|FUNCTION|PACKAGE|TRIGGER|TYPE|LIBRARY)\b/i;
+const PLSQL_ANONYMOUS = /^\s*(?:DECLARE|BEGIN)\b/i;
+const PLSQL_OPEN = /\b(?:BEGIN|CASE)\b/gi;
+const PLSQL_CLOSE = /\bEND\b(?!\s+(?:IF|LOOP)\b)/gi;
+const isPlsql = (code: string) =>
+    PLSQL_UNIT.test(code) || PLSQL_ANONYMOUS.test(code);
 
-// SQLite 触发器体、SQL Server 的存储过程等和 BEGIN ... END 块里的分号不拆。
+// SQLite 触发器体、SQL Server 的存储过程等、Oracle 的 PL/SQL 和 BEGIN ... END 块里的分号不拆。
 const insideBlock = (
     sql: string,
     start: number,
     i: number,
     type: DatabaseType
 ) => {
+    if (isOracle(type)) {
+        const code = codeOnly(sql.slice(start, i), type);
+        if (PLSQL_UNIT.test(code)) return true;
+        if (!PLSQL_ANONYMOUS.test(code)) return false;
+        const opened = code.match(PLSQL_OPEN)?.length ?? 0;
+        return opened === 0 || opened > (code.match(PLSQL_CLOSE)?.length ?? 0);
+    }
     if (type === DatabaseType.SQLITE) {
         const body = codeOnly(sql.slice(start, i), type);
         return TRIGGER_START.test(body) && !/\bEND\s*$/i.test(body);
@@ -145,10 +182,15 @@ const insideBlock = (
     );
 };
 
-// SQL Server 单独一行的 GO 是批次分隔符。
+// SQL Server 单独一行的 GO、Oracle 单独一行的 / 是语句（批次）的结束符。
 const goLineEnd = (sql: string, i: number, type: DatabaseType) => {
-    if (!isSqlServer(type) || (i > 0 && sql[i - 1] !== '\n')) return -1;
-    const match = GO_LINE.exec(sql.slice(i, i + 200));
+    const line = isSqlServer(type)
+        ? GO_LINE
+        : isOracle(type)
+          ? SLASH_LINE
+          : null;
+    if (!line || (i > 0 && sql[i - 1] !== '\n')) return -1;
+    const match = line.exec(sql.slice(i, i + 200));
     return match ? i + match[0].length : -1;
 };
 
@@ -193,7 +235,10 @@ export const statementRanges = (
             continue;
         }
         if (sql[i] === ';' && !insideBlock(sql, start, i, type)) {
-            flush(i);
+            // PL/SQL 块的结尾分号是语法的一部分。
+            const keep =
+                isOracle(type) && isPlsql(codeOnly(sql.slice(start, i), type));
+            flush(keep ? i + 1 : i);
             start = i + 1;
         } else if (!/\s/.test(sql[i])) {
             hasCode = true;

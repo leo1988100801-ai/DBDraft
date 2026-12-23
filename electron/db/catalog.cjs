@@ -9,7 +9,8 @@ const isMs = (type) => type === 'sql_server';
 // 有模式（schema）这一层、换库要另开会话的数据库。
 const hasSchemas = (type) => isPg(type) || isMs(type);
 
-const doubleQuoted = (type) => isPg(type) || type === 'sqlite';
+const doubleQuoted = (type) =>
+    isPg(type) || type === 'sqlite' || type === 'oracle';
 
 // 字符串字面量：MySQL 和 ClickHouse 里反斜杠是转义符；SQL Server 用 N'...' 保留中文。
 function literal(type, value) {
@@ -853,6 +854,221 @@ const ms = {
     },
 };
 
+// ---- Oracle：对象树第一层是模式（用户），所有请求用同一个会话 ----
+
+function oraTypeText(
+    dataType,
+    dataLength,
+    charLength,
+    charUsed,
+    precision,
+    scale
+) {
+    const t = String(dataType ?? '');
+    if (/^N?(VAR)?CHAR2?$/.test(t)) {
+        if (t.startsWith('N')) return `${t}(${charLength})`;
+        return charUsed === 'C'
+            ? `${t}(${charLength} CHAR)`
+            : `${t}(${dataLength})`;
+    }
+    if (t === 'NUMBER') {
+        if (precision === null || precision === undefined) {
+            return scale === null || scale === undefined || scale === ''
+                ? 'NUMBER'
+                : `NUMBER(*, ${scale})`;
+        }
+        return Number(scale)
+            ? `NUMBER(${precision}, ${scale})`
+            : `NUMBER(${precision})`;
+    }
+    if (t === 'FLOAT' && Number(precision) !== 126)
+        return `FLOAT(${precision})`;
+    if (t === 'RAW') return `RAW(${dataLength})`;
+    return t;
+}
+
+const ORA_KIND = {
+    TABLE: 'table',
+    VIEW: 'view',
+    'MATERIALIZED VIEW': 'materializedView',
+    PROCEDURE: 'procedure',
+    PACKAGE: 'procedure',
+    FUNCTION: 'function',
+};
+
+// DBMS_METADATA 的对象类型名。
+const ORA_DDL_TYPE = {
+    TABLE: 'TABLE',
+    VIEW: 'VIEW',
+    'MATERIALIZED VIEW': 'MATERIALIZED_VIEW',
+    PROCEDURE: 'PROCEDURE',
+    PACKAGE: 'PACKAGE',
+    FUNCTION: 'FUNCTION',
+};
+
+// 不输出存储参数（表空间、段属性），每条语句以分号结尾。
+const ORA_DDL_SETUP = `BEGIN
+  DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SEGMENT_ATTRIBUTES', FALSE);
+  DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'STORAGE', FALSE);
+  DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SQLTERMINATOR', TRUE);
+END;`;
+
+const ora = {
+    // 自建的用户（不含 Oracle 自带的）和当前用户。
+    async databases(session) {
+        const rows = await rowsOf(
+            session,
+            `SELECT username FROM all_users
+             WHERE oracle_maintained = 'N' OR username = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')
+             ORDER BY CASE WHEN username = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') THEN 0 ELSE 1 END, username`
+        );
+        return rows.map(([name]) => ({ kind: 'database', name }));
+    },
+    // 物化视图在 all_objects 里同时有一条同名的 TABLE，不重复列出。
+    async objects(session, type, { database }) {
+        const owner = literal(type, database);
+        const rows = await rowsOf(
+            session,
+            `SELECT o.object_name, o.object_type, c.comments, t.num_rows
+             FROM all_objects o
+             LEFT JOIN all_tab_comments c ON c.owner = o.owner AND c.table_name = o.object_name
+                  AND o.object_type IN ('TABLE', 'VIEW')
+             LEFT JOIN all_tables t ON t.owner = o.owner AND t.table_name = o.object_name
+                  AND o.object_type = 'TABLE'
+             WHERE o.owner = ${owner} AND o.secondary = 'N' AND o.object_name NOT LIKE 'BIN$%'
+               AND o.object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW', 'PROCEDURE', 'FUNCTION', 'PACKAGE')
+               AND NOT (o.object_type = 'TABLE' AND EXISTS (
+                   SELECT 1 FROM all_mviews m WHERE m.owner = o.owner AND m.mview_name = o.object_name))
+             ORDER BY o.object_name`
+        );
+        return rows.map(([name, objectType, comment, count]) => {
+            const kind = ORA_KIND[objectType] ?? 'function';
+            return {
+                kind,
+                name,
+                comment: text(comment),
+                rows: kind === 'table' ? num(count) : undefined,
+            };
+        });
+    },
+    async tableChildren(session, type, { database, name }) {
+        const owner = literal(type, database);
+        const table = literal(type, name);
+        const columns = await rowsOf(
+            session,
+            `SELECT c.column_name, c.data_type, c.data_length, c.char_length, c.char_used,
+                    c.data_precision, c.data_scale, c.nullable, cc.comments,
+                    CASE WHEN EXISTS (
+                        SELECT 1 FROM all_constraints k
+                        JOIN all_cons_columns kc ON kc.owner = k.owner AND kc.constraint_name = k.constraint_name
+                        WHERE k.owner = c.owner AND k.table_name = c.table_name
+                          AND k.constraint_type = 'P' AND kc.column_name = c.column_name)
+                    THEN 1 ELSE 0 END
+             FROM all_tab_columns c
+             LEFT JOIN all_col_comments cc ON cc.owner = c.owner AND cc.table_name = c.table_name
+                  AND cc.column_name = c.column_name
+             WHERE c.owner = ${owner} AND c.table_name = ${table}
+             ORDER BY c.column_id`
+        );
+        const indexes = await rowsOf(
+            session,
+            `SELECT i.index_name, i.uniqueness,
+                    LISTAGG(ic.column_name, ', ') WITHIN GROUP (ORDER BY ic.column_position),
+                    (SELECT MAX(k.constraint_type) FROM all_constraints k
+                     WHERE k.owner = i.table_owner AND k.index_name = i.index_name AND k.constraint_type = 'P')
+             FROM all_indexes i
+             JOIN all_ind_columns ic ON ic.index_owner = i.owner AND ic.index_name = i.index_name
+             WHERE i.table_owner = ${owner} AND i.table_name = ${table}
+             GROUP BY i.index_name, i.uniqueness, i.table_owner
+             ORDER BY i.index_name`
+        ).catch(() => []);
+        return [
+            ...columns.map(
+                ([
+                    col,
+                    dataType,
+                    dataLength,
+                    charLength,
+                    charUsed,
+                    precision,
+                    scale,
+                    nullable,
+                    comment,
+                    pk,
+                ]) => ({
+                    kind: 'column',
+                    name: col,
+                    detail: oraTypeText(
+                        dataType,
+                        dataLength,
+                        charLength,
+                        charUsed,
+                        precision,
+                        scale
+                    ),
+                    notNull: nullable === 'N',
+                    primaryKey: Number(pk) === 1,
+                    comment: text(comment),
+                })
+            ),
+            ...indexes.map(([indexName, uniqueness, cols, primary]) => ({
+                kind: 'index',
+                name: indexName,
+                unique: uniqueness === 'UNIQUE',
+                primaryKey: primary === 'P',
+                detail: `(${cols})`,
+            })),
+        ];
+    },
+    // 用 DBMS_METADATA 生成；表还附上不属于约束的索引和注释。
+    async ddl(session, type, item) {
+        const owner = literal(type, item.database);
+        const name = literal(type, item.name);
+        const found = await rowsOf(
+            session,
+            `SELECT object_type FROM all_objects
+             WHERE owner = ${owner} AND object_name = ${name}
+               AND object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW', 'PROCEDURE', 'FUNCTION', 'PACKAGE')
+             ORDER BY CASE object_type WHEN 'MATERIALIZED VIEW' THEN 0 ELSE 1 END`
+        );
+        const objectType = found[0]?.[0];
+        if (!objectType) throw new Error('找不到这个对象，或没有权限查看');
+        await session.command(ORA_DDL_SETUP);
+        const ddlOf = async (sql) =>
+            String((await rowsOf(session, sql))[0]?.[0] ?? '').trim();
+        const parts = [
+            await ddlOf(
+                `SELECT DBMS_METADATA.GET_DDL('${ORA_DDL_TYPE[objectType]}', ${name}, ${owner}) FROM dual`
+            ),
+        ];
+        if (objectType === 'TABLE') {
+            const indexes = await rowsOf(
+                session,
+                `SELECT i.index_name FROM all_indexes i
+                 WHERE i.table_owner = ${owner} AND i.table_name = ${name}
+                   AND i.index_type NOT IN ('LOB', 'IOT - TOP')
+                   AND NOT EXISTS (SELECT 1 FROM all_constraints k
+                                   WHERE k.owner = i.table_owner AND k.index_name = i.index_name)
+                 ORDER BY i.index_name`
+            );
+            for (const [indexName] of indexes) {
+                parts.push(
+                    await ddlOf(
+                        `SELECT DBMS_METADATA.GET_DDL('INDEX', ${literal(type, indexName)}, ${owner}) FROM dual`
+                    ).catch(() => '')
+                );
+            }
+            // 没有注释时 Oracle 报 ORA-31608，忽略。
+            parts.push(
+                await ddlOf(
+                    `SELECT DBMS_METADATA.GET_DEPENDENT_DDL('COMMENT', ${name}, ${owner}) FROM dual`
+                ).catch(() => '')
+            );
+        }
+        return parts.filter(Boolean).join('\n\n');
+    },
+};
+
 const dialectFor = (type) =>
     isPg(type)
         ? pg
@@ -864,7 +1080,9 @@ const dialectFor = (type) =>
               ? lite
               : isMs(type)
                 ? ms
-                : null;
+                : type === 'oracle'
+                  ? ora
+                  : null;
 
 // 同一会话上的请求排队：展开几个节点时不会因“该标签正在执行”而失败。
 const queues = new Map();
@@ -950,4 +1168,11 @@ async function objectDdl({ owner, databaseType, connection, item }) {
     );
 }
 
-module.exports = { listChildren, objectDdl, literal, ident, qualified };
+module.exports = {
+    listChildren,
+    objectDdl,
+    literal,
+    ident,
+    qualified,
+    oraTypeText,
+};

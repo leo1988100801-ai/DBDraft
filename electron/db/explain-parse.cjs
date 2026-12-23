@@ -605,6 +605,76 @@ function parseSqlServer(rows, analyze) {
     };
 }
 
+// ---------- Oracle（PLAN_TABLE：id、parent_id、depth、operation、options、object_owner、
+// object_name、cost、cardinality、bytes、access_predicates、filter_predicates） ----------
+
+const ORACLE_PLAN_COLUMNS =
+    'id, parent_id, depth, operation, options, object_owner, object_name, cost, cardinality, bytes, access_predicates, filter_predicates';
+
+function oracleNode(cells) {
+    const [
+        ,
+        ,
+        ,
+        operation,
+        options,
+        owner,
+        name,
+        cost,
+        rows,
+        ,
+        access,
+        filter,
+    ] = cells.map((c) => (c === null || c === undefined ? '' : cellText(c)));
+    const node = newNode(options ? `${operation} ${options}` : operation);
+    if (name) node.object = owner ? `${owner}.${name}` : name;
+    if (access) node.details.push(`访问条件：${access}`);
+    if (filter) node.details.push(`过滤条件：${filter}`);
+    node.rows = num(rows);
+    node.cost = num(cost);
+    node.fullScan =
+        (operation === 'TABLE ACCESS' && /^FULL\b/.test(options)) ||
+        (operation === 'MAT_VIEW ACCESS' && /^FULL\b/.test(options));
+    return node;
+}
+
+function parseOracle(rows) {
+    const text = (c) => (c === null || c === undefined ? '' : cellText(c));
+    const raw = rows
+        .map((r) => {
+            const [, , depth, operation, options, owner, name, cost, card] =
+                r.map(text);
+            const object = name ? ` ${owner ? `${owner}.` : ''}${name}` : '';
+            const stats = [
+                cost ? `cost=${cost}` : '',
+                card ? `rows=${card}` : '',
+            ]
+                .filter(Boolean)
+                .join(' ');
+            return `${'  '.repeat(num(depth) ?? 0)}${operation}${options ? ` ${options}` : ''}${object}${stats ? `  (${stats})` : ''}`;
+        })
+        .join('\n');
+    const byId = new Map();
+    const roots = [];
+    for (const cells of rows) {
+        const node = oracleNode(cells);
+        byId.set(num(cells[0]), node);
+        const up = byId.get(num(cells[1]));
+        if (up) up.children.push(node);
+        else roots.push(node);
+    }
+    if (roots.length === 0) throw new Error('没有执行计划');
+    // 第 0 步是“SELECT STATEMENT”等语句本身，只有它一个根时从它开始。
+    return {
+        format: 'text',
+        raw,
+        root:
+            roots.length === 1
+                ? roots[0]
+                : { ...newNode('执行计划'), children: roots },
+    };
+}
+
 // 解析失败时只返回原文，界面照样能看。
 function parsePlan(databaseType, analyze, rows, estimates) {
     const list = rows ?? [];
@@ -624,6 +694,8 @@ function parsePlan(databaseType, analyze, rows, estimates) {
                 return parseSqlite(list);
             case 'sql_server':
                 return parseSqlServer(list, analyze);
+            case 'oracle':
+                return parseOracle(list);
             default:
                 throw new Error('不支持的数据库');
         }
@@ -635,4 +707,4 @@ function parsePlan(databaseType, analyze, rows, estimates) {
     }
 }
 
-module.exports = { parsePlan };
+module.exports = { parsePlan, ORACLE_PLAN_COLUMNS };

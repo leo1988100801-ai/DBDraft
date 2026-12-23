@@ -16,6 +16,7 @@ const NUMERIC = {
     // SQLite 按声明类型里的关键字决定类型亲和性。
     sqlite: /INT|REAL|FLOA|DOUB|NUM|DEC/i,
     mssql: /^(tinyint|smallint|int|bigint|decimal|numeric|float|real|money|smallmoney|bit)\b/i,
+    ora: /^(NUMBER|FLOAT|BINARY_FLOAT|BINARY_DOUBLE|INTEGER)\b/i,
 };
 // 这些类型的原值不能可靠地写回比较，只按键定位。
 const NO_COMPARE = {
@@ -24,6 +25,8 @@ const NO_COMPARE = {
     sqlite: /BLOB|REAL|FLOA|DOUB/i,
     // 时间读出来是换算后的文字，decimal、money 读出来是 JS 数字，都可能和库里的值差一点。
     mssql: /^(float|real|decimal|numeric|money|smallmoney|datetime|datetime2|smalldatetime|datetimeoffset|time|text|ntext|image|xml|binary|varbinary|timestamp|rowversion|sql_variant|geography|geometry|hierarchyid)\b/i,
+    // NUMBER 按文字读出，不丢精度，可以比较；时间、浮点、大对象不比较。
+    ora: /^(FLOAT|BINARY_FLOAT|BINARY_DOUBLE|DATE|TIMESTAMP|INTERVAL|CLOB|NCLOB|BLOB|BFILE|LONG|RAW|ROWID|UROWID|XMLTYPE|JSON|SDO_GEOMETRY)\b/i,
 };
 // 界面上不能编辑的列类型。
 const NO_EDIT = {
@@ -31,6 +34,7 @@ const NO_EDIT = {
     mysql: /^(tinyblob|blob|mediumblob|longblob|binary|varbinary|bit|geometry|point|linestring|polygon|multi|geometrycollection)\b/i,
     sqlite: /BLOB/i,
     mssql: /^(image|binary|varbinary|timestamp|rowversion|geography|geometry|hierarchyid|sql_variant)\b/i,
+    ora: /^(BLOB|BFILE|RAW|LONG|ROWID|UROWID|XMLTYPE|SDO_GEOMETRY)\b/i,
 };
 
 const dialectOf = (databaseType) =>
@@ -42,7 +46,9 @@ const dialectOf = (databaseType) =>
             ? 'sqlite'
             : databaseType === 'sql_server'
               ? 'mssql'
-              : '';
+              : databaseType === 'oracle'
+                ? 'ora'
+                : '';
 
 const quoteIdent = (dialect, name) =>
     dialect === 'mysql'
@@ -56,7 +62,7 @@ const textLiteral = (dialect, text, { noBackslashEscapes } = {}) => {
     if (dialect === 'pg') {
         return s.includes('\\') ? `E'${s.replace(/\\/g, '\\\\')}'` : `'${s}'`;
     }
-    if (dialect === 'sqlite') return `'${s}'`;
+    if (dialect === 'sqlite' || dialect === 'ora') return `'${s}'`;
     if (dialect === 'mssql') return `N'${s}'`;
     return noBackslashEscapes ? `'${s}'` : `'${s.replace(/\\/g, '\\\\')}'`;
 };
@@ -315,6 +321,71 @@ ORDER BY i.index_id, ic.key_ordinal`
     return { schema, columns, candidates: [...byIndex.values()] };
 }
 
+async function oraInfo(session, table) {
+    const owner = table.database || table.schema;
+    const ownerExpr = owner
+        ? textLiteral('ora', owner)
+        : "SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')";
+    const name = textLiteral('ora', table.name);
+    const [rel] = await rows(
+        session,
+        `SELECT object_type, owner FROM all_objects
+WHERE owner = ${ownerExpr} AND object_name = ${name} AND object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW')
+ORDER BY CASE object_type WHEN 'TABLE' THEN 1 ELSE 0 END`
+    );
+    if (!rel) return { reason: '找不到这张表，可能已被删除或改名' };
+    const [objectType, schema] = rel;
+    if (objectType !== 'TABLE') {
+        return {
+            reason: objectType === 'VIEW' ? '视图不能编辑' : '物化视图不能编辑',
+        };
+    }
+    const schemaLit = textLiteral('ora', schema);
+    const columnRows = await rows(
+        session,
+        `SELECT c.column_name, c.data_type, c.nullable, c.virtual_column, ic.generation_type
+FROM all_tab_cols c
+LEFT JOIN all_tab_identity_cols ic ON ic.owner = c.owner AND ic.table_name = c.table_name AND ic.column_name = c.column_name
+WHERE c.owner = ${schemaLit} AND c.table_name = ${name} AND c.hidden_column = 'NO'
+ORDER BY c.column_id`
+    );
+    const columns = columnRows.map(
+        ([col, type, nullable, virtual, generation]) => ({
+            name: String(col),
+            type: String(type ?? ''),
+            notNull: nullable === 'N',
+            ...(virtual === 'YES'
+                ? { readOnly: '虚拟列，由数据库计算' }
+                : generation === 'ALWAYS'
+                  ? { readOnly: '标识列（GENERATED ALWAYS），由数据库生成' }
+                  : {}),
+        })
+    );
+    // 唯一索引（含主键、唯一约束用的索引）；函数索引不能用来定位。
+    const keyRows = await rows(
+        session,
+        `SELECT i.index_name,
+       CASE WHEN EXISTS (SELECT 1 FROM all_constraints k WHERE k.owner = i.table_owner
+            AND k.index_name = i.index_name AND k.constraint_type = 'P') THEN 1 ELSE 0 END,
+       ic.column_name
+FROM all_indexes i
+JOIN all_ind_columns ic ON ic.index_owner = i.owner AND ic.index_name = i.index_name
+WHERE i.table_owner = ${schemaLit} AND i.table_name = ${name} AND i.uniqueness = 'UNIQUE'
+  AND i.index_type IN ('NORMAL', 'IOT - TOP')
+ORDER BY i.index_name, ic.column_position`
+    );
+    const byIndex = new Map();
+    for (const [indexName, primary, col] of keyRows) {
+        const entry = byIndex.get(indexName) ?? {
+            primary: Number(primary) === 1,
+            columns: [],
+        };
+        entry.columns.push(String(col));
+        byIndex.set(indexName, entry);
+    }
+    return { schema, columns, candidates: [...byIndex.values()] };
+}
+
 /** 选定位用的键：主键优先，否则选列都不为空的唯一索引（列少的优先）。 */
 function pickKey(columns, candidates) {
     const notNull = new Set(
@@ -363,7 +434,9 @@ async function tableEditInfo({ owner, databaseType, connection, table }) {
                       ? sqliteInfo(session, table)
                       : dialect === 'mssql'
                         ? mssqlInfo(session, table)
-                        : mysqlInfo(session, table, connection)
+                        : dialect === 'ora'
+                          ? oraInfo(session, table)
+                          : mysqlInfo(session, table, connection)
         );
         if (info.reason) return { editable: false, reason: info.reason };
         const key = pickKey(info.columns, info.candidates);
@@ -429,9 +502,11 @@ function buildEditStatements({ databaseType, table, info, changes }) {
             ? `${q(info.schema ?? table.schema ?? 'public')}.${q(table.name)}`
             : dialect === 'mssql'
               ? `${q(info.schema ?? table.schema ?? 'dbo')}.${q(table.name)}`
-              : info.database
-                ? `${q(info.database)}.${q(table.name)}`
-                : q(table.name);
+              : dialect === 'ora'
+                ? `${q(info.schema ?? table.database ?? table.schema)}.${q(table.name)}`
+                : info.database
+                  ? `${q(info.database)}.${q(table.name)}`
+                  : q(table.name);
     const keyWhere = (key) =>
         info.key.map((name) => {
             const c = column(name);
@@ -490,9 +565,11 @@ function buildEditStatements({ databaseType, table, info, changes }) {
         statements.push(
             values.length
                 ? `INSERT INTO ${target} (${values.map(([c]) => q(c.name)).join(', ')}) VALUES (${values.map(([c, v]) => lit(c, v)).join(', ')})`
-                : dialect !== 'mysql'
-                  ? `INSERT INTO ${target} DEFAULT VALUES`
-                  : `INSERT INTO ${target} () VALUES ()`
+                : dialect === 'mysql'
+                  ? `INSERT INTO ${target} () VALUES ()`
+                  : dialect === 'ora'
+                    ? `INSERT INTO ${target} (${q(info.columns[0].name)}) VALUES (DEFAULT)`
+                    : `INSERT INTO ${target} DEFAULT VALUES`
         );
     }
     if (!statements.length) throw new Error('没有要提交的修改');

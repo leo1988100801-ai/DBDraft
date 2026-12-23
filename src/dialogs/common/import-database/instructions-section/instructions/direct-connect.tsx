@@ -52,6 +52,8 @@ const labels = {
         remove: '删除这个连接',
         host: '主机',
         hostInstance: '主机（命名实例写 主机\\实例名）',
+        hostDescriptor: '主机（也可以填以“(”开头的完整连接描述符）',
+        serviceName: '服务名（如 ORCLPDB1，不是 SID）',
         file: 'SQLite 数据库文件的完整路径',
         chooseFile: '选择…',
         fileHint: '只读取表结构，不修改文件。',
@@ -83,6 +85,8 @@ const labels = {
         remove: 'Delete this connection',
         host: 'Host',
         hostInstance: 'Host (named instance: host\\instance)',
+        hostDescriptor: 'Host (or a full connect descriptor starting with "(")',
+        serviceName: 'Service name (e.g. ORCLPDB1, not a SID)',
         file: 'Full path of the SQLite database file',
         chooseFile: 'Browse…',
         fileHint: 'Only the schema is read; the file is not modified.',
@@ -434,7 +438,9 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
                             placeholder={
                                 databaseType === DatabaseType.SQL_SERVER
                                     ? text.hostInstance
-                                    : text.host
+                                    : databaseType === DatabaseType.ORACLE
+                                      ? text.hostDescriptor
+                                      : text.host
                             }
                             value={connection.host}
                             onChange={(e) => update({ host: e.target.value })}
@@ -467,7 +473,11 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
                     </div>
                     <Input
                         className="h-8"
-                        placeholder={text.database}
+                        placeholder={
+                            databaseType === DatabaseType.ORACLE
+                                ? text.serviceName
+                                : text.database
+                        }
                         value={connection.database ?? ''}
                         onChange={(e) => update({ database: e.target.value })}
                     />

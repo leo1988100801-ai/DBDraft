@@ -190,7 +190,7 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
         !!profile && !profile.readOnly && supportsManualCommit(databaseType);
     const manual = canManual && isManualCommit(tab, databaseType);
 
-    // MySQL、MariaDB 手动提交时，DDL 会先提交前面未提交的修改，执行前提醒。
+    // MySQL、MariaDB、Oracle 手动提交时，DDL 会先提交前面未提交的修改，执行前提醒。
     const { showAlert } = useAlert();
     const gateImplicitCommit = useCallback(
         async (sql: string, run: () => void) => {
@@ -549,7 +549,9 @@ export const QueryTabView: React.FC<QueryTabViewProps> = ({ tab }) => {
                         ? 'ClickHouse 不支持，只能看执行计划'
                         : databaseType === DatabaseType.SQLITE
                           ? 'SQLite 不支持，只能看执行计划'
-                          : undefined
+                          : databaseType === DatabaseType.ORACLE
+                            ? 'Oracle 不支持，只能看执行计划'
+                            : undefined
                 }
                 onFormat={format}
                 onFavorite={favorite}

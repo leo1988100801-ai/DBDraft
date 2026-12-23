@@ -328,7 +328,10 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                                     placeholder={
                                         databaseType === DatabaseType.SQL_SERVER
                                             ? '域名或 IP；命名实例写 主机\\实例名'
-                                            : '域名或 IP'
+                                            : databaseType ===
+                                                DatabaseType.ORACLE
+                                              ? '域名或 IP；也可以填以“(”开头的完整连接描述符'
+                                              : '域名或 IP'
                                     }
                                     value={connection.host}
                                     onChange={(e) =>
@@ -367,9 +370,18 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                                 onChange={(e) => setPassword(e.target.value)}
                             />
 
-                            <Label htmlFor="conn-database">数据库</Label>
+                            <Label htmlFor="conn-database">
+                                {databaseType === DatabaseType.ORACLE
+                                    ? '服务名'
+                                    : '数据库'}
+                            </Label>
                             <Input
                                 id="conn-database"
+                                placeholder={
+                                    databaseType === DatabaseType.ORACLE
+                                        ? '如 ORCLPDB1、FREEPDB1（不是 SID）'
+                                        : undefined
+                                }
                                 value={connection.database ?? ''}
                                 onChange={(e) =>
                                     update({ database: e.target.value })

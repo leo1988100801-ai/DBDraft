@@ -14,10 +14,12 @@ function normalizeConnection(connection, databaseType) {
             .replace(/[\s\u200b-\u200d\u2060\ufeff"]+$/, '');
         return { ...connection, host: file, port: undefined };
     }
-    const host = String(connection?.host ?? '')
-        .replace(invisible, '')
-        .replace(/^[a-z]+:\/\//i, '')
-        .replace(/\/.*$/, '');
+    const raw = String(connection?.host ?? '').replace(invisible, '');
+    // Oracle 的完整连接描述符（以“(”开头）原样保留。
+    const host =
+        databaseType === 'oracle' && raw.trim().startsWith('(')
+            ? raw.trim()
+            : raw.replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
     return {
         ...connection,
         host,
@@ -45,7 +47,7 @@ const authCodes = new Set([
 ]);
 const authTypes = new Set(['AUTHENTICATION_FAILED', 'REQUIRED_PASSWORD']);
 const authMessages =
-    /password authentication failed|client password must be a string|access denied for user|authentication failed|password is incorrect|no password supplied|^login failed for user/i;
+    /password authentication failed|client password must be a string|access denied for user|authentication failed|password is incorrect|no password supplied|^login failed for user|^ORA-0(1017|1005):/i;
 
 function isAuthFailure(error) {
     return (

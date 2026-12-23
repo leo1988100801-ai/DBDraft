@@ -68,7 +68,7 @@ describe('读结构', () => {
         await expect(run({ connection: { host: ' ' } })).rejects.toThrow(
             '请填写主机地址'
         );
-        await expect(run({ databaseType: 'oracle' })).rejects.toThrow(
+        await expect(run({ databaseType: 'db2' })).rejects.toThrow(
             '不支持直连的数据库类型'
         );
     });

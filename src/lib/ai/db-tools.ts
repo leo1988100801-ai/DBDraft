@@ -15,6 +15,7 @@ import {
     type ConnectionProfile,
 } from '@/lib/desktop/connection-profiles';
 import { toProjectConnection } from '@/lib/desktop/project/project-file';
+import { oracleDefaultSchema, oracleName } from '@/lib/desktop/query/sql-ident';
 import type { AiToolResult } from './ai-tools';
 import { planToText } from './plan-text';
 
@@ -158,9 +159,17 @@ export const splitTableName = (
     raw: string,
     defaults: { database?: string; schema?: string }
 ) => {
+    const oracle = databaseType === DatabaseType.ORACLE;
     const parts = raw
         .split('.')
-        .map((p) => p.trim().replace(/^["`]|["`]$/g, ''))
+        .map((p) => p.trim())
+        .map((p) =>
+            /^["`]/.test(p)
+                ? p.replace(/^["`]|["`]$/g, '')
+                : oracle
+                  ? oracleName(p)
+                  : p
+        )
         .filter(Boolean);
     const name = parts.pop() ?? '';
     if (hasSchemas(databaseType)) {
@@ -207,8 +216,18 @@ export const getDbSchemaTool = async (
     const refresh = args.refresh === true;
     const text = (v: unknown) =>
         typeof v === 'string' && v.trim() ? v.trim() : undefined;
-    const database = text(args.database) ?? (profile.database || undefined);
-    const schema = text(args.schema);
+    // Oracle 对象树第一层是模式：传 database 或 schema 都指模式，不传时是登录用户的模式。
+    const oracle = databaseType === DatabaseType.ORACLE;
+    const oracleSchema = text(args.database) ?? text(args.schema);
+    const defaultDatabase = oracle
+        ? oracleDefaultSchema(profile.user) || undefined
+        : profile.database || undefined;
+    const database = oracle
+        ? oracleSchema
+            ? oracleName(oracleSchema)
+            : defaultDatabase
+        : (text(args.database) ?? defaultDatabase);
+    const schema = oracle ? undefined : text(args.schema);
     const tables = Array.isArray(args.tables)
         ? args.tables.filter((t): t is string => typeof t === 'string')
         : [];
@@ -266,7 +285,7 @@ export const getDbSchemaTool = async (
                 }),
             };
         }
-        if (text(args.database)) {
+        if (text(args.database) || (oracle && oracleSchema)) {
             const items = await load({ kind: 'database', database });
             return {
                 text: JSON.stringify(
@@ -284,7 +303,7 @@ export const getDbSchemaTool = async (
         return {
             text: JSON.stringify({
                 databases: items.map((i) => i.name),
-                defaultDatabase: profile.database || undefined,
+                defaultDatabase,
             }),
         };
     } catch (error) {

@@ -3,7 +3,7 @@ import { DatabaseType } from '@/lib/domain/database-type';
 import type { CatalogItem, CatalogRef } from '@/lib/desktop/desktop-bridge';
 import type { ConnectionProfile } from '@/lib/desktop/connection-profiles';
 import { loadCatalog } from './catalog-store';
-import { quoteIdent } from './sql-ident';
+import { oracleDefaultSchema, oracleName, quoteIdent } from './sql-ident';
 import { statementRanges } from './sql-statements';
 
 // SQL 编辑器的补全：表名、视图名来自对象树缓存（没读过就现读），
@@ -64,6 +64,25 @@ const DIALECT_KEYWORDS: Partial<Record<DatabaseType, string[]>> = {
         'DECLARE',
         'OFFSET',
         'FETCH NEXT',
+    ],
+    [DatabaseType.ORACLE]: [
+        'FETCH FIRST',
+        'ROWS ONLY',
+        'ROWNUM',
+        'DUAL',
+        'MERGE',
+        'CONNECT BY',
+        'START WITH',
+        'NVL',
+        'DECODE',
+        'SYSDATE',
+        'SYSTIMESTAMP',
+        'TO_CHAR',
+        'TO_DATE',
+        'DECLARE',
+        'BEGIN',
+        'COMMIT',
+        'ROLLBACK',
     ],
 };
 
@@ -160,9 +179,11 @@ const load = async (context: CompletionContext, node: CatalogRef) => {
 };
 
 const defaultDatabase = (context: CompletionContext) =>
-    context.database ?? context.profile.database ?? '';
+    context.databaseType === DatabaseType.ORACLE
+        ? oracleDefaultSchema(context.profile.user)
+        : (context.database ?? context.profile.database ?? '');
 
-/** 默认的对象容器：PostgreSQL 是当前库的 public 模式，SQL Server 是 dbo 模式，其他是当前库。 */
+/** 默认的对象容器：PostgreSQL 是当前库的 public 模式，SQL Server 是 dbo 模式，Oracle 是登录用户的模式，其他是当前库。 */
 const container = (context: CompletionContext, first?: string): CatalogRef =>
     hasSchemas(context.databaseType)
         ? {
@@ -170,7 +191,15 @@ const container = (context: CompletionContext, first?: string): CatalogRef =>
               database: defaultDatabase(context),
               schema: first ?? defaultSchema(context.databaseType),
           }
-        : { kind: 'database', database: first ?? defaultDatabase(context) };
+        : {
+              kind: 'database',
+              database:
+                  first === undefined
+                      ? defaultDatabase(context)
+                      : context.databaseType === DatabaseType.ORACLE
+                        ? oracleName(first)
+                        : first,
+          };
 
 const RELATIONS = new Set(['table', 'view', 'materializedView', 'dictionary']);
 

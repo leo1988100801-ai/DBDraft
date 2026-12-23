@@ -7,6 +7,7 @@ import {
     sql,
     sqlite,
     transactsql,
+    plsql,
     type DialectOptions,
     type FormatOptionsWithDialect,
 } from 'sql-formatter';
@@ -20,6 +21,7 @@ const dialects: Partial<Record<DatabaseType, DialectOptions>> = {
     [DatabaseType.CLICKHOUSE]: clickhouse,
     [DatabaseType.SQLITE]: sqlite,
     [DatabaseType.SQL_SERVER]: transactsql,
+    [DatabaseType.ORACLE]: plsql,
 };
 
 const isPgLike = (type: DatabaseType) =>

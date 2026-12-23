@@ -2,7 +2,7 @@
 
 连接属于项目：一个项目可以有多个连接（比如开发、测试、生产各一个），类型和项目的数据库类型一致。在编辑器左侧边栏的“数据库”页里管理连接，用来从数据库导入表结构、把模型和数据库做对比，以及浏览对象和查询数据（见 [查询数据](./query.md)）。
 
-支持直连的数据库：PostgreSQL、CockroachDB、MySQL、MariaDB、ClickHouse、SQLite、SQL Server。其他类型的项目不能直连，可以通过 SQL 文件导入。
+支持直连的数据库：PostgreSQL、CockroachDB、MySQL、MariaDB、ClickHouse、SQLite、SQL Server、Oracle。其他类型的项目不能直连，可以通过 SQL 文件导入。
 
 ## 新建连接
 
@@ -28,6 +28,16 @@ SQLite 连接只需要选择数据库文件（`.db`、`.sqlite`、`.sqlite3`、`
 - 只支持 SQL Server 身份验证（用户名和密码），不支持 Windows 身份验证和 Azure AD 登录。
 - 勾选“SSL”时加密连接；不验证服务器证书（自签名证书也能连上）。
 - 只读连接的每条语句都在事务里执行，执行完回滚，语句检查漏掉的写入也会撤销。
+
+### Oracle
+
+- 直接连接，不需要安装 Oracle 客户端（Instant Client）。支持 Oracle 12.1 及以上版本。
+- 默认端口 1521。“服务名”填数据库的服务名（如 `ORCLPDB1`，Oracle Free 是 `FREEPDB1`），不是 SID；不填时用 `FREEPDB1`。
+- 需要 RAC、多个地址等写法时，地址里直接填完整的连接描述符（以“(”开头，如 `(DESCRIPTION=(ADDRESS=...)(CONNECT_DATA=(SERVICE_NAME=...)))`），这时端口和服务名不起作用。
+- 只支持用户名和密码登录，不支持操作系统认证、钱包（Wallet）和 Kerberos。
+- 勾选“SSL”时用 TCPS 加密连接，服务器证书必须是本机信任的证书。
+- 对象树第一层是模式（用户）：列出自己建的用户和登录用户自己的模式，Oracle 自带的用户（如 `SYS`、`SYSTEM`）除非是登录用户，否则不列出。
+- 只读连接的每条语句都在只读事务（`SET TRANSACTION READ ONLY`）里执行，执行完回滚。
 
 ## 环境和只读
 

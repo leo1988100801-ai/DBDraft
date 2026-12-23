@@ -24,6 +24,7 @@ const MANUAL_COMMIT_TYPES = new Set<DatabaseType>([
     DatabaseType.MARIADB,
     DatabaseType.SQLITE,
     DatabaseType.SQL_SERVER,
+    DatabaseType.ORACLE,
 ]);
 
 /** 数据库支持手动提交（ClickHouse 没有事务，不支持）。 */
@@ -42,7 +43,8 @@ export const isManualCommit = (
 /** 执行前会先提交前面修改的 DDL 只在 MySQL、MariaDB 上有。 */
 export const hasImplicitCommit = (databaseType: DatabaseType) =>
     databaseType === DatabaseType.MYSQL ||
-    databaseType === DatabaseType.MARIADB;
+    databaseType === DatabaseType.MARIADB ||
+    databaseType === DatabaseType.ORACLE;
 
 const listeners = new Set<() => void>();
 const txs = new Map<string, TabTransaction>();

@@ -30,6 +30,7 @@ export const DIRECT_TYPES = new Set<DatabaseType>([
     DatabaseType.CLICKHOUSE,
     DatabaseType.SQLITE,
     DatabaseType.SQL_SERVER,
+    DatabaseType.ORACLE,
 ]);
 
 export const CONN = {

@@ -50,6 +50,19 @@ function skipQuoted(sql, i, type) {
         const end = sql.indexOf(']', i + 1);
         return end === -1 ? sql.length : end + 1;
     }
+    // Oracle 的 q'[...]'、nq'{...}'：引号里第一个字符是定界符，括号类的用对应的右括号收尾。
+    if (
+        type === 'oracle' &&
+        /[qQ]/.test(c) &&
+        sql[i + 1] === "'" &&
+        !identChar.test(sql[i - 1] ?? '') &&
+        i + 2 < sql.length
+    ) {
+        const open = sql[i + 2];
+        const close = { '[': ']', '{': '}', '(': ')', '<': '>' }[open] ?? open;
+        const end = sql.indexOf(`${close}'`, i + 3);
+        return end === -1 ? sql.length : end + 2;
+    }
     if (type === 'sql_server' && c === '[') {
         let j = i + 1;
         while (j < sql.length) {
@@ -59,14 +72,18 @@ function skipQuoted(sql, i, type) {
         }
         return sql.length;
     }
-    const quotes = isPgLike(type) || type === 'sql_server' ? `'"` : `'"\``;
+    const quotes =
+        isPgLike(type) || type === 'sql_server' || type === 'oracle'
+            ? `'"`
+            : `'"\``;
     if (!quotes.includes(c)) return -1;
     // PostgreSQL 只有 E'...' 里反斜杠是转义符；MySQL、ClickHouse 的字符串都认反斜杠；
-    // SQLite、SQL Server 不认反斜杠。
+    // SQLite、SQL Server、Oracle 不认反斜杠。
     const backslash =
         c !== '`' &&
         type !== 'sqlite' &&
         type !== 'sql_server' &&
+        type !== 'oracle' &&
         (!isPgLike(type) ||
             (c === "'" &&
                 /[Ee]/.test(sql[i - 1] ?? '') &&
@@ -97,7 +114,24 @@ const MODULE_START =
 const BLOCK_OPEN =
     /\bBEGIN\b(?!\s+(?:TRAN|TRANSACTION|DISTRIBUTED|DIALOG|CONVERSATION)\b)|\bCASE\b/gi;
 const BLOCK_CLOSE = /\bEND\b/gi;
+// Oracle 的 PL/SQL：存储过程、函数、包、触发器、类型一直到单独一行的 /；
+// 匿名块（DECLARE、BEGIN 开头）也可以不写 /，BEGIN 和 END 配平后的分号结束。
+const PLSQL_UNIT =
+    /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(?:PROCEDURE|FUNCTION|PACKAGE|TRIGGER|TYPE|LIBRARY)\b/i;
+const PLSQL_ANONYMOUS = /^\s*(?:DECLARE|BEGIN)\b/i;
+const PLSQL_OPEN = /\b(?:BEGIN|CASE)\b/gi;
+const PLSQL_CLOSE = /\bEND\b(?!\s+(?:IF|LOOP)\b)/gi;
+function isPlsql(code) {
+    return PLSQL_UNIT.test(code) || PLSQL_ANONYMOUS.test(code);
+}
 function insideBlock(text, start, i, type) {
+    if (type === 'oracle') {
+        const code = stripComments(text.slice(start, i), type, true);
+        if (PLSQL_UNIT.test(code)) return true;
+        if (!PLSQL_ANONYMOUS.test(code)) return false;
+        const opened = code.match(PLSQL_OPEN)?.length ?? 0;
+        return opened === 0 || opened > (code.match(PLSQL_CLOSE)?.length ?? 0);
+    }
     if (type === 'sqlite') {
         const body = stripComments(text.slice(start, i), type);
         return TRIGGER_START.test(body) && !/\bEND\s*$/i.test(body);
@@ -111,9 +145,12 @@ function insideBlock(text, start, i, type) {
 
 // SQL Server 客户端的批次分隔符：单独一行的 GO（可带重复次数和行尾注释）。
 const GO_LINE = /^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?:--[^\n]*)?(?:\r?\n|$)/i;
+// Oracle 客户端（SQL*Plus、SQL Developer）的结束符：单独一行的 /。
+const SLASH_LINE = /^[ \t]*\/[ \t]*(?:\r?\n|$)/;
 function goLineEnd(text, i, type) {
-    if (type !== 'sql_server' || (i > 0 && text[i - 1] !== '\n')) return -1;
-    const match = GO_LINE.exec(text.slice(i, i + 200));
+    const line = { sql_server: GO_LINE, oracle: SLASH_LINE }[type];
+    if (!line || (i > 0 && text[i - 1] !== '\n')) return -1;
+    const match = line.exec(text.slice(i, i + 200));
     return match ? i + match[0].length : -1;
 }
 
@@ -169,7 +206,11 @@ function splitStatements(sql, type) {
             continue;
         }
         if (text[i] === ';' && !insideBlock(text, start, i, type)) {
-            flush(i);
+            // PL/SQL 块的结尾分号是语法的一部分，SQL 语句的分号要去掉。
+            const keep =
+                type === 'oracle' &&
+                isPlsql(stripComments(text.slice(start, i), type, true));
+            flush(keep ? i + 1 : i);
             start = i + 1;
         } else if (!/\s/.test(text[i])) {
             hasCode = true;
@@ -198,4 +239,10 @@ function firstKeyword(sql, type) {
     return word ? word[0].toUpperCase() : '';
 }
 
-module.exports = { splitStatements, firstKeyword, skipComment, skipQuoted };
+module.exports = {
+    splitStatements,
+    firstKeyword,
+    skipComment,
+    skipQuoted,
+    isPlsql,
+};
