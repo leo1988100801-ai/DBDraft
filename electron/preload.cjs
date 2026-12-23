@@ -59,6 +59,10 @@ const exportProgressListeners = new Set();
 ipcRenderer.on('export:progress', (_event, payload) => {
     exportProgressListeners.forEach((listener) => listener(payload));
 });
+const importProgressListeners = new Set();
+ipcRenderer.on('import:progress', (_event, payload) => {
+    importProgressListeners.forEach((listener) => listener(payload));
+});
 
 // 执行日志：窗口当前打开的项目，随每次执行一起发给主进程；连接信息主进程从连接本身取。
 let logProject = null;
@@ -201,6 +205,19 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
         onProgress: (listener) => {
             exportProgressListeners.add(listener);
             return () => exportProgressListeners.delete(listener);
+        },
+    },
+    imports: {
+        chooseFile: () => ipcRenderer.invoke('import:choose-file'),
+        tableInfo: (request) =>
+            ipcRenderer.invoke('import:table-info', request),
+        preview: (request) => ipcRenderer.invoke('import:preview', request),
+        run: logged('import:run'),
+        cancel: (request) => ipcRenderer.invoke('import:cancel', request),
+        reveal: (request) => ipcRenderer.invoke('import:reveal', request),
+        onProgress: (listener) => {
+            importProgressListeners.add(listener);
+            return () => importProgressListeners.delete(listener);
         },
     },
     projects: {

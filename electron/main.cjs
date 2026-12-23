@@ -21,6 +21,7 @@ const {
 const { registerQueryIpc } = require('./db/ipc.cjs');
 const { closeAllTunnels } = require('./db/ssh-tunnel.cjs');
 const { cancelOwnerExports } = require('./db/export/jobs.cjs');
+const { cancelOwnerImports } = require('./db/import/run.cjs');
 const {
     registerProjectIpc,
     handleSecondInstance,
@@ -228,11 +229,13 @@ function createWindow({ splash = null } = {}) {
     const sessionOwner = win.webContents.id;
     win.webContents.on('did-navigate', () => {
         cancelOwnerExports(sessionOwner).catch(() => {});
+        cancelOwnerImports(sessionOwner).catch(() => {});
         closeOwnerSessions(sessionOwner).catch(() => {});
     });
     win.on('closed', () => {
         if (mainWindow === win) mainWindow = null;
         cancelOwnerExports(sessionOwner).catch(() => {});
+        cancelOwnerImports(sessionOwner).catch(() => {});
         closeOwnerSessions(sessionOwner).catch(() => {});
     });
     if (splash) revealAfterSplash(win, splash);

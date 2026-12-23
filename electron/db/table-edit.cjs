@@ -427,16 +427,7 @@ async function tableEditInfo({ owner, databaseType, connection, table }) {
                 databaseType,
                 connection: { ...connection, readOnly: true },
             },
-            (session) =>
-                dialect === 'pg'
-                    ? pgInfo(session, table)
-                    : dialect === 'sqlite'
-                      ? sqliteInfo(session, table)
-                      : dialect === 'mssql'
-                        ? mssqlInfo(session, table)
-                        : dialect === 'ora'
-                          ? oraInfo(session, table)
-                          : mysqlInfo(session, table, connection)
+            (session) => readTableInfo(session, databaseType, table, connection)
         );
         if (info.reason) return { editable: false, reason: info.reason };
         const key = pickKey(info.columns, info.candidates);
@@ -464,6 +455,34 @@ async function tableEditInfo({ owner, databaseType, connection, table }) {
     } finally {
         await closeTab(owner, tabId).catch(() => {});
     }
+}
+
+/** 按数据库读表的列和唯一键；不能写入时返回 reason。 */
+function readTableInfo(session, databaseType, table, connection) {
+    const dialect = dialectOf(databaseType);
+    return dialect === 'pg'
+        ? pgInfo(session, table)
+        : dialect === 'sqlite'
+          ? sqliteInfo(session, table)
+          : dialect === 'mssql'
+            ? mssqlInfo(session, table)
+            : dialect === 'ora'
+              ? oraInfo(session, table)
+              : mysqlInfo(session, table, connection);
+}
+
+/** 语句里用的完整表名。 */
+function targetName(dialect, table, info) {
+    const q = (name) => quoteIdent(dialect, name);
+    return dialect === 'pg'
+        ? `${q(info.schema ?? table.schema ?? 'public')}.${q(table.name)}`
+        : dialect === 'mssql'
+          ? `${q(info.schema ?? table.schema ?? 'dbo')}.${q(table.name)}`
+          : dialect === 'ora'
+            ? `${q(info.schema ?? table.database ?? table.schema)}.${q(table.name)}`
+            : info.database
+              ? `${q(info.database)}.${q(table.name)}`
+              : q(table.name);
 }
 
 // ---- 生成语句 ----
@@ -497,16 +516,7 @@ function buildEditStatements({ databaseType, table, info, changes }) {
     const options = { noBackslashEscapes: info.noBackslashEscapes };
     const q = (name) => quoteIdent(dialect, name);
     const lit = (c, value) => literal(dialect, c, value, options);
-    const target =
-        dialect === 'pg'
-            ? `${q(info.schema ?? table.schema ?? 'public')}.${q(table.name)}`
-            : dialect === 'mssql'
-              ? `${q(info.schema ?? table.schema ?? 'dbo')}.${q(table.name)}`
-              : dialect === 'ora'
-                ? `${q(info.schema ?? table.database ?? table.schema)}.${q(table.name)}`
-                : info.database
-                  ? `${q(info.database)}.${q(table.name)}`
-                  : q(table.name);
+    const target = targetName(dialect, table, info);
     const keyWhere = (key) =>
         info.key.map((name) => {
             const c = column(name);
@@ -644,4 +654,10 @@ module.exports = {
     executeTableEdit,
     pickKey,
     literal,
+    readTableInfo,
+    targetName,
+    dialectOf,
+    quoteIdent,
+    textLiteral,
+    NO_EDIT,
 };

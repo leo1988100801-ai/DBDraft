@@ -8,6 +8,7 @@ import {
     Database,
     Eye,
     FileCode2,
+    FileUp,
     Folder,
     Hash,
     KeyRound,
@@ -28,6 +29,7 @@ import type {
 } from '@/lib/desktop/desktop-bridge';
 import type { ConnectionProfile } from '@/lib/desktop/connection-profiles';
 import {
+    getCatalogEntry,
     loadCatalog,
     useCatalogEntry,
 } from '@/lib/desktop/query/catalog-store';
@@ -43,13 +45,19 @@ import {
     ContextMenuSeparator,
     ContextMenuTrigger,
 } from '@/components/context-menu/context-menu';
+import { desktopBridge } from '@/lib/desktop/desktop-bridge';
+import { toProjectConnection } from '@/lib/desktop/project/project-file';
+import { queryConnection } from '@/lib/desktop/query/query-connection';
 import { useObjectActions, type TreeObject } from './use-object-actions';
+import { ImportDataDialog } from './import-data-dialog';
 
 interface TreeContextValue {
     profile: ConnectionProfile;
     databaseType: DatabaseType;
     filter: string;
     actions: ReturnType<typeof useObjectActions>;
+    /** 只读连接、网页版为 undefined：不提供导入数据 */
+    importData?: (object: TreeObject) => void;
 }
 
 const TreeContext = createContext<TreeContextValue | null>(null);
@@ -175,14 +183,16 @@ const useChildren = (node: CatalogRef, open: boolean) => {
     const { profile, databaseType } = useTree();
     const entry = useCatalogEntry(profile.id, node);
     const key = JSON.stringify(node);
+    // 刷新、改连接后缓存被清掉：展开着的节点要重新读取。
+    const missing = !getCatalogEntry(profile.id, node);
     useEffect(() => {
-        if (!open) return;
+        if (!open || !missing) return;
         // 取消填写密码也照常读取，失败后在节点下给出“填写密码”。
         void ensurePassword(databaseType, profile).then(() =>
             loadCatalog(databaseType, profile, node)
         );
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, key, databaseType, profile]);
+    }, [open, key, databaseType, profile, missing]);
     const retry = () => {
         if (!isAuthFailure(entry.error)) {
             loadCatalog(databaseType, profile, node, { force: true });
@@ -252,7 +262,7 @@ const ObjectNode: React.FC<{
     parent: CatalogRef;
     depth: number;
 }> = ({ item, parent, depth }) => {
-    const { actions } = useTree();
+    const { actions, importData } = useTree();
     const [open, setOpen] = useState(false);
     const object: TreeObject = {
         kind: item.kind,
@@ -333,6 +343,15 @@ const ObjectNode: React.FC<{
                                     }
                                 >
                                     生成 INSERT 模板
+                                </ContextMenuItem>
+                            ) : null}
+                            {item.kind === 'table' && importData ? (
+                                <ContextMenuItem
+                                    onClick={() => importData(object)}
+                                    data-testid="tree-import-data"
+                                >
+                                    <FileUp className="mr-2 size-4" />
+                                    导入数据…
                                 </ContextMenuItem>
                             ) : null}
                             <ContextMenuSeparator />
@@ -547,10 +566,36 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
     filter,
 }) => {
     const actions = useObjectActions(profile);
+    const [importing, setImporting] = useState<TreeObject>();
+    const saved = toProjectConnection(profile);
+    const importData =
+        desktopBridge?.imports && !saved.readOnly ? setImporting : undefined;
     return (
         <TreeContext.Provider
-            value={{ profile, databaseType, filter, actions }}
+            value={{ profile, databaseType, filter, actions, importData }}
         >
+            {importing ? (
+                <ImportDataDialog
+                    open
+                    onOpenChange={(o) => !o && setImporting(undefined)}
+                    databaseType={databaseType}
+                    connection={queryConnection(
+                        databaseType,
+                        profile,
+                        importing.database
+                    )}
+                    table={{
+                        database: importing.database,
+                        schema: importing.schema,
+                        name: importing.name,
+                    }}
+                    guard={{
+                        env: saved.env,
+                        readOnly: saved.readOnly,
+                        name: saved.name,
+                    }}
+                />
+            ) : null}
             <div role="tree" className="py-1">
                 <Children
                     node={{ kind: 'connection' }}

@@ -657,6 +657,7 @@ export interface ExecLogEntry {
         | 'sync'
         | 'edit'
         | 'export'
+        | 'import'
         | 'commit'
         | 'rollback';
     projectId?: string;
@@ -711,6 +712,124 @@ export interface ExecLogBridge {
     }) => Promise<ExecLogPage>;
 }
 
+export type ImportColumnKind =
+    | 'bool'
+    | 'int'
+    | 'num'
+    | 'date'
+    | 'datetime'
+    | 'time'
+    | 'text';
+
+export interface ImportColumn {
+    name: string;
+    type: string;
+    notNull: boolean;
+    kind: ImportColumnKind;
+    /** 不能导入的原因（生成列、标识列等） */
+    readOnly?: string;
+}
+
+export interface ImportTableInfo {
+    importable: boolean;
+    reason?: string;
+    /** ClickHouse 为 false：没有事务，出错时已写入的批次保留 */
+    transactional?: boolean;
+    target?: string;
+    columns?: ImportColumn[];
+}
+
+export interface ImportSourceOptions {
+    /** Excel 的工作表名 */
+    sheet?: string;
+    /** CSV：auto、utf-8、gbk、utf-16le、utf-16be */
+    encoding?: string;
+    /** CSV：auto 或单个字符 */
+    delimiter?: string;
+    /** 第一行是列名，默认是 */
+    header?: boolean;
+    /** 空单元格写成 NULL，默认是 */
+    emptyAsNull?: boolean;
+}
+
+export interface ImportMapping {
+    column: string;
+    /** 文件里的列序号；null 为不导入 */
+    source: number | null;
+}
+
+export interface ImportPreview {
+    format: 'csv' | 'xlsx';
+    name: string;
+    sheets?: string[];
+    sheet?: string;
+    encoding?: string;
+    delimiter?: string;
+    header: string[];
+    rows: { line: number; values: string[] }[];
+    mapping?: ImportMapping[];
+    mappingError?: string;
+    /** 和 rows 一一对应：这一行不合法的值 */
+    checks?: { column: string; error: string }[][];
+}
+
+export interface ImportResult {
+    status: 'done' | 'failed' | 'cancelled';
+    read: number;
+    imported: number;
+    skipped: number;
+    rolledBack: boolean;
+    transactional: boolean;
+    ms: number;
+    error?: string;
+    line?: number;
+    errorFile?: string;
+}
+
+export interface ImportBridge {
+    /** 用户取消时为 null */
+    chooseFile: () => Promise<{
+        token: string;
+        name: string;
+        format: 'csv' | 'xlsx';
+        size: number;
+    } | null>;
+    tableInfo: (request: {
+        databaseType: DatabaseType;
+        connection: DatabaseConnection;
+        table: { database?: string; schema?: string; name: string };
+    }) => Promise<ImportTableInfo>;
+    preview: (request: {
+        token: string;
+        options: ImportSourceOptions;
+        databaseType?: DatabaseType;
+        columns?: ImportColumn[];
+        mapping?: ImportMapping[];
+    }) => Promise<ImportPreview>;
+    run: (request: {
+        jobId: string;
+        token: string;
+        databaseType: DatabaseType;
+        connection: DatabaseConnection;
+        guard: { env?: string; readOnly?: boolean; name: string };
+        confirm: WriteConfirm;
+        table: { database?: string; schema?: string; name: string };
+        options: ImportSourceOptions;
+        mapping: ImportMapping[];
+        mode: 'all' | 'skip';
+    }) => Promise<ImportResult>;
+    cancel: (request: { jobId: string }) => Promise<{ status: string }>;
+    reveal: (request: { jobId: string }) => Promise<boolean>;
+    onProgress: (
+        listener: (progress: {
+            jobId: string;
+            read: number;
+            imported: number;
+            skipped: number;
+        }) => void
+    ) => () => void;
+}
+
 export interface SqlFileInfo {
     path: string;
     name: string;
@@ -748,6 +867,7 @@ export interface DesktopBridge {
     catalog?: CatalogBridge;
     aiQuery?: AiQueryBridge;
     exports?: ExportBridge;
+    imports?: ImportBridge;
     projects?: ProjectFilesBridge;
     sqlFiles?: SqlFilesBridge;
     ai?: AiBridge;

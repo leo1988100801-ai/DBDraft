@@ -45,6 +45,7 @@ const ACTION_LABEL: Partial<Record<ExecLogEntry['action'], string>> = {
     sync: '同步到数据库',
     edit: '编辑表数据',
     export: '导出',
+    import: '导入数据',
     commit: '提交',
     rollback: '回滚',
 };

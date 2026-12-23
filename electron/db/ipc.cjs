@@ -28,6 +28,7 @@ const {
 } = require('./table-edit.cjs');
 const { appendLog, logContext } = require('../exec-log.cjs');
 const { forgetHost, setHostKeyConfirmer } = require('./ssh-tunnel.cjs');
+const importJobs = require('./import/run.cjs');
 
 const TAB_ID = /^[\w.:-]{1,80}$/;
 const COLUMN_KINDS = new Set([
@@ -252,6 +253,143 @@ const writeStatementsOf = (request) =>
     Array.isArray(request?.statements)
         ? { statements: request.statements.map((s) => String(s ?? '')) }
         : { sql: String(request?.sql ?? '') };
+
+const importTableOf = (raw) => {
+    const pick = (v) =>
+        typeof v === 'string' && v ? v.slice(0, NAME_MAX) : undefined;
+    return {
+        database: pick(raw?.database),
+        schema: pick(raw?.schema),
+        name: pick(raw?.name) ?? '',
+    };
+};
+
+const importMappingOf = (raw) =>
+    Array.isArray(raw)
+        ? raw.slice(0, 1000).map((m) => ({
+              column: String(m?.column ?? '').slice(0, NAME_MAX),
+              source:
+                  m?.source === null || m?.source === undefined
+                      ? null
+                      : Number(m.source),
+          }))
+        : [];
+
+function registerImportIpc(
+    ipcMain,
+    guard,
+    { withSavedPassword, dialog, shell, app, BrowserWindow }
+) {
+    let lastDir = null;
+    const jobIdOf = (raw) => {
+        const id = String(raw ?? '');
+        if (!TAB_ID.test(id)) throw new Error('导入任务标识无效');
+        return id;
+    };
+    ipcMain.handle('import:choose-file', async (event) => {
+        guard(event);
+        const chosen = await importJobs.chooseImportFile({
+            owner: event.sender.id,
+            dialog,
+            win: BrowserWindow.fromWebContents(event.sender),
+            defaultDir: lastDir ?? app.getPath('downloads'),
+        });
+        if (!chosen) return null;
+        lastDir = chosen.dir;
+        return {
+            token: chosen.token,
+            name: chosen.name,
+            format: chosen.format,
+            size: chosen.size,
+        };
+    });
+    ipcMain.handle('import:table-info', async (event, request) => {
+        guard(event);
+        return importJobs.importTableInfo({
+            owner: event.sender.id,
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            table: importTableOf(request?.table),
+        });
+    });
+    ipcMain.handle('import:preview', async (event, request) => {
+        guard(event);
+        const columns = Array.isArray(request?.columns)
+            ? request.columns.slice(0, 1000).map((c) => ({
+                  name: String(c?.name ?? ''),
+                  type: String(c?.type ?? ''),
+                  notNull: c?.notNull === true,
+                  kind: typeof c?.kind === 'string' ? c.kind : undefined,
+                  ...(c?.readOnly ? { readOnly: String(c.readOnly) } : {}),
+              }))
+            : undefined;
+        return importJobs.previewImport({
+            owner: event.sender.id,
+            token: request?.token,
+            options: request?.options,
+            databaseType: request?.databaseType,
+            info: columns ? { columns } : undefined,
+            mapping: request?.mapping
+                ? importMappingOf(request.mapping)
+                : undefined,
+        });
+    });
+    ipcMain.handle('import:run', async (event, request) => {
+        guard(event);
+        const sender = event.sender;
+        const jobId = jobIdOf(request?.jobId);
+        return importJobs.runImport({
+            owner: sender.id,
+            jobId,
+            token: request?.token,
+            databaseType: request?.databaseType,
+            connection: withSavedPassword(request?.connection),
+            guard: {
+                ...connectionGuardOf(request?.guard),
+                name:
+                    typeof request?.guard?.name === 'string'
+                        ? request.guard.name
+                        : '',
+            },
+            confirm: confirmOf(request?.confirm),
+            table: importTableOf(request?.table),
+            options: request?.options,
+            mapping: importMappingOf(request?.mapping),
+            mode: request?.mode === 'skip' ? 'skip' : 'all',
+            fallbackDir: app.getPath('downloads'),
+            onProgress: (progress) => {
+                if (!sender.isDestroyed()) {
+                    sender.send('import:progress', { jobId, ...progress });
+                }
+            },
+            log: (fields) =>
+                appendLog({
+                    ...logContext(request?.log, request?.connection),
+                    source: 'user',
+                    action: 'import',
+                    databaseType: request?.databaseType,
+                    ...fields,
+                }),
+        });
+    });
+    ipcMain.handle('import:cancel', async (event, request) => {
+        guard(event);
+        return importJobs.cancelImport({
+            owner: event.sender.id,
+            jobId: jobIdOf(request?.jobId),
+        });
+    });
+    ipcMain.handle('import:reveal', async (event, request) => {
+        guard(event);
+        const file = importJobs.errorFileOf(
+            event.sender.id,
+            jobIdOf(request?.jobId)
+        );
+        if (!file) throw new Error('找不到出错的行所在的文件');
+        shell.showItemInFolder(file);
+        return true;
+    });
+}
 
 function registerWriteIpc(ipcMain, guard, { withSavedPassword }) {
     const requestTab = (request) => {
@@ -502,6 +640,7 @@ function registerQueryIpc(ipcMain, guard, deps) {
     });
     registerSshIpc(ipcMain, guard, deps);
     registerExportIpc(ipcMain, guard, deps);
+    registerImportIpc(ipcMain, guard, deps);
     registerAiQueryIpc(ipcMain, guard, deps);
     registerWriteIpc(ipcMain, guard, deps);
     ipcMain.handle('query:execute', async (event, request) => {

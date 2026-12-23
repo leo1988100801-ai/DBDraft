@@ -22,6 +22,7 @@ const ACTIONS = new Set([
     'sync',
     'edit',
     'export',
+    'import',
     'commit',
     'rollback',
 ]);

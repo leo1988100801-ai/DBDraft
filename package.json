@@ -95,6 +95,7 @@
         "react-use": "^17.6.1",
         "rehype-raw": "^7.0.0",
         "remark-gfm": "^4.0.1",
+        "saxes": "^6.0.0",
         "sql-formatter": "^15.10.0",
         "ssh2": "^1.17.0",
         "tailwind-merge": "^2.4.0",
@@ -102,6 +103,7 @@
         "tedious": "^20.6.0",
         "timeago-react": "^3.0.6",
         "vaul": "^0.9.1",
+        "yauzl": "^3.4.0",
         "zod": "^3.23.8"
     },
     "devDependencies": {
