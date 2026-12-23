@@ -29,6 +29,7 @@ export const DIRECT_TYPES = new Set<DatabaseType>([
     DatabaseType.MARIADB,
     DatabaseType.CLICKHOUSE,
     DatabaseType.SQLITE,
+    DatabaseType.SQL_SERVER,
 ]);
 
 export const CONN = {

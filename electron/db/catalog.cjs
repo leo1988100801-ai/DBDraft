@@ -5,18 +5,23 @@ const { explainAuthError } = require('./connection.cjs');
 
 const isPg = (type) => type === 'postgresql' || type === 'cockroachdb';
 const isMy = (type) => type === 'mysql' || type === 'mariadb';
+const isMs = (type) => type === 'sql_server';
+// 有模式（schema）这一层、换库要另开会话的数据库。
+const hasSchemas = (type) => isPg(type) || isMs(type);
 
 const doubleQuoted = (type) => isPg(type) || type === 'sqlite';
 
-// 字符串字面量：MySQL 和 ClickHouse 里反斜杠是转义符。
+// 字符串字面量：MySQL 和 ClickHouse 里反斜杠是转义符；SQL Server 用 N'...' 保留中文。
 function literal(type, value) {
     let text = String(value ?? '');
+    if (isMs(type)) return `N'${text.replace(/'/g, "''")}'`;
     if (!doubleQuoted(type)) text = text.replace(/\\/g, '\\\\');
     return `'${text.replace(/'/g, "''")}'`;
 }
 
 function ident(type, name) {
     const text = String(name ?? '');
+    if (isMs(type)) return `[${text.replace(/]/g, ']]')}]`;
     return doubleQuoted(type)
         ? `"${text.replace(/"/g, '""')}"`
         : `\`${text.replace(/`/g, '``')}\``;
@@ -526,6 +531,328 @@ const lite = {
     },
 };
 
+// ---- SQL Server ----
+// 库、模式、对象三层；对象用 OBJECT_ID(N'[模式].[名字]') 定位。
+
+const msObject = (type, schema, name) =>
+    `OBJECT_ID(${literal(type, qualified(type, schema, name))})`;
+
+function msTypeText(typeName, maxLength, precision, scale) {
+    const t = String(typeName ?? '');
+    const len = Number(maxLength);
+    if (/^(var)?(char|binary)$/i.test(t))
+        return `${t}(${len === -1 ? 'max' : len})`;
+    if (/^n(var)?char$/i.test(t))
+        return `${t}(${len === -1 ? 'max' : len / 2})`;
+    if (/^(decimal|numeric)$/i.test(t)) return `${t}(${precision}, ${scale})`;
+    if (/^(datetime2|time|datetimeoffset)$/i.test(t)) return `${t}(${scale})`;
+    if (/^float$/i.test(t) && Number(precision) !== 53)
+        return `${t}(${precision})`;
+    return t;
+}
+
+const MS_KIND = {
+    U: 'table',
+    V: 'view',
+    P: 'procedure',
+    PC: 'procedure',
+};
+
+// 每个索引的键列（带 DESC）和包含列，按索引编号分组。
+async function msIndexColumns(session, type, obj) {
+    const rows = await rowsOf(
+        session,
+        `SELECT ic.index_id, c.name, ic.is_descending_key, ic.is_included_column
+         FROM sys.index_columns ic
+         JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+         WHERE ic.object_id = ${obj}
+         ORDER BY ic.index_id, ic.is_included_column, ic.key_ordinal, ic.index_column_id`
+    );
+    const byIndex = new Map();
+    for (const [id, col, desc, included] of rows) {
+        const entry = byIndex.get(id) ?? { keys: [], include: [] };
+        if (included) entry.include.push(ident(type, col));
+        else entry.keys.push(`${ident(type, col)}${desc ? ' DESC' : ''}`);
+        byIndex.set(id, entry);
+    }
+    return byIndex;
+}
+
+async function msIndexes(session, type, obj) {
+    // 同一条连接上一次只能执行一个请求，依次读。
+    const indexes = await rowsOf(
+        session,
+        `SELECT index_id, name, is_unique, is_primary_key, is_unique_constraint, type_desc, filter_definition
+         FROM sys.indexes
+         WHERE object_id = ${obj} AND type > 0 AND is_hypothetical = 0
+         ORDER BY is_primary_key DESC, name`
+    );
+    const columns = await msIndexColumns(session, type, obj);
+    return indexes.map(
+        ([id, name, unique, primary, constraint, typeDesc, filter]) => ({
+            name,
+            unique: !!unique,
+            primary: !!primary,
+            constraint: !!constraint,
+            clustered: /^CLUSTERED/.test(String(typeDesc)),
+            columnstore: /COLUMNSTORE/.test(String(typeDesc)),
+            filter: text(filter),
+            ...(columns.get(id) ?? { keys: [], include: [] }),
+        })
+    );
+}
+
+const msComment = (type, comment, ...levels) =>
+    `EXEC sys.sp_addextendedproperty N'MS_Description', ${literal(type, comment)}, ${levels
+        .map((v) => literal(type, v))
+        .join(', ')};`;
+
+async function msTableDdl(session, type, item) {
+    const obj = msObject(type, item.schema, item.name);
+    const target = qualified(type, item.schema, item.name);
+    const columns = await rowsOf(
+        session,
+        `SELECT c.name, t.name, c.max_length, c.precision, c.scale, c.is_nullable,
+                c.is_identity, CAST(idc.seed_value AS nvarchar(40)), CAST(idc.increment_value AS nvarchar(40)),
+                cc.definition, cc.is_persisted, dc.name, dc.definition,
+                CAST(ep.value AS nvarchar(4000))
+         FROM sys.columns c
+         JOIN sys.types t ON t.user_type_id = c.user_type_id
+         LEFT JOIN sys.identity_columns idc ON idc.object_id = c.object_id AND idc.column_id = c.column_id
+         LEFT JOIN sys.computed_columns cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id
+         LEFT JOIN sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id
+         LEFT JOIN sys.extended_properties ep ON ep.class = 1 AND ep.major_id = c.object_id
+              AND ep.minor_id = c.column_id AND ep.name = 'MS_Description'
+         WHERE c.object_id = ${obj}
+         ORDER BY c.column_id`
+    );
+    if (columns.length === 0) throw new Error('找不到这张表');
+    const lines = columns.map(
+        ([
+            col,
+            typeName,
+            maxLength,
+            precision,
+            scale,
+            nullable,
+            identity,
+            seed,
+            increment,
+            computed,
+            persisted,
+            defaultName,
+            defaultDef,
+        ]) => {
+            if (computed) {
+                return `    ${ident(type, col)} AS ${computed}${persisted ? ' PERSISTED' : ''}`;
+            }
+            let line = `    ${ident(type, col)} ${msTypeText(typeName, maxLength, precision, scale)}`;
+            if (identity) line += ` IDENTITY(${seed ?? 1}, ${increment ?? 1})`;
+            line += nullable ? ' NULL' : ' NOT NULL';
+            if (defaultDef) {
+                line += ` CONSTRAINT ${ident(type, defaultName)} DEFAULT ${defaultDef}`;
+            }
+            return line;
+        }
+    );
+    const indexes = await msIndexes(session, type, obj);
+    for (const idx of indexes.filter((i) => i.primary || i.constraint)) {
+        lines.push(
+            `    CONSTRAINT ${ident(type, idx.name)} ${idx.primary ? 'PRIMARY KEY' : 'UNIQUE'} ${idx.clustered ? 'CLUSTERED' : 'NONCLUSTERED'} (${idx.keys.join(', ')})`
+        );
+    }
+    const checks = await rowsOf(
+        session,
+        `SELECT name, definition FROM sys.check_constraints WHERE parent_object_id = ${obj} ORDER BY name`
+    );
+    for (const [name, def] of checks) {
+        lines.push(`    CONSTRAINT ${ident(type, name)} CHECK ${def}`);
+    }
+    const parts = [`CREATE TABLE ${target} (\n${lines.join(',\n')}\n);`];
+    for (const idx of indexes.filter((i) => !i.primary && !i.constraint)) {
+        if (idx.columnstore) {
+            parts.push(
+                `CREATE ${idx.clustered ? 'CLUSTERED' : 'NONCLUSTERED'} COLUMNSTORE INDEX ${ident(type, idx.name)} ON ${target}${idx.keys.length ? ` (${idx.keys.join(', ')})` : ''};`
+            );
+            continue;
+        }
+        const include = idx.include.length
+            ? ` INCLUDE (${idx.include.join(', ')})`
+            : '';
+        const where = idx.filter ? ` WHERE ${idx.filter}` : '';
+        parts.push(
+            `CREATE ${idx.unique ? 'UNIQUE ' : ''}${idx.clustered ? 'CLUSTERED' : 'NONCLUSTERED'} INDEX ${ident(type, idx.name)} ON ${target} (${idx.keys.join(', ')})${include}${where};`
+        );
+    }
+    const fks = await rowsOf(
+        session,
+        `SELECT fk.name, OBJECT_SCHEMA_NAME(fk.referenced_object_id), OBJECT_NAME(fk.referenced_object_id),
+                fk.delete_referential_action_desc, fk.update_referential_action_desc,
+                pc.name, rc.name
+         FROM sys.foreign_keys fk
+         JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+         JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
+         JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
+         WHERE fk.parent_object_id = ${obj}
+         ORDER BY fk.name, fkc.constraint_column_id`
+    );
+    const byFk = new Map();
+    for (const [
+        name,
+        refSchema,
+        refTable,
+        onDelete,
+        onUpdate,
+        col,
+        refCol,
+    ] of fks) {
+        const fk = byFk.get(name) ?? {
+            ref: qualified(type, refSchema, refTable),
+            onDelete,
+            onUpdate,
+            cols: [],
+            refCols: [],
+        };
+        fk.cols.push(ident(type, col));
+        fk.refCols.push(ident(type, refCol));
+        byFk.set(name, fk);
+    }
+    for (const [name, fk] of byFk) {
+        const actions = [
+            fk.onDelete && fk.onDelete !== 'NO_ACTION'
+                ? ` ON DELETE ${fk.onDelete.replace(/_/g, ' ')}`
+                : '',
+            fk.onUpdate && fk.onUpdate !== 'NO_ACTION'
+                ? ` ON UPDATE ${fk.onUpdate.replace(/_/g, ' ')}`
+                : '',
+        ].join('');
+        parts.push(
+            `ALTER TABLE ${target} ADD CONSTRAINT ${ident(type, name)} FOREIGN KEY (${fk.cols.join(', ')}) REFERENCES ${fk.ref} (${fk.refCols.join(', ')})${actions};`
+        );
+    }
+    const tableComment = await rowsOf(
+        session,
+        `SELECT CAST(value AS nvarchar(4000)) FROM sys.extended_properties
+         WHERE class = 1 AND major_id = ${obj} AND minor_id = 0 AND name = 'MS_Description'`
+    );
+    const levels = ['SCHEMA', item.schema, 'TABLE', item.name];
+    if (tableComment[0]?.[0]) {
+        parts.push(msComment(type, tableComment[0][0], ...levels));
+    }
+    for (const row of columns) {
+        if (row[13]) {
+            parts.push(msComment(type, row[13], ...levels, 'COLUMN', row[0]));
+        }
+    }
+    return parts.join('\n\n');
+}
+
+const ms = {
+    // 只列有权限访问、在线的库；系统库只在连接本来就指向它时列出。
+    async databases(session) {
+        const rows = await rowsOf(
+            session,
+            `SELECT name FROM sys.databases
+             WHERE state = 0 AND HAS_DBACCESS(name) = 1 AND (database_id > 4 OR name = DB_NAME())
+             ORDER BY name`
+        );
+        return rows.map(([name]) => ({ kind: 'database', name }));
+    },
+    // 角色自带的模式（db_owner 等）编号从 16384 开始，不列。
+    async schemas(session) {
+        const rows = await rowsOf(
+            session,
+            `SELECT name FROM sys.schemas
+             WHERE schema_id < 16384 AND name NOT IN ('sys', 'INFORMATION_SCHEMA', 'guest')
+             ORDER BY name`
+        );
+        return rows.map(([name]) => ({ kind: 'schema', name }));
+    },
+    async objects(session, type, { schema }) {
+        const rows = await rowsOf(
+            session,
+            `SELECT o.name, RTRIM(o.type), CAST(ep.value AS nvarchar(4000)),
+                    (SELECT SUM(p.rows) FROM sys.partitions p WHERE p.object_id = o.object_id AND p.index_id IN (0, 1))
+             FROM sys.objects o
+             LEFT JOIN sys.extended_properties ep ON ep.class = 1 AND ep.major_id = o.object_id
+                  AND ep.minor_id = 0 AND ep.name = 'MS_Description'
+             WHERE o.schema_id = SCHEMA_ID(${literal(type, schema)}) AND o.is_ms_shipped = 0
+               AND o.type IN ('U', 'V', 'P', 'PC', 'FN', 'IF', 'TF', 'FS', 'FT')
+             ORDER BY o.name`
+        );
+        return rows.map(([name, objectType, comment, count]) => {
+            const kind = MS_KIND[objectType] ?? 'function';
+            return {
+                kind,
+                name,
+                comment: text(comment),
+                rows: kind === 'table' ? num(count) : undefined,
+            };
+        });
+    },
+    async tableChildren(session, type, { schema, name }) {
+        const obj = msObject(type, schema, name);
+        const columns = await rowsOf(
+            session,
+            `SELECT c.name, t.name, c.max_length, c.precision, c.scale, c.is_nullable,
+                    CAST(ep.value AS nvarchar(4000)),
+                    CASE WHEN EXISTS (SELECT 1 FROM sys.indexes i
+                                      JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+                                      WHERE i.object_id = c.object_id AND i.is_primary_key = 1 AND ic.column_id = c.column_id)
+                         THEN 1 ELSE 0 END
+             FROM sys.columns c
+             JOIN sys.types t ON t.user_type_id = c.user_type_id
+             LEFT JOIN sys.extended_properties ep ON ep.class = 1 AND ep.major_id = c.object_id
+                  AND ep.minor_id = c.column_id AND ep.name = 'MS_Description'
+             WHERE c.object_id = ${obj}
+             ORDER BY c.column_id`
+        );
+        const indexes = await msIndexes(session, type, obj).catch(() => []);
+        return [
+            ...columns.map(
+                ([
+                    col,
+                    typeName,
+                    maxLength,
+                    precision,
+                    scale,
+                    nullable,
+                    comment,
+                    pk,
+                ]) => ({
+                    kind: 'column',
+                    name: col,
+                    detail: msTypeText(typeName, maxLength, precision, scale),
+                    notNull: !nullable,
+                    primaryKey: !!pk,
+                    comment: text(comment),
+                })
+            ),
+            ...indexes.map((idx) => ({
+                kind: 'index',
+                name: idx.name,
+                unique: idx.unique,
+                primaryKey: idx.primary,
+                detail: `(${idx.keys.join(', ').replace(/[[\]]/g, '')})`,
+            })),
+        ];
+    },
+    async ddl(session, type, item) {
+        if (item.kind === 'table') return msTableDdl(session, type, item);
+        const rows = await rowsOf(
+            session,
+            `SELECT OBJECT_DEFINITION(${msObject(type, item.schema, item.name)})`
+        );
+        const body = rows[0]?.[0];
+        if (body === null || body === undefined) {
+            throw new Error(
+                '读不到定义：对象不存在，或定义已加密（WITH ENCRYPTION）'
+            );
+        }
+        return String(body).trim();
+    },
+};
+
 const dialectFor = (type) =>
     isPg(type)
         ? pg
@@ -535,7 +862,9 @@ const dialectFor = (type) =>
             ? ch
             : type === 'sqlite'
               ? lite
-              : null;
+              : isMs(type)
+                ? ms
+                : null;
 
 // 同一会话上的请求排队：展开几个节点时不会因“该标签正在执行”而失败。
 const queues = new Map();
@@ -550,10 +879,10 @@ function enqueue(key, task) {
     return run;
 }
 
-// PostgreSQL 一个连接只能看一个库，浏览别的库时换库名另开会话。
+// PostgreSQL 一个连接只能看一个库，浏览别的库时换库名另开会话；SQL Server 也按库分开会话。
 function sessionTarget({ owner, databaseType, connection, database }) {
     const targetDb =
-        isPg(databaseType) && database ? database : connection?.database;
+        hasSchemas(databaseType) && database ? database : connection?.database;
     const conn = { ...connection, database: targetDb };
     const tabId = `catalog:${connection?.ref?.id ?? connection?.host ?? ''}:${targetDb ?? ''}`;
     return { owner, tabId, databaseType, connection: conn };
@@ -582,7 +911,7 @@ async function listChildren({ owner, databaseType, connection, node }) {
             const type = databaseType;
             if (kind === 'connection') return dialect.databases(session, type);
             if (kind === 'database') {
-                return isPg(type)
+                return hasSchemas(type)
                     ? dialect.schemas(session, type)
                     : dialect.objects(session, type, { database });
             }

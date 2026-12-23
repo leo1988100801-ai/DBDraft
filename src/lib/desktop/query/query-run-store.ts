@@ -253,6 +253,7 @@ export const fetchMoreRows = async (tabId: string) => {
                               fetched: batch.fetched,
                               done: batch.done,
                               limited: batch.limited,
+                              extraResults: batch.extraResults,
                           }
                         : r
                 ),

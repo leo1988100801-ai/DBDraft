@@ -15,18 +15,22 @@ const NUMERIC = {
     mysql: /^(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|real)\b/i,
     // SQLite 按声明类型里的关键字决定类型亲和性。
     sqlite: /INT|REAL|FLOA|DOUB|NUM|DEC/i,
+    mssql: /^(tinyint|smallint|int|bigint|decimal|numeric|float|real|money|smallmoney|bit)\b/i,
 };
 // 这些类型的原值不能可靠地写回比较，只按键定位。
 const NO_COMPARE = {
     pg: /(json|xml|\[\]|bytea|money|point|line|lseg|box|path|polygon|circle|tsvector|tsquery)/i,
     mysql: /^(json|float|double|real|tinyblob|blob|mediumblob|longblob|binary|varbinary|bit|geometry|point|linestring|polygon|multi|geometrycollection)\b/i,
     sqlite: /BLOB|REAL|FLOA|DOUB/i,
+    // 时间读出来是换算后的文字，decimal、money 读出来是 JS 数字，都可能和库里的值差一点。
+    mssql: /^(float|real|decimal|numeric|money|smallmoney|datetime|datetime2|smalldatetime|datetimeoffset|time|text|ntext|image|xml|binary|varbinary|timestamp|rowversion|sql_variant|geography|geometry|hierarchyid)\b/i,
 };
 // 界面上不能编辑的列类型。
 const NO_EDIT = {
     pg: /(\[\]|bytea)/i,
     mysql: /^(tinyblob|blob|mediumblob|longblob|binary|varbinary|bit|geometry|point|linestring|polygon|multi|geometrycollection)\b/i,
     sqlite: /BLOB/i,
+    mssql: /^(image|binary|varbinary|timestamp|rowversion|geography|geometry|hierarchyid|sql_variant)\b/i,
 };
 
 const dialectOf = (databaseType) =>
@@ -36,12 +40,16 @@ const dialectOf = (databaseType) =>
           ? 'mysql'
           : databaseType === 'sqlite'
             ? 'sqlite'
-            : '';
+            : databaseType === 'sql_server'
+              ? 'mssql'
+              : '';
 
 const quoteIdent = (dialect, name) =>
     dialect === 'mysql'
         ? `\`${String(name).replace(/`/g, '``')}\``
-        : `"${String(name).replace(/"/g, '""')}"`;
+        : dialect === 'mssql'
+          ? `[${String(name).replace(/]/g, ']]')}]`
+          : `"${String(name).replace(/"/g, '""')}"`;
 
 const textLiteral = (dialect, text, { noBackslashEscapes } = {}) => {
     const s = String(text).replace(/'/g, "''");
@@ -49,6 +57,7 @@ const textLiteral = (dialect, text, { noBackslashEscapes } = {}) => {
         return s.includes('\\') ? `E'${s.replace(/\\/g, '\\\\')}'` : `'${s}'`;
     }
     if (dialect === 'sqlite') return `'${s}'`;
+    if (dialect === 'mssql') return `N'${s}'`;
     return noBackslashEscapes ? `'${s}'` : `'${s.replace(/\\/g, '\\\\')}'`;
 };
 
@@ -254,6 +263,58 @@ FROM pragma_index_list(${name}) il WHERE il."unique" = 1 AND il.partial = 0 AND 
     };
 }
 
+async function mssqlInfo(session, table) {
+    const schemaExpr = table.schema
+        ? textLiteral('mssql', table.schema)
+        : 'SCHEMA_NAME()';
+    const obj = `OBJECT_ID(QUOTENAME(${schemaExpr}) + N'.' + QUOTENAME(${textLiteral('mssql', table.name)}))`;
+    const [rel] = await rows(
+        session,
+        `SELECT RTRIM(type), SCHEMA_NAME(schema_id), object_id FROM sys.objects WHERE object_id = ${obj}`
+    );
+    if (!rel) return { reason: '找不到这张表，可能已被删除或改名' };
+    const [objectType, schema, objectId] = rel;
+    if (objectType === 'V') return { reason: '视图不能编辑' };
+    if (objectType !== 'U') return { reason: '只有普通表可以编辑' };
+    const id = Number(objectId);
+    const columnRows = await rows(
+        session,
+        `SELECT c.name, TYPE_NAME(c.system_type_id), c.is_nullable, c.is_identity, c.is_computed
+FROM sys.columns c WHERE c.object_id = ${id} ORDER BY c.column_id`
+    );
+    const columns = columnRows.map(
+        ([name, type, nullable, identity, computed]) => ({
+            name: String(name),
+            type: String(type ?? ''),
+            notNull: !nullable,
+            ...(computed
+                ? { readOnly: '计算列，由数据库计算' }
+                : identity
+                  ? { readOnly: '标识列（IDENTITY），由数据库生成' }
+                  : {}),
+        })
+    );
+    const keyRows = await rows(
+        session,
+        `SELECT i.index_id, i.is_primary_key, c.name
+FROM sys.indexes i
+JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+WHERE i.object_id = ${id} AND i.is_unique = 1 AND i.has_filter = 0 AND ic.is_included_column = 0
+ORDER BY i.index_id, ic.key_ordinal`
+    );
+    const byIndex = new Map();
+    for (const [indexId, primary, col] of keyRows) {
+        const entry = byIndex.get(indexId) ?? {
+            primary: !!primary,
+            columns: [],
+        };
+        entry.columns.push(String(col));
+        byIndex.set(indexId, entry);
+    }
+    return { schema, columns, candidates: [...byIndex.values()] };
+}
+
 /** 选定位用的键：主键优先，否则选列都不为空的唯一索引（列少的优先）。 */
 function pickKey(columns, candidates) {
     const notNull = new Set(
@@ -300,7 +361,9 @@ async function tableEditInfo({ owner, databaseType, connection, table }) {
                     ? pgInfo(session, table)
                     : dialect === 'sqlite'
                       ? sqliteInfo(session, table)
-                      : mysqlInfo(session, table, connection)
+                      : dialect === 'mssql'
+                        ? mssqlInfo(session, table)
+                        : mysqlInfo(session, table, connection)
         );
         if (info.reason) return { editable: false, reason: info.reason };
         const key = pickKey(info.columns, info.candidates);
@@ -364,9 +427,11 @@ function buildEditStatements({ databaseType, table, info, changes }) {
     const target =
         dialect === 'pg'
             ? `${q(info.schema ?? table.schema ?? 'public')}.${q(table.name)}`
-            : info.database
-              ? `${q(info.database)}.${q(table.name)}`
-              : q(table.name);
+            : dialect === 'mssql'
+              ? `${q(info.schema ?? table.schema ?? 'dbo')}.${q(table.name)}`
+              : info.database
+                ? `${q(info.database)}.${q(table.name)}`
+                : q(table.name);
     const keyWhere = (key) =>
         info.key.map((name) => {
             const c = column(name);

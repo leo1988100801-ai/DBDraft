@@ -85,6 +85,9 @@ export const QueryResultSummary: React.FC<{ run?: QueryRun }> = ({ run }) => {
                                 : r.columns?.length
                                   ? `${r.fetched ?? 0} 行${r.done ? '' : '（还有更多）'}，${r.columns.length} 列`
                                   : `完成${r.affectedRows !== undefined ? `，影响 ${r.affectedRows} 行` : ''}`}
+                            {r.extraResults
+                                ? `；后面还有 ${r.extraResults} 个结果集没有显示`
+                                : ''}
                             <span className="ml-2 text-muted-foreground">
                                 {r.ms} 毫秒
                             </span>

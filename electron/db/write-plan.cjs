@@ -38,6 +38,9 @@ const TX_CONTROL = new Set([
 // PostgreSQL 里不能放进事务块的语句。
 const PG_NO_TX =
     /^\s*(vacuum|create\s+database|drop\s+database|create\s+tablespace|drop\s+tablespace|alter\s+system)\b|\bconcurrently\b/i;
+// SQL Server 里不能放进用户事务的语句。
+const MSSQL_NO_TX =
+    /^\s*((create|alter|drop)\s+database|backup|restore|reconfigure|kill|shutdown|(create|alter|drop)\s+fulltext|alter\s+server|(create|alter|drop)\s+(availability\s+group|endpoint))\b/i;
 const DESTRUCTIVE_DROP =
     /\bdrop\s+(?!default\b|not\s+null\b|identity\b|expression\b)/i;
 
@@ -96,9 +99,20 @@ const isChMutation = (type, keyword, words) =>
     keyword === 'ALTER' &&
     words.some((t, i) => i > 1 && (t.word === 'DELETE' || t.word === 'UPDATE'));
 
+// SQL Server 的 BEGIN 后面不是 TRAN 时是语句块（BEGIN ... END、BEGIN TRY），按普通语句处理。
+const MSSQL_TX_WORD = /^\s*\w+\s+(TRAN|TRANSACTION|DISTRIBUTED)\b/i;
+const MSSQL_SAVE = /^\s*SAVE\s+(TRAN|TRANSACTION)\b/i;
+function isTxControl(statement, type, keyword) {
+    if (type !== 'sql_server') return TX_CONTROL.has(keyword);
+    const body = stripLiterals(statement, type);
+    if (MSSQL_SAVE.test(body)) return true;
+    if (keyword === 'BEGIN') return MSSQL_TX_WORD.test(body);
+    return TX_CONTROL.has(keyword);
+}
+
 function classify(statement, type, words = scanTop(statement, type).words) {
     const keyword = firstKeyword(statement, type);
-    if (TX_CONTROL.has(keyword)) {
+    if (isTxControl(statement, type, keyword)) {
         const error = new Error(
             '语句里不要写 BEGIN、COMMIT、ROLLBACK 等事务控制语句，执行时会自动按数据库的能力放进事务'
         );
@@ -216,6 +230,10 @@ function txClass(type, statement, kind) {
         return /^\s*VACUUM\b/i.test(stripLiterals(statement, type))
             ? 'single'
             : 'tx';
+    if (type === 'sql_server')
+        return MSSQL_NO_TX.test(stripLiterals(statement, type))
+            ? 'single'
+            : 'tx';
     return 'single';
 }
 
@@ -226,6 +244,7 @@ const SINGLE_NOTE = {
     postgresql: '这条语句不能放在事务里执行，不能回滚',
     cockroachdb: '这条语句不能放在事务里执行，不能回滚',
     sqlite: 'VACUUM 不能放在事务里执行，不能回滚',
+    sql_server: '这条语句不能放在事务里执行，不能回滚',
 };
 
 /**
@@ -333,6 +352,7 @@ const BEGIN = {
     mysql: 'START TRANSACTION',
     mariadb: 'START TRANSACTION',
     sqlite: 'BEGIN',
+    sql_server: 'BEGIN TRANSACTION',
 };
 
 const TX_OPEN = new Set(['BEGIN', 'START']);
@@ -345,9 +365,13 @@ const TX_CLOSE = new Set(['COMMIT', 'END', 'ROLLBACK', 'ABORT']);
  */
 function manualKind(statement, type) {
     const keyword = firstKeyword(statement, type);
-    if (TX_OPEN.has(keyword)) return 'begin';
-    if (TX_CLOSE.has(keyword) && !/\bto\b/i.test(statement)) return 'end';
-    if (TX_CONTROL.has(keyword)) return 'control';
+    if (isTxControl(statement, type, keyword)) {
+        if (type === 'sql_server' && MSSQL_SAVE.test(statement))
+            return 'control';
+        if (TX_OPEN.has(keyword)) return 'begin';
+        if (TX_CLOSE.has(keyword) && !/\bto\b/i.test(statement)) return 'end';
+        return 'control';
+    }
     if (isReadOnlyStatement(statement, type)) return 'read';
     const words = scanTop(statement, type).words;
     const kind =

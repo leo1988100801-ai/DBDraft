@@ -50,13 +50,23 @@ function skipQuoted(sql, i, type) {
         const end = sql.indexOf(']', i + 1);
         return end === -1 ? sql.length : end + 1;
     }
-    const quotes = isPgLike(type) ? `'"` : `'"\``;
+    if (type === 'sql_server' && c === '[') {
+        let j = i + 1;
+        while (j < sql.length) {
+            if (sql[j] !== ']') j += 1;
+            else if (sql[j + 1] === ']') j += 2;
+            else return j + 1;
+        }
+        return sql.length;
+    }
+    const quotes = isPgLike(type) || type === 'sql_server' ? `'"` : `'"\``;
     if (!quotes.includes(c)) return -1;
     // PostgreSQL 只有 E'...' 里反斜杠是转义符；MySQL、ClickHouse 的字符串都认反斜杠；
-    // SQLite 不认反斜杠。
+    // SQLite、SQL Server 不认反斜杠。
     const backslash =
         c !== '`' &&
         type !== 'sqlite' &&
+        type !== 'sql_server' &&
         (!isPgLike(type) ||
             (c === "'" &&
                 /[Ee]/.test(sql[i - 1] ?? '') &&
@@ -80,13 +90,34 @@ function skipQuoted(sql, i, type) {
 
 // SQLite 触发器体 BEGIN ... END 里的分号不是语句结尾，要到 END 之后才算。
 const TRIGGER_START = /^\s*CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i;
-function insideTrigger(text, start, i, type) {
-    if (type !== 'sqlite') return false;
-    const body = stripComments(text.slice(start, i), type);
-    return TRIGGER_START.test(body) && !/\bEND\s*$/i.test(body);
+// SQL Server 的存储过程、函数、触发器、视图一直到批次结尾（GO）；
+// BEGIN ... END、CASE ... END 里的分号也不拆。BEGIN TRAN 等不是块。
+const MODULE_START =
+    /^\s*(?:CREATE\s+(?:OR\s+ALTER\s+)?|ALTER\s+)(?:PROC|PROCEDURE|FUNCTION|TRIGGER|VIEW)\b/i;
+const BLOCK_OPEN =
+    /\bBEGIN\b(?!\s+(?:TRAN|TRANSACTION|DISTRIBUTED|DIALOG|CONVERSATION)\b)|\bCASE\b/gi;
+const BLOCK_CLOSE = /\bEND\b/gi;
+function insideBlock(text, start, i, type) {
+    if (type === 'sqlite') {
+        const body = stripComments(text.slice(start, i), type);
+        return TRIGGER_START.test(body) && !/\bEND\s*$/i.test(body);
+    }
+    if (type !== 'sql_server') return false;
+    const code = stripComments(text.slice(start, i), type, true);
+    if (MODULE_START.test(code)) return true;
+    const opened = code.match(BLOCK_OPEN)?.length ?? 0;
+    return opened > (code.match(BLOCK_CLOSE)?.length ?? 0);
 }
 
-function stripComments(sql, type) {
+// SQL Server 客户端的批次分隔符：单独一行的 GO（可带重复次数和行尾注释）。
+const GO_LINE = /^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?:--[^\n]*)?(?:\r?\n|$)/i;
+function goLineEnd(text, i, type) {
+    if (type !== 'sql_server' || (i > 0 && text[i - 1] !== '\n')) return -1;
+    const match = GO_LINE.exec(text.slice(i, i + 200));
+    return match ? i + match[0].length : -1;
+}
+
+function stripComments(sql, type, blankQuoted = false) {
     let out = '';
     let i = 0;
     while (i < sql.length) {
@@ -98,7 +129,7 @@ function stripComments(sql, type) {
         }
         const quoted = skipQuoted(sql, i, type);
         if (quoted !== -1) {
-            out += sql.slice(i, quoted);
+            out += blankQuoted ? ' ' : sql.slice(i, quoted);
             i = quoted;
             continue;
         }
@@ -119,6 +150,13 @@ function splitStatements(sql, type) {
         hasCode = false;
     };
     while (i < text.length) {
+        const go = goLineEnd(text, i, type);
+        if (go !== -1) {
+            flush(i);
+            start = go;
+            i = go;
+            continue;
+        }
         const comment = skipComment(text, i, type);
         if (comment !== -1) {
             i = comment;
@@ -130,7 +168,7 @@ function splitStatements(sql, type) {
             i = quoted;
             continue;
         }
-        if (text[i] === ';' && !insideTrigger(text, start, i, type)) {
+        if (text[i] === ';' && !insideBlock(text, start, i, type)) {
             flush(i);
             start = i + 1;
         } else if (!/\s/.test(text[i])) {

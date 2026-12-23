@@ -23,8 +23,13 @@ export interface AiConnection {
     options: AiConnectionOptions;
 }
 
-const isPg = (type: DatabaseType) =>
-    type === DatabaseType.POSTGRESQL || type === DatabaseType.COCKROACHDB;
+// 有模式这一层的数据库；没写模式时 PostgreSQL 用 public，SQL Server 用 dbo。
+const hasSchemas = (type: DatabaseType) =>
+    type === DatabaseType.POSTGRESQL ||
+    type === DatabaseType.COCKROACHDB ||
+    type === DatabaseType.SQL_SERVER;
+const defaultSchema = (type: DatabaseType) =>
+    type === DatabaseType.SQL_SERVER ? 'dbo' : 'public';
 
 /** 本项目的连接，分成允许和没允许 AI 使用的；授权以主进程的核对结果为准。 */
 export const aiConnections = async (databaseType: DatabaseType) => {
@@ -158,8 +163,9 @@ export const splitTableName = (
         .map((p) => p.trim().replace(/^["`]|["`]$/g, ''))
         .filter(Boolean);
     const name = parts.pop() ?? '';
-    if (isPg(databaseType)) {
-        const schema = parts.pop() ?? defaults.schema ?? 'public';
+    if (hasSchemas(databaseType)) {
+        const schema =
+            parts.pop() ?? defaults.schema ?? defaultSchema(databaseType);
         return { database: parts.pop() ?? defaults.database, schema, name };
     }
     return { database: parts.pop() ?? defaults.database, name };
@@ -250,7 +256,7 @@ export const getDbSchemaTool = async (
             );
             return { text: JSON.stringify({ tables: result }) };
         }
-        if (schema && isPg(databaseType)) {
+        if (schema && hasSchemas(databaseType)) {
             const items = await load({ kind: 'schema', database, schema });
             return {
                 text: JSON.stringify({
@@ -264,7 +270,7 @@ export const getDbSchemaTool = async (
             const items = await load({ kind: 'database', database });
             return {
                 text: JSON.stringify(
-                    isPg(databaseType)
+                    hasSchemas(databaseType)
                         ? {
                               database,
                               schemas: items.map((i) => i.name),

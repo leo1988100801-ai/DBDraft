@@ -122,6 +122,9 @@ const markdownLine = (values) =>
 const isPgLike = (type) => type === 'postgresql' || type === 'cockroachdb';
 
 function quoteIdent(name, databaseType) {
+    if (databaseType === 'sql_server') {
+        return `[${String(name).replace(/]/g, ']]')}]`;
+    }
     return isPgLike(databaseType) || databaseType === 'sqlite'
         ? `"${String(name).replace(/"/g, '""')}"`
         : `\`${String(name).replace(/`/g, '``')}\``;
@@ -131,7 +134,7 @@ function quoteIdent(name, databaseType) {
 function qualifiedTable(input, databaseType) {
     const text = String(input ?? '').trim();
     if (!text) throw new Error('请填写 INSERT 语句的表名');
-    if (/["`]/.test(text)) return text;
+    if (/["`[]/.test(text)) return text;
     return text
         .split('.')
         .map((part) => quoteIdent(part.trim(), databaseType))
@@ -151,6 +154,8 @@ function quoteString(text, databaseType) {
     }
     // SQLite 没有转义符，换行原样写在字符串里。
     if (databaseType === 'sqlite') return `'${text.replace(/'/g, "''")}'`;
+    // SQL Server 同样没有转义符，用 N'...' 保留中文。
+    if (databaseType === 'sql_server') return `N'${text.replace(/'/g, "''")}'`;
     return `'${escapeBreaks(text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\0/g, '\\0'))}'`;
 }
 
@@ -169,12 +174,15 @@ function pgArrayText(array) {
 function sqlLiteral(value, kind, databaseType) {
     if (value === null || value === undefined) return 'NULL';
     const ch = databaseType === 'clickhouse';
+    const ms = databaseType === 'sql_server';
     if (isBytes(value)) {
         if (isPgLike(databaseType)) return `'\\x${hex(value)}'`;
+        if (ms) return `0x${hex(value)}`;
         return ch ? `unhex('${hex(value)}')` : `X'${hex(value)}'`;
     }
     if (typeof value === 'boolean') {
         if (ch) return value ? 'true' : 'false';
+        if (ms) return value ? '1' : '0';
         return value ? 'TRUE' : 'FALSE';
     }
     if (typeof value === 'bigint') return value.toString();

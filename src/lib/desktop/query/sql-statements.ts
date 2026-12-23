@@ -42,6 +42,8 @@ const skipComment = (sql: string, i: number, type: DatabaseType) => {
     return -1;
 };
 
+const isSqlServer = (type: DatabaseType) => type === DatabaseType.SQL_SERVER;
+
 const skipQuoted = (sql: string, i: number, type: DatabaseType) => {
     const c = sql[i];
     if (isPgLike(type) && c === '$' && !identChar.test(sql[i - 1] ?? '')) {
@@ -52,10 +54,25 @@ const skipQuoted = (sql: string, i: number, type: DatabaseType) => {
         }
         return -1;
     }
-    const quotes = isPgLike(type) ? `'"` : `'"\``;
+    if (c === '[' && type === DatabaseType.SQLITE) {
+        const end = sql.indexOf(']', i + 1);
+        return end === -1 ? sql.length : end + 1;
+    }
+    if (c === '[' && isSqlServer(type)) {
+        let j = i + 1;
+        while (j < sql.length) {
+            if (sql[j] !== ']') j += 1;
+            else if (sql[j + 1] === ']') j += 2;
+            else return j + 1;
+        }
+        return sql.length;
+    }
+    const quotes = isPgLike(type) || isSqlServer(type) ? `'"` : `'"\``;
     if (!quotes.includes(c)) return -1;
     const backslash =
         c !== '`' &&
+        type !== DatabaseType.SQLITE &&
+        !isSqlServer(type) &&
         (!isPgLike(type) ||
             (c === "'" &&
                 /[Ee]/.test(sql[i - 1] ?? '') &&
@@ -75,6 +92,64 @@ const skipQuoted = (sql: string, i: number, type: DatabaseType) => {
         }
     }
     return sql.length;
+};
+
+// 去掉注释，字符串和带引号的标识符换成空格，只留下语句结构。
+const codeOnly = (sql: string, type: DatabaseType) => {
+    let out = '';
+    let i = 0;
+    while (i < sql.length) {
+        const comment = skipComment(sql, i, type);
+        if (comment !== -1) {
+            out += ' ';
+            i = comment;
+            continue;
+        }
+        const quoted = skipQuoted(sql, i, type);
+        if (quoted !== -1) {
+            out += ' ';
+            i = quoted;
+            continue;
+        }
+        out += sql[i];
+        i += 1;
+    }
+    return out;
+};
+
+const TRIGGER_START = /^\s*CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i;
+const MODULE_START =
+    /^\s*(?:CREATE\s+(?:OR\s+ALTER\s+)?|ALTER\s+)(?:PROC|PROCEDURE|FUNCTION|TRIGGER|VIEW)\b/i;
+const BLOCK_OPEN =
+    /\bBEGIN\b(?!\s+(?:TRAN|TRANSACTION|DISTRIBUTED|DIALOG|CONVERSATION)\b)|\bCASE\b/gi;
+const BLOCK_CLOSE = /\bEND\b/gi;
+const GO_LINE = /^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?:--[^\n]*)?(?:\r?\n|$)/i;
+
+// SQLite 触发器体、SQL Server 的存储过程等和 BEGIN ... END 块里的分号不拆。
+const insideBlock = (
+    sql: string,
+    start: number,
+    i: number,
+    type: DatabaseType
+) => {
+    if (type === DatabaseType.SQLITE) {
+        const body = codeOnly(sql.slice(start, i), type);
+        return TRIGGER_START.test(body) && !/\bEND\s*$/i.test(body);
+    }
+    if (!isSqlServer(type)) return false;
+    const code = codeOnly(sql.slice(start, i), type);
+    if (MODULE_START.test(code)) return true;
+    return (
+        (code.match(BLOCK_OPEN)?.length ?? 0) >
+        (code.match(BLOCK_CLOSE)?.length ?? 0)
+    );
+};
+
+// SQL Server 单独一行的 GO 是批次分隔符。
+const goLineEnd = (sql: string, i: number, type: DatabaseType) => {
+    if (!isSqlServer(type) || (i > 0 && sql[i - 1] !== '\n')) return -1;
+    const match = GO_LINE.exec(sql.slice(i, i + 200));
+    return match ? i + match[0].length : -1;
 };
 
 export const statementRanges = (
@@ -99,6 +174,13 @@ export const statementRanges = (
         hasCode = false;
     };
     while (i < sql.length) {
+        const go = goLineEnd(sql, i, type);
+        if (go !== -1) {
+            flush(i);
+            start = go;
+            i = go;
+            continue;
+        }
         const comment = skipComment(sql, i, type);
         if (comment !== -1) {
             i = comment;
@@ -110,7 +192,7 @@ export const statementRanges = (
             i = quoted;
             continue;
         }
-        if (sql[i] === ';') {
+        if (sql[i] === ';' && !insideBlock(sql, start, i, type)) {
             flush(i);
             start = i + 1;
         } else if (!/\s/.test(sql[i])) {

@@ -34,8 +34,11 @@ export type TreeObject = CatalogRef & {
     kind: CatalogItem['kind'];
 };
 
-const isPg = (type: DatabaseType) =>
-    type === DatabaseType.POSTGRESQL || type === DatabaseType.COCKROACHDB;
+// 有模式（schema）这一层、按库分开会话的数据库。
+const hasSchemas = (type: DatabaseType) =>
+    type === DatabaseType.POSTGRESQL ||
+    type === DatabaseType.COCKROACHDB ||
+    type === DatabaseType.SQL_SERVER;
 
 export const useObjectActions = (profile: ConnectionProfile) => {
     const {
@@ -48,10 +51,10 @@ export const useObjectActions = (profile: ConnectionProfile) => {
     } = useChartDB();
     const { toast } = useToast();
 
-    // PostgreSQL 连接默认库以外的库，查询标签要记住库名。
+    // PostgreSQL、SQL Server 连接默认库以外的库，查询标签要记住库名。
     const tabDatabase = useCallback(
         (object: CatalogRef) =>
-            isPg(databaseType) &&
+            hasSchemas(databaseType) &&
             object.database &&
             object.database !== profile.database
                 ? object.database
@@ -179,7 +182,9 @@ export const useObjectActions = (profile: ConnectionProfile) => {
     const importToDiagram = useCallback(
         async (object: TreeObject) => {
             const target = {
-                schema: isPg(databaseType) ? object.schema : object.database,
+                schema: hasSchemas(databaseType)
+                    ? object.schema
+                    : object.database,
                 name: object.name,
             };
             if (findTable(tables, target)) {

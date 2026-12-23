@@ -6,6 +6,9 @@ const { Parser: PgParser } = require('node-sql-parser/build/postgresql');
 const { Parser: MySQLParser } = require('node-sql-parser/build/mysql');
 const { Parser: MariaDBParser } = require('node-sql-parser/build/mariadb');
 const { Parser: SQLiteParser } = require('node-sql-parser/build/sqlite');
+const {
+    Parser: TransactSQLParser,
+} = require('node-sql-parser/build/transactsql');
 const { skipComment, skipQuoted, firstKeyword } = require('./sql-split.cjs');
 const { READ_PRAGMAS } = require('./sqlite-pragmas.cjs');
 
@@ -17,6 +20,7 @@ const parsers = {
     mariadb: [new MariaDBParser(), 'MariaDB'],
     clickhouse: [new MySQLParser(), 'MySQL'],
     sqlite: [new SQLiteParser(), 'sqlite'],
+    sql_server: [new TransactSQLParser(), 'transactsql'],
 };
 
 // SQLite 的 PRAGMA：不带值或查结构的只读，带 = 值或其他带参数的是改设置。
@@ -76,7 +80,7 @@ const LEX_READ_KEYWORDS = new Set([
     'EXISTS',
 ]);
 const LEX_FORBIDDEN =
-    /\b(insert|update|delete|drop|truncate|alter|create|grant|revoke|replace|merge|call|do|copy|lock|set|into|outfile|dumpfile|for\s+(update|share|no\s+key\s+update|key\s+share)|analyze|optimize|system|kill|attach|detach|rename|vacuum|commit|rollback|begin|start|load)\b/i;
+    /\b(insert|update|delete|drop|truncate|alter|create|grant|revoke|replace|merge|call|do|copy|lock|set|into|outfile|dumpfile|for\s+(update|share|no\s+key\s+update|key\s+share)|analyze|optimize|system|kill|attach|detach|rename|vacuum|commit|rollback|begin|start|load|exec|execute|dbcc|backup|restore|shutdown|bulk|waitfor|updatetext|writetext)\b/i;
 
 function lexicalReadOnly(sql, type) {
     const body = stripLiterals(sql, type).trim().replace(/;\s*$/, '');
@@ -88,7 +92,8 @@ function lexicalReadOnly(sql, type) {
 }
 
 // 这些函数会另开一条连接执行，不受当前会话只读的限制。
-const OTHER_CONNECTION_FUNCTIONS = /\b(dblink\w*)\s*\(/i;
+const OTHER_CONNECTION_FUNCTIONS =
+    /\b(dblink\w*|openquery|openrowset|opendatasource)\s*\(/i;
 
 function isReadOnlyStatement(sql, type) {
     if (OTHER_CONNECTION_FUNCTIONS.test(stripLiterals(sql, type))) return false;

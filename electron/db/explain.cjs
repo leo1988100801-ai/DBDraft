@@ -48,6 +48,9 @@ function explainPrefix(type, analyze) {
             return 'EXPLAIN json = 1, indexes = 1 ';
         case 'sqlite':
             return 'EXPLAIN QUERY PLAN ';
+        // 只看计划时在执行前单独打开 SHOWPLAN_ALL（它必须独占一个批次）。
+        case 'sql_server':
+            return analyze ? 'SET STATISTICS PROFILE ON;\n' : '';
         default:
             throw new Error(`不支持直连的数据库类型：${type}`);
     }
@@ -103,7 +106,31 @@ function wrap(type, analyze, explain) {
         const before = 'START TRANSACTION READ ONLY;\n';
         return { sql: `${before}${explain};\nROLLBACK`, before, tx: true };
     }
+    if (type === 'sql_server') {
+        const before = 'BEGIN TRANSACTION;\n';
+        return {
+            sql: `${before}${explain};\nSET STATISTICS PROFILE OFF;\nROLLBACK`,
+            before,
+            tx: true,
+        };
+    }
     return { sql: explain, before: '' };
+}
+
+const isPlanSet = (set) => set.columns.some((c) => c.name === 'StmtText');
+
+// SQL Server：只看计划时打开 SHOWPLAN_ALL，语句不执行，返回计划行；结束后关掉。
+// 实际执行时只保留 STATISTICS PROFILE 的结果，查询本身的结果不读进内存。
+async function querySqlServer(session, sql, analyze) {
+    if (analyze) return session.query(sql, { keepSet: isPlanSet });
+    await session.command('SET SHOWPLAN_ALL ON');
+    try {
+        return await session.query(sql, { plain: true });
+    } finally {
+        if (session.alive()) {
+            await session.command('SET SHOWPLAN_ALL OFF').catch(() => {});
+        }
+    }
 }
 
 // log：执行日志的项目、连接和发起方，不传时不记（内部估算等）。
@@ -147,7 +174,10 @@ async function runExplain({ sql, analyze = false, ...tab }) {
         const started = Date.now();
         let sets;
         try {
-            sets = await session.query(wrapped.sql);
+            sets =
+                type === 'sql_server'
+                    ? await querySqlServer(session, wrapped.sql, !!analyze)
+                    : await session.query(wrapped.sql);
         } catch (error) {
             if (wrapped.tx && session.alive()) {
                 await session.command('ROLLBACK').catch(() => {});
@@ -174,8 +204,11 @@ async function runExplain({ sql, analyze = false, ...tab }) {
             };
         }
         const set =
-            sets.find((s) => s.columns.length > 0 && s.rows.length > 0) ??
-            sets[sets.length - 1];
+            type === 'sql_server'
+                ? [...sets].reverse().find(isPlanSet)
+                : (sets.find(
+                      (s) => s.columns.length > 0 && s.rows.length > 0
+                  ) ?? sets[sets.length - 1]);
         let estimates = [];
         if (type === 'clickhouse') {
             // 每张表估算要读的行数，读不到不影响计划。

@@ -46,6 +46,8 @@ export interface QueryStatementResult {
     limited?: boolean;
     /** 脚本中间的语句只保留第一批结果 */
     truncated?: boolean;
+    /** 同一条语句后面还有几个结果集没有显示（SQL Server 存储过程等） */
+    extraResults?: number;
     affectedRows?: number;
     error?: string;
     /** 出错位置：语句内从 0 开始的字符偏移 */
@@ -88,6 +90,7 @@ export interface QueryBatch {
     fetched: number;
     done: boolean;
     limited: boolean;
+    extraResults?: number;
 }
 
 export interface QueryTabRequest {
@@ -852,6 +855,7 @@ export const directConnectDefaults: Partial<
     },
     // The file path goes in host; there is no port, user or password.
     [DatabaseType.SQLITE]: { port: 0, user: '', database: '' },
+    [DatabaseType.SQL_SERVER]: { port: 1433, user: 'sa', database: 'master' },
 };
 
 export const supportsDirectConnect = (databaseType: DatabaseType): boolean =>

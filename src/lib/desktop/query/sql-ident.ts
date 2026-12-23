@@ -22,6 +22,9 @@ export const quoteIdent = (type: DatabaseType, name: string): string => {
         ? /^[a-z_][a-z0-9_$]*$/.test(name)
         : /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
     if (plain && !RESERVED.has(name.toLowerCase())) return name;
+    if (type === DatabaseType.SQL_SERVER) {
+        return `[${name.replace(/]/g, ']]')}]`;
+    }
     return isPg(type) || type === DatabaseType.SQLITE
         ? `"${name.replace(/"/g, '""')}"`
         : `\`${name.replace(/`/g, '``')}\``;
@@ -35,13 +38,26 @@ export interface ObjectName {
 
 /**
  * 表在查询里的写法。PostgreSQL 写“模式.表”（public 省略）；
- * MySQL、ClickHouse 不是连接的默认库时写“库.表”；SQLite 的 main 库省略。
+ * MySQL、ClickHouse 不是连接的默认库时写“库.表”；SQLite 的 main 库省略；
+ * SQL Server 总是写模式，不是连接的默认库时写“库.模式.表”。
  */
 export const qualifiedName = (
     type: DatabaseType,
     object: ObjectName,
     defaultDatabase?: string
 ): string => {
+    if (type === DatabaseType.SQL_SERVER) {
+        return [
+            object.database && object.database !== defaultDatabase
+                ? object.database
+                : '',
+            object.schema || 'dbo',
+            object.name,
+        ]
+            .filter(Boolean)
+            .map((part) => quoteIdent(type, part))
+            .join('.');
+    }
     const parts = isPg(type)
         ? [object.schema && object.schema !== 'public' ? object.schema : '']
         : [

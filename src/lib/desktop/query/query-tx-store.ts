@@ -23,6 +23,7 @@ const MANUAL_COMMIT_TYPES = new Set<DatabaseType>([
     DatabaseType.MYSQL,
     DatabaseType.MARIADB,
     DatabaseType.SQLITE,
+    DatabaseType.SQL_SERVER,
 ]);
 
 /** 数据库支持手动提交（ClickHouse 没有事务，不支持）。 */

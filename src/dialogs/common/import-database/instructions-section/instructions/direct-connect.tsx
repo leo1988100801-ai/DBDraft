@@ -12,7 +12,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/select/select';
-import type { DatabaseType } from '@/lib/domain/database-type';
+import { DatabaseType } from '@/lib/domain/database-type';
 import {
     desktopBridge,
     directConnectDefaults,
@@ -51,6 +51,7 @@ const labels = {
         save: '保存连接',
         remove: '删除这个连接',
         host: '主机',
+        hostInstance: '主机（命名实例写 主机\\实例名）',
         file: 'SQLite 数据库文件的完整路径',
         chooseFile: '选择…',
         fileHint: '只读取表结构，不修改文件。',
@@ -81,6 +82,7 @@ const labels = {
         save: 'Save connection',
         remove: 'Delete this connection',
         host: 'Host',
+        hostInstance: 'Host (named instance: host\\instance)',
         file: 'Full path of the SQLite database file',
         chooseFile: 'Browse…',
         fileHint: 'Only the schema is read; the file is not modified.',
@@ -429,7 +431,11 @@ export const DirectConnect: React.FC<DirectConnectProps> = ({
                     <div className="grid grid-cols-[1fr_6rem] gap-2">
                         <Input
                             className="h-8"
-                            placeholder={text.host}
+                            placeholder={
+                                databaseType === DatabaseType.SQL_SERVER
+                                    ? text.hostInstance
+                                    : text.host
+                            }
                             value={connection.host}
                             onChange={(e) => update({ host: e.target.value })}
                         />

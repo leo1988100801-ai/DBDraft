@@ -493,6 +493,118 @@ function parseSqlite(rows) {
     };
 }
 
+// ---------- SQL Server（SHOWPLAN_ALL；STATISTICS PROFILE 在前面多 Rows、Executes 两列） ----------
+
+const MSSQL_FULL_SCAN = new Set(['Table Scan', 'Clustered Index Scan']);
+
+function sqlserverNode(cells, analyze) {
+    const [
+        ,
+        ,
+        ,
+        ,
+        physicalOp,
+        logicalOp,
+        argument,
+        ,
+        estimateRows,
+        ,
+        ,
+        ,
+        totalCost,
+        ,
+        warnings,
+        ,
+        ,
+        estimateExecutions,
+    ] = cells.slice(analyze ? 2 : 0);
+    const physical = cellText(physicalOp ?? '');
+    const logical = cellText(logicalOp ?? '');
+    const node = newNode(
+        logical && logical !== physical ? `${physical}（${logical}）` : physical
+    );
+    const arg =
+        argument === null || argument === undefined ? '' : cellText(argument);
+    const object = /OBJECT:\(([^)]*)\)/.exec(arg);
+    if (object) node.object = object[1];
+    const rest = arg.replace(/OBJECT:\([^)]*\),?\s*/, '').trim();
+    if (rest)
+        node.details.push(rest.length > 300 ? `${rest.slice(0, 300)}…` : rest);
+    if (warnings) node.details.push(`警告：${cellText(warnings)}`);
+    const executions = num(estimateExecutions) ?? 1;
+    const estimated = num(estimateRows);
+    node.rows =
+        estimated === undefined ? undefined : round(estimated * executions);
+    node.cost = num(totalCost);
+    if (analyze) {
+        const loops = num(cells[1]);
+        node.loops = loops;
+        if (loops === 0) node.neverExecuted = true;
+        else node.actualRows = num(cells[0]);
+    }
+    node.fullScan = MSSQL_FULL_SCAN.has(physical);
+    return node;
+}
+
+function parseSqlServer(rows, analyze) {
+    const raw = rows
+        .map((r) =>
+            r
+                .map((c) => (c === null || c === undefined ? '' : cellText(c)))
+                .join('\t')
+        )
+        .join('\n');
+    const offset = analyze ? 2 : 0;
+    const statements = new Map();
+    const operators = new Map();
+    const order = [];
+    for (const cells of rows) {
+        const stmtId = num(cells[offset + 1]);
+        const nodeId = num(cells[offset + 2]);
+        const parent = num(cells[offset + 3]);
+        const type = cellText(cells[offset + 15] ?? '');
+        if (type !== 'PLAN_ROW') {
+            const root = newNode(
+                `语句：${cellText(cells[offset] ?? '')
+                    .trim()
+                    .slice(0, 80)}`
+            );
+            root.cost = num(cells[offset + 12]);
+            statements.set(stmtId, root);
+            continue;
+        }
+        const node = sqlserverNode(cells, analyze);
+        operators.set(`${stmtId}:${nodeId}`, node);
+        order.push({ node, stmtId, parent });
+    }
+    for (const { node, stmtId, parent } of order) {
+        const up =
+            operators.get(`${stmtId}:${parent}`) ?? statements.get(stmtId);
+        if (up) up.children.push(node);
+        else {
+            const root = newNode('执行计划');
+            root.children.push(node);
+            statements.set(`orphan:${stmtId}`, root);
+        }
+    }
+    const roots = [...statements.values()];
+    if (roots.length === 0) throw new Error('没有执行计划');
+    // 只有一条语句时直接从第一个步骤开始。
+    const single =
+        roots.length === 1 && roots[0].children.length === 1
+            ? roots[0].children[0]
+            : null;
+    return {
+        format: 'text',
+        raw,
+        root:
+            single ??
+            (roots.length === 1
+                ? roots[0]
+                : { ...newNode('执行计划'), children: roots }),
+    };
+}
+
 // 解析失败时只返回原文，界面照样能看。
 function parsePlan(databaseType, analyze, rows, estimates) {
     const list = rows ?? [];
@@ -510,6 +622,8 @@ function parsePlan(databaseType, analyze, rows, estimates) {
                 return parseClickhouse(list, estimates);
             case 'sqlite':
                 return parseSqlite(list);
+            case 'sql_server':
+                return parseSqlServer(list, analyze);
             default:
                 throw new Error('不支持的数据库');
         }

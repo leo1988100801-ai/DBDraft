@@ -68,8 +68,13 @@ export interface MapDbState {
     checks: MapDbCheck[];
 }
 
-const isPg = (type: DatabaseType) =>
-    type === DatabaseType.POSTGRESQL || type === DatabaseType.COCKROACHDB;
+// 有模式这一层的数据库；没写模式时 PostgreSQL 用 public，SQL Server 用 dbo。
+const hasSchemas = (type: DatabaseType) =>
+    type === DatabaseType.POSTGRESQL ||
+    type === DatabaseType.COCKROACHDB ||
+    type === DatabaseType.SQL_SERVER;
+const defaultSchema = (type: DatabaseType) =>
+    type === DatabaseType.SQL_SERVER ? 'dbo' : 'public';
 
 export const rowMagnitude = (rows?: number) => {
     if (rows === undefined || !Number.isFinite(rows) || rows < 0) {
@@ -198,7 +203,7 @@ export const summarizeDiff = (design: Diagram, db: Diagram): MapDbDiff => {
         ];
     });
     const dbOnly = comparison.dbOnlyTables.filter(
-        (t) => !isPg(type) || designSchemas.has(t.schema ?? '')
+        (t) => !hasSchemas(type) || designSchemas.has(t.schema ?? '')
     );
     const total =
         tables.length + comparison.designOnlyTables.length + dbOnly.length;
@@ -243,8 +248,8 @@ export const matchCatalog = (
     const result: Record<string, MapDbTable> = {};
     for (const table of design) {
         const catalog = catalogs.find((c) =>
-            isPg(databaseType)
-                ? c.schema === (table.schema ?? 'public')
+            hasSchemas(databaseType)
+                ? c.schema === (table.schema ?? defaultSchema(databaseType))
                 : !table.schema || table.schema === c.database
         );
         const lower = table.name.toLowerCase();
@@ -290,8 +295,12 @@ const checkConnection = async (
         });
         const design = diagram.tables ?? [];
         const database = profile.database || metadata.database_name;
-        const nodes = isPg(databaseType)
-            ? [...new Set(design.map((t) => t.schema ?? 'public'))]
+        const nodes = hasSchemas(databaseType)
+            ? [
+                  ...new Set(
+                      design.map((t) => t.schema ?? defaultSchema(databaseType))
+                  ),
+              ]
                   .slice(0, MAX_SCHEMAS)
                   .map((schema) => ({
                       kind: 'schema' as const,

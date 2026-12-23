@@ -54,18 +54,37 @@ const DIALECT_KEYWORDS: Partial<Record<DatabaseType, string[]>> = {
     [DatabaseType.MYSQL]: ['DESCRIBE', 'DATABASES', 'TABLES'],
     [DatabaseType.MARIADB]: ['DESCRIBE', 'DATABASES', 'TABLES'],
     [DatabaseType.SQLITE]: ['PRAGMA', 'RETURNING', 'VACUUM', 'ATTACH'],
+    [DatabaseType.SQL_SERVER]: [
+        'TOP',
+        'NOLOCK',
+        'OUTPUT',
+        'MERGE',
+        'GO',
+        'EXEC',
+        'DECLARE',
+        'OFFSET',
+        'FETCH NEXT',
+    ],
 };
 
-const isPg = (type: DatabaseType) =>
-    type === DatabaseType.POSTGRESQL || type === DatabaseType.COCKROACHDB;
+// 有模式这一层的数据库，表名可以写“模式.表”或“库.模式.表”。
+const hasSchemas = (type: DatabaseType) =>
+    type === DatabaseType.POSTGRESQL ||
+    type === DatabaseType.COCKROACHDB ||
+    type === DatabaseType.SQL_SERVER;
 
-const NAME = String.raw`(?:"(?:[^"]|"")+"|\x60(?:[^\x60]|\x60\x60)+\x60|[\p{L}_][\p{L}\p{N}_$]*)`;
+const defaultSchema = (type: DatabaseType) =>
+    type === DatabaseType.SQL_SERVER ? 'dbo' : 'public';
+
+const NAME = String.raw`(?:"(?:[^"]|"")+"|\x60(?:[^\x60]|\x60\x60)+\x60|\[(?:[^\]]|\]\])+\]|[\p{L}_][\p{L}\p{N}_$]*)`;
 const unquote = (part: string) =>
     part.startsWith('"')
         ? part.slice(1, -1).replace(/""/g, '"')
         : part.startsWith('`')
           ? part.slice(1, -1).replace(/``/g, '`')
-          : part;
+          : part.startsWith('[')
+            ? part.slice(1, -1).replace(/]]/g, ']')
+            : part;
 const splitName = (text: string) =>
     (text.match(new RegExp(NAME, 'gu')) ?? []).map(unquote);
 
@@ -143,13 +162,13 @@ const load = async (context: CompletionContext, node: CatalogRef) => {
 const defaultDatabase = (context: CompletionContext) =>
     context.database ?? context.profile.database ?? '';
 
-/** 默认的对象容器：PostgreSQL 是当前库的 public 模式，其他是当前库。 */
+/** 默认的对象容器：PostgreSQL 是当前库的 public 模式，SQL Server 是 dbo 模式，其他是当前库。 */
 const container = (context: CompletionContext, first?: string): CatalogRef =>
-    isPg(context.databaseType)
+    hasSchemas(context.databaseType)
         ? {
               kind: 'schema',
               database: defaultDatabase(context),
-              schema: first ?? 'public',
+              schema: first ?? defaultSchema(context.databaseType),
           }
         : { kind: 'database', database: first ?? defaultDatabase(context) };
 
@@ -158,7 +177,7 @@ const RELATIONS = new Set(['table', 'view', 'materializedView', 'dictionary']);
 // 表的“容器 + 名字”：一段是默认容器里的表，两段是“模式.表”或“库.表”，三段是“库.模式.表”。
 const tableLocation = (context: CompletionContext, parts: string[]) => {
     const name = parts[parts.length - 1];
-    if (parts.length >= 3 && isPg(context.databaseType)) {
+    if (parts.length >= 3 && hasSchemas(context.databaseType)) {
         return { node: container(context, parts[parts.length - 2]), name };
     }
     return {
@@ -286,7 +305,7 @@ export const registerSqlCompletion = (monaco: typeof Monaco) => {
 
             const [objects, containers, ...columnLists] = await Promise.all([
                 load(context, container(context)),
-                isPg(type)
+                hasSchemas(type)
                     ? load(context, {
                           kind: 'database',
                           database: defaultDatabase(context),

@@ -165,6 +165,9 @@ async function runQuery({ sql, manualCommit, tab, context, record }) {
                     ms: Date.now() - started,
                 };
                 if (first.done) {
+                    if (cursor.extraResults) {
+                        result.extraResults = cursor.extraResults;
+                    }
                     await cursor.close();
                 } else if (!last) {
                     // 脚本中间语句的结果只保留第一批。
@@ -321,12 +324,14 @@ async function fetchMore({ owner, tabId, queryId }) {
         }
         active.fetched += batch.rows.length;
         const limited = !batch.done && active.fetched >= MAX_ROWS;
+        const extraResults = batch.done ? active.cursor.extraResults : 0;
         if (batch.done || limited) await closeActive(session);
         return {
             rows: convertRows(batch.rows),
             fetched: active.fetched,
             done: batch.done || limited,
             limited,
+            ...(extraResults ? { extraResults } : {}),
         };
     });
 }

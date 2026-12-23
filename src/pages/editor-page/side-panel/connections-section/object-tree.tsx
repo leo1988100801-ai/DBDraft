@@ -55,8 +55,11 @@ interface TreeContextValue {
 const TreeContext = createContext<TreeContextValue | null>(null);
 const useTree = () => useContext(TreeContext)!;
 
-const isPg = (type: DatabaseType) =>
-    type === DatabaseType.POSTGRESQL || type === DatabaseType.COCKROACHDB;
+// 库下面还有模式（schema）这一层的数据库。
+const hasSchemas = (type: DatabaseType) =>
+    type === DatabaseType.POSTGRESQL ||
+    type === DatabaseType.COCKROACHDB ||
+    type === DatabaseType.SQL_SERVER;
 
 const GROUPS: { kind: CatalogKind; label: string }[] = [
     { kind: 'table', label: '表' },
@@ -473,7 +476,7 @@ const ContainerNode: React.FC<{
     const { databaseType, actions } = useTree();
     const [open, setOpen] = useState(defaultOpen);
     const Icon = ICONS[item.kind] ?? Database;
-    const schemas = item.kind === 'database' && isPg(databaseType);
+    const schemas = item.kind === 'database' && hasSchemas(databaseType);
     return (
         <>
             <ContextMenu>

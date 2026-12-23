@@ -12,7 +12,7 @@ import { Input } from '@/components/input/input';
 import { Label } from '@/components/label/label';
 import { Checkbox } from '@/components/checkbox/checkbox';
 import { Spinner } from '@/components/spinner/spinner';
-import type { DatabaseType } from '@/lib/domain/database-type';
+import { DatabaseType } from '@/lib/domain/database-type';
 import { databaseTypeToLabelMap } from '@/lib/databases';
 import { cn } from '@/lib/utils';
 import {
@@ -325,7 +325,11 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                             <div className="grid grid-cols-[1fr_6rem] gap-2">
                                 <Input
                                     id="conn-host"
-                                    placeholder="域名或 IP"
+                                    placeholder={
+                                        databaseType === DatabaseType.SQL_SERVER
+                                            ? '域名或 IP；命名实例写 主机\\实例名'
+                                            : '域名或 IP'
+                                    }
                                     value={connection.host}
                                     onChange={(e) =>
                                         update({ host: e.target.value })

@@ -45,7 +45,7 @@ const authCodes = new Set([
 ]);
 const authTypes = new Set(['AUTHENTICATION_FAILED', 'REQUIRED_PASSWORD']);
 const authMessages =
-    /password authentication failed|client password must be a string|access denied for user|authentication failed|password is incorrect|no password supplied/i;
+    /password authentication failed|client password must be a string|access denied for user|authentication failed|password is incorrect|no password supplied|^login failed for user/i;
 
 function isAuthFailure(error) {
     return (

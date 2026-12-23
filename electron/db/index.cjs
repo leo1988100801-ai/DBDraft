@@ -10,6 +10,7 @@ const {
     explainNetworkError,
 } = require('./connection.cjs');
 
+let sqlserver;
 const drivers = {
     postgresql: postgres,
     cockroachdb: postgres,
@@ -17,6 +18,14 @@ const drivers = {
     mariadb: mysql,
     clickhouse,
     sqlite,
+    // 用到时才加载 tedious。
+    get sql_server() {
+        sqlserver ??= require('./drivers/sqlserver.cjs');
+        return sqlserver;
+    },
+    set sql_server(driver) {
+        sqlserver = driver;
+    },
 };
 
 function driverFor(databaseType) {
