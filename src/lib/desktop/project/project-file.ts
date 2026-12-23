@@ -3,6 +3,7 @@ import type { DatabaseType } from '@/lib/domain/database-type';
 import { INDEX_TYPES } from '@/lib/domain/db-index';
 import { generateDiagramId, generateId } from '@/lib/utils';
 import type { ConnectionProfile } from '../connection-profiles';
+import type { SshTunnelConfig } from '../desktop-bridge';
 import { APP_NAME, PROJECT_EXT } from '@/lib/brand';
 import {
     guessConnectionEnv,
@@ -266,7 +267,39 @@ export const toProjectConnection = (
         typeof connection.readOnly === 'boolean'
             ? connection.readOnly
             : env === 'prod';
-    return { id, name, host, port, user, database, ssl, env, readOnly };
+    const ssh = toProjectSsh(connection.ssh);
+    return {
+        id,
+        name,
+        host,
+        port,
+        user,
+        database,
+        ssl,
+        env,
+        readOnly,
+        ...(ssh ? { ssh } : {}),
+    };
+};
+
+/** 跳板机设置：不含密码和私钥口令。 */
+export const toProjectSsh = (raw: unknown): SshTunnelConfig | undefined => {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const ssh = raw as Partial<SshTunnelConfig>;
+    const host = String(ssh.host ?? '').trim();
+    if (!host) return undefined;
+    const auth = ssh.auth === 'key' ? 'key' : 'password';
+    const keyPath = String(ssh.keyPath ?? '').trim();
+    const portText = String(ssh.port ?? '').trim();
+    return {
+        host,
+        ...(portText
+            ? { port: /^\d+$/.test(portText) ? Number(portText) : portText }
+            : {}),
+        user: String(ssh.user ?? '').trim(),
+        auth,
+        ...(auth === 'key' && keyPath ? { keyPath } : {}),
+    };
 };
 
 export const createProjectFile = ({

@@ -1,9 +1,19 @@
 const ENVS = ['dev', 'test', 'staging', 'prod'];
 const ENV_RANK = { dev: 0, test: 1, staging: 2, prod: 3 };
 
+// 跳板机写成“用户@主机:端口”；可以是连接里的设置，也可以是已经写好的文字。
+function sshText(ssh) {
+    if (typeof ssh === 'string') return ssh.trim().toLowerCase();
+    const host = String(ssh?.host ?? '').trim();
+    if (!host) return '';
+    const port = Number(String(ssh.port ?? '').trim()) || 22;
+    return `${String(ssh.user ?? '').trim()}@${host}:${port}`.toLowerCase();
+}
+
 /** What a grant is checked against: where it points and how strict it is. */
 function normalizeGuard(guard) {
     return {
+        ssh: sshText(guard?.ssh),
         env: ENVS.includes(guard?.env) ? guard.env : 'dev',
         readOnly: guard?.readOnly === true,
         host: String(guard?.host ?? '')
@@ -28,7 +38,8 @@ function grantStillValid(granted, current) {
         c.host === g.host &&
         c.port === g.port &&
         c.user === g.user &&
-        c.database === g.database
+        c.database === g.database &&
+        c.ssh === g.ssh
     );
 }
 

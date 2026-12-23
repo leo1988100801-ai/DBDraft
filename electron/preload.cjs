@@ -22,6 +22,17 @@ ipcRenderer.on('app:confirm-transactions', async (_event, tabIds) => {
     }
 });
 
+// 第一次连接跳板机：页面显示指纹让用户确认；页面没有登记处理时不信任。
+let hostKeyHandler = null;
+ipcRenderer.on('ssh:confirm-host-key', async (_event, request) => {
+    let trust = false;
+    try {
+        if (hostKeyHandler) trust = (await hostKeyHandler(request)) === true;
+    } finally {
+        ipcRenderer.send('ssh:host-key-answer', request?.id, trust);
+    }
+});
+
 const transactionNoticeListeners = new Set();
 ipcRenderer.on('query:transaction-notice', (_event, payload) => {
     transactionNoticeListeners.forEach((listener) => listener(payload));
@@ -67,6 +78,17 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
     fetchMetadata: (request) =>
         ipcRenderer.invoke('db:fetch-metadata', request),
     chooseSqliteFile: () => ipcRenderer.invoke('db:choose-sqlite-file'),
+    ssh: {
+        chooseKeyFile: () => ipcRenderer.invoke('ssh:choose-key-file'),
+        forgetHost: (host, port) =>
+            ipcRenderer.invoke('ssh:forget-host', host, port),
+        onConfirmHostKey: (handler) => {
+            hostKeyHandler = typeof handler === 'function' ? handler : null;
+            return () => {
+                if (hostKeyHandler === handler) hostKeyHandler = null;
+            };
+        },
+    },
     execLog: {
         setProject: (project) => {
             logProject =
@@ -106,6 +128,10 @@ contextBridge.exposeInMainWorld('chartdbDesktop', {
             ipcRenderer.invoke('conn:set-password', scope, id, plain),
         setSessionPassword: (scope, id, plain) =>
             ipcRenderer.invoke('conn:set-session-password', scope, id, plain),
+        setSshSecret: (scope, id, plain) =>
+            ipcRenderer.invoke('conn:set-ssh-secret', scope, id, plain),
+        setSessionSshSecret: (scope, id, plain) =>
+            ipcRenderer.invoke('conn:set-session-ssh-secret', scope, id, plain),
         copyPassword: (from, to) =>
             ipcRenderer.invoke('conn:copy-password', from, to),
         remove: (scope, id) => ipcRenderer.invoke('conn:remove', scope, id),

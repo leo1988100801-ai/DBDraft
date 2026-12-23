@@ -8,12 +8,14 @@ const {
     connectionStatus,
     getGrants,
     getPassword,
+    getSshSecret,
     setPassword,
     copyPassword,
     copyCliGrant,
     removeConnection,
 } = require('../connection-secrets.cjs');
 const { closeAll: closeAllSessions } = require('../db/sessions.cjs');
+const { closeAllTunnels } = require('../db/ssh-tunnel.cjs');
 const { fetchMetadata } = require('../db/index.cjs');
 const {
     isOpenInGui,
@@ -64,6 +66,13 @@ function cliConnection(scope, connection, { allowTyped = false } = {}) {
     if (!password) {
         throw new Error('本机没有保存这个连接的密码，请在 DBDraft 里填写');
     }
+    const ssh = connection.ssh?.host ? connection.ssh : undefined;
+    const sshSecret = ssh ? (getSshSecret(scope, connection.id) ?? '') : '';
+    if (ssh && ssh.auth !== 'key' && !sshSecret) {
+        throw new Error(
+            '本机没有保存这个连接的跳板机密码，请在 DBDraft 的连接设置里填写并勾选“记住密码”'
+        );
+    }
     return {
         name: connection.name,
         host: connection.host,
@@ -72,6 +81,18 @@ function cliConnection(scope, connection, { allowTyped = false } = {}) {
         database: connection.database,
         ssl: connection.ssl,
         password,
+        ...(ssh
+            ? {
+                  ssh: {
+                      host: ssh.host,
+                      port: ssh.port,
+                      user: ssh.user,
+                      auth: ssh.auth,
+                      keyPath: ssh.keyPath,
+                      secret: sshSecret,
+                  },
+              }
+            : {}),
     };
 }
 
@@ -408,7 +429,10 @@ function runCliMode(args) {
         app.removeAllListeners('will-quit');
         closeAllSessions()
             .catch(() => {})
-            .finally(() => setImmediate(() => app.exit(exitCode)));
+            .finally(() => {
+                closeAllTunnels();
+                setImmediate(() => app.exit(exitCode));
+            });
     });
     app.whenReady()
         .then(async () => {

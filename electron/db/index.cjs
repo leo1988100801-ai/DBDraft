@@ -9,6 +9,7 @@ const {
     assertTarget,
     explainNetworkError,
 } = require('./connection.cjs');
+const { openSessionVia } = require('./ssh-tunnel.cjs');
 
 let sqlserver;
 let oracle;
@@ -42,12 +43,15 @@ function driverFor(databaseType) {
     return driver;
 }
 
-async function withSession(databaseType, raw, run) {
+// owner：发起请求的窗口，第一次连接跳板机时在这个窗口里确认主机密钥。
+async function withSession(databaseType, raw, run, { owner } = {}) {
     const driver = driverFor(databaseType);
     const connection = normalizeConnection(raw, databaseType);
     assertTarget(connection, databaseType);
     try {
-        const session = await driver.openSession(connection);
+        const session = await openSessionVia(driver, connection, databaseType, {
+            owner,
+        });
         try {
             return await run(session);
         } finally {
@@ -69,14 +73,19 @@ function firstCell(row) {
 
 // 执行继承自 ChartDB 的“智能查询”，返回它生成的那个 JSON 单元格，
 // 和用户手动粘贴的结果完全一样。元数据在最后一个有行的结果集里。
-async function fetchMetadata({ databaseType, connection, query }) {
+async function fetchMetadata({ databaseType, connection, query, owner }) {
     driverFor(databaseType);
     if (!query) throw new Error('缺少元数据查询脚本');
-    return withSession(databaseType, connection, async (session) => {
-        const sets = await session.query(query);
-        const last = [...sets].reverse().find((set) => set.rows.length);
-        return firstCell(last?.rows[0]);
-    });
+    return withSession(
+        databaseType,
+        connection,
+        async (session) => {
+            const sets = await session.query(query);
+            const last = [...sets].reverse().find((set) => set.rows.length);
+            return firstCell(last?.rows[0]);
+        },
+        { owner }
+    );
 }
 
 module.exports = {

@@ -39,6 +39,9 @@ const connectionView = (c: ProjectConnection) => ({
     user: c.user,
     database: c.database,
     ssl: !!c.ssl,
+    ...(c.ssh?.host
+        ? { ssh: `${c.ssh.user}@${c.ssh.host}:${c.ssh.port || 22}` }
+        : {}),
 });
 
 const parseDbType = (value: string) => {

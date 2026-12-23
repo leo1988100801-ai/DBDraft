@@ -5,6 +5,8 @@ import type { AgentEnv, McpCommand } from './agent-targets';
 
 export interface CliConnectionStatus {
     hasPassword: boolean;
+    /** 跳板机密码或私钥口令已保存 */
+    hasSshSecret?: boolean;
     cli: boolean;
     stale: boolean;
 }

@@ -55,6 +55,8 @@ function connectionConfig(conn) {
         connectString,
         connectTimeout: Math.ceil(CONNECT_TIMEOUT_MS / 1000),
         transportConnectTimeout: Math.ceil(CONNECT_TIMEOUT_MS / 1000),
+        // 走 SSH 隧道时连的是本机端口，证书上的名字对不上；跳板机的主机密钥已核对。
+        ...(conn.ssl && conn.tlsServername ? { sslServerDNMatch: false } : {}),
     };
 }
 

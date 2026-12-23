@@ -21,6 +21,7 @@ import {
     isFileDatabase,
     type ConnectionLocalStatus,
     type DatabaseConnection,
+    type SshTunnelConfig,
 } from '@/lib/desktop/desktop-bridge';
 import {
     cleanIpcError,
@@ -29,6 +30,7 @@ import {
     saveGrants,
     savePassword,
     saveProfile,
+    saveSshSecret,
     useCanEncrypt,
     type ConnectionProfile,
 } from '@/lib/desktop/connection-profiles';
@@ -39,7 +41,10 @@ import {
     guessConnectionEnv,
     type ConnectionEnv,
 } from '@/lib/desktop/connection-env';
-import { toProjectConnection } from '@/lib/desktop/project/project-file';
+import {
+    toProjectConnection,
+    toProjectSsh,
+} from '@/lib/desktop/project/project-file';
 import { useProject } from '@/lib/desktop/project/project-store';
 import {
     DEFAULT_SAMPLE_ROWS,
@@ -71,6 +76,13 @@ const emptyConnection = (databaseType: DatabaseType): DatabaseConnection => {
     };
 };
 
+const emptySsh: SshTunnelConfig = {
+    host: '',
+    port: 22,
+    user: '',
+    auth: 'password',
+};
+
 export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
     open,
     databaseType,
@@ -99,11 +111,20 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
     const canEncrypt = useCanEncrypt();
     const [testing, setTesting] = useState(false);
     const [status, setStatus] = useState<{ ok: boolean; message: string }>();
+    const [sshOn, setSshOn] = useState(false);
+    const [ssh, setSsh] = useState<SshTunnelConfig>(emptySsh);
+    const [sshSecret, setSshSecret] = useState('');
+    const [forgotten, setForgotten] = useState(false);
+    const hasSshSecret = !!localStatus?.hasSshSecret;
 
     useEffect(() => {
         if (!open) return;
         setStatus(undefined);
         setPassword('');
+        setSshSecret('');
+        setForgotten(false);
+        setSshOn(!!profile?.ssh?.host);
+        setSsh({ ...emptySsh, ...toProjectSsh(profile?.ssh) });
         if (!profile) {
             setConnection(emptyConnection(databaseType));
             setRemember(false);
@@ -128,7 +149,7 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
         });
         setEnv(saved.env);
         setReadOnly(saved.readOnly);
-        setRemember(hasPassword);
+        setRemember(hasPassword || hasSshSecret);
         setAllowAi(!!localStatus?.ai);
         setAllowCli(!!localStatus?.cli);
         const options = localStatus?.ai ? localStatus.aiOptions : undefined;
@@ -153,7 +174,17 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                 p.id !== profile?.id &&
                 p.name.trim().toLowerCase() === name.toLowerCase()
         );
-    const canSave = !!name && !!connection.host?.trim() && !duplicate;
+    const useSsh = sshOn && !fileDb;
+    const sshReady =
+        !useSsh ||
+        (!!ssh.host.trim() &&
+            !!ssh.user.trim() &&
+            (ssh.auth !== 'key' || !!ssh.keyPath?.trim()));
+    const canSave =
+        !!name && !!connection.host?.trim() && !duplicate && sshReady;
+    const updateSsh = (patch: Partial<SshTunnelConfig>) =>
+        setSsh((prev) => ({ ...prev, ...patch }));
+    const sshSettings = useSsh ? toProjectSsh(ssh) : undefined;
 
     const pickEnv = (next: ConnectionEnv) => {
         setEnv(next);
@@ -165,6 +196,10 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
         if (!desktopBridge) return;
         setTesting(true);
         setStatus(undefined);
+        // 跳板机密码没重新填时，由主进程按连接标识填入保存的。
+        const tunnel = sshSettings
+            ? { ...sshSettings, ...(sshSecret ? { secret: sshSecret } : {}) }
+            : undefined;
         try {
             await desktopBridge.fetchMetadata({
                 databaseType,
@@ -176,8 +211,9 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                               password
                           ),
                           ...connection,
+                          ssh: tunnel,
                       }
-                    : { ...connection, password },
+                    : { ...connection, password, ssh: tunnel },
                 query: 'SELECT 1',
             });
             setStatus({ ok: true, message: '连接成功' });
@@ -203,11 +239,26 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
             ssl: connection.ssl,
             env: effectiveEnv,
             readOnly: effectiveReadOnly,
+            ssh: sshSettings,
         });
         if (!remember || !canEncrypt) {
             if (hasPassword) await savePassword(databaseType, saved.id, '');
         } else if (password) {
             await savePassword(databaseType, saved.id, password);
+        }
+        // 换了认证方式时，原来保存的密码或口令不再适用。
+        const authChanged =
+            !!profile?.ssh?.host && profile.ssh.auth !== sshSettings?.auth;
+        if (!sshSettings) {
+            if (hasSshSecret) {
+                await saveSshSecret(databaseType, saved.id, '', true);
+            }
+        } else if (!remember || !canEncrypt) {
+            if (hasSshSecret || sshSecret || authChanged) {
+                await saveSshSecret(databaseType, saved.id, sshSecret, false);
+            }
+        } else if (sshSecret || authChanged) {
+            await saveSshSecret(databaseType, saved.id, sshSecret, true);
         }
         if (inProject) {
             await saveGrants(databaseType, saved, {
@@ -226,7 +277,10 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-lg" showClose>
+            <DialogContent
+                className="flex max-h-[90vh] max-w-lg flex-col"
+                showClose
+            >
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         {profile ? '编辑连接' : '新建连接'}
@@ -244,7 +298,7 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="grid grid-cols-[5rem_1fr] items-center gap-x-3 gap-y-2.5">
+                <div className="-mx-1 grid min-h-0 grid-cols-[5rem_1fr] items-center gap-x-3 gap-y-2.5 overflow-y-auto px-1 py-0.5">
                     <span className="text-sm font-medium">数据库类型</span>
                     <span
                         className="text-sm text-muted-foreground"
@@ -434,6 +488,193 @@ export const ConnectionEditDialog: React.FC<ConnectionEditDialogProps> = ({
                             只读
                         </label>
                     </div>
+
+                    {fileDb ? null : (
+                        <>
+                            <span className="self-start pt-0.5 text-sm font-medium">
+                                SSH 隧道
+                            </span>
+                            <div className="flex flex-col gap-1.5 text-sm">
+                                <label className="flex items-center gap-2">
+                                    <Checkbox
+                                        data-testid="conn-ssh"
+                                        checked={sshOn}
+                                        onCheckedChange={(v) =>
+                                            setSshOn(v === true)
+                                        }
+                                    />
+                                    通过跳板机连接
+                                </label>
+                                {sshOn ? (
+                                    <div
+                                        className="grid grid-cols-[4.5rem_1fr] items-center gap-2 rounded-md border bg-muted/40 p-2"
+                                        data-testid="conn-ssh-options"
+                                    >
+                                        <Label htmlFor="conn-ssh-host">
+                                            跳板机
+                                        </Label>
+                                        <div className="grid grid-cols-[1fr_5rem] gap-2">
+                                            <Input
+                                                id="conn-ssh-host"
+                                                placeholder="域名或 IP"
+                                                value={ssh.host}
+                                                onChange={(e) =>
+                                                    updateSsh({
+                                                        host: e.target.value,
+                                                    })
+                                                }
+                                            />
+                                            <Input
+                                                id="conn-ssh-port"
+                                                placeholder="22"
+                                                value={ssh.port ?? ''}
+                                                onChange={(e) =>
+                                                    updateSsh({
+                                                        port: e.target.value,
+                                                    })
+                                                }
+                                            />
+                                        </div>
+                                        <Label htmlFor="conn-ssh-user">
+                                            用户名
+                                        </Label>
+                                        <Input
+                                            id="conn-ssh-user"
+                                            value={ssh.user}
+                                            onChange={(e) =>
+                                                updateSsh({
+                                                    user: e.target.value,
+                                                })
+                                            }
+                                        />
+                                        <span>认证方式</span>
+                                        <div
+                                            className="flex gap-1.5"
+                                            role="radiogroup"
+                                        >
+                                            {(
+                                                [
+                                                    ['password', '密码'],
+                                                    ['key', '私钥'],
+                                                ] as const
+                                            ).map(([value, label]) => (
+                                                <button
+                                                    key={value}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={
+                                                        ssh.auth === value
+                                                    }
+                                                    data-ssh-auth={value}
+                                                    className={cn(
+                                                        'h-7 rounded-md border px-3 text-xs',
+                                                        ssh.auth === value
+                                                            ? 'border-primary bg-primary text-primary-foreground'
+                                                            : 'bg-background text-muted-foreground hover:bg-accent'
+                                                    )}
+                                                    onClick={() =>
+                                                        updateSsh({
+                                                            auth: value,
+                                                        })
+                                                    }
+                                                >
+                                                    {label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        {ssh.auth === 'key' ? (
+                                            <>
+                                                <Label htmlFor="conn-ssh-key">
+                                                    私钥文件
+                                                </Label>
+                                                <div className="flex gap-2">
+                                                    <Input
+                                                        id="conn-ssh-key"
+                                                        placeholder="如 C:\Users\me\.ssh\id_ed25519"
+                                                        value={
+                                                            ssh.keyPath ?? ''
+                                                        }
+                                                        onChange={(e) =>
+                                                            updateSsh({
+                                                                keyPath:
+                                                                    e.target
+                                                                        .value,
+                                                            })
+                                                        }
+                                                    />
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        disabled={
+                                                            !desktopBridge?.ssh
+                                                        }
+                                                        onClick={async () => {
+                                                            const file =
+                                                                await desktopBridge?.ssh?.chooseKeyFile();
+                                                            if (file) {
+                                                                updateSsh({
+                                                                    keyPath:
+                                                                        file,
+                                                                });
+                                                            }
+                                                        }}
+                                                    >
+                                                        选择…
+                                                    </Button>
+                                                </div>
+                                            </>
+                                        ) : null}
+                                        <Label htmlFor="conn-ssh-secret">
+                                            {ssh.auth === 'key'
+                                                ? '私钥口令'
+                                                : '密码'}
+                                        </Label>
+                                        <Input
+                                            id="conn-ssh-secret"
+                                            type="password"
+                                            placeholder={
+                                                hasSshSecret &&
+                                                remember &&
+                                                profile?.ssh?.auth === ssh.auth
+                                                    ? '已保存，留空则不修改'
+                                                    : ssh.auth === 'key'
+                                                      ? '私钥没有口令时不填'
+                                                      : undefined
+                                            }
+                                            value={sshSecret}
+                                            onChange={(e) =>
+                                                setSshSecret(e.target.value)
+                                            }
+                                        />
+                                        <span />
+                                        <div className="text-xs text-muted-foreground">
+                                            数据库的主机和端口填从跳板机能访问到的地址。第一次连接时要核对跳板机的指纹。
+                                            {profile?.ssh?.host ? (
+                                                <button
+                                                    type="button"
+                                                    className="ml-1 text-primary underline-offset-2 hover:underline disabled:text-muted-foreground disabled:no-underline"
+                                                    data-testid="conn-ssh-forget"
+                                                    disabled={forgotten}
+                                                    title="跳板机换了主机密钥时使用，下次连接重新确认指纹"
+                                                    onClick={async () => {
+                                                        await desktopBridge?.ssh?.forgetHost(
+                                                            profile.ssh!.host,
+                                                            profile.ssh!.port
+                                                        );
+                                                        setForgotten(true);
+                                                    }}
+                                                >
+                                                    {forgotten
+                                                        ? '已忘记跳板机指纹'
+                                                        : '忘记跳板机指纹'}
+                                                </button>
+                                            ) : null}
+                                        </div>
+                                    </div>
+                                ) : null}
+                            </div>
+                        </>
+                    )}
 
                     {inProject ? (
                         <>

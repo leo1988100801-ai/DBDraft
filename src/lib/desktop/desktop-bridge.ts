@@ -1,6 +1,18 @@
 import { DatabaseType } from '@/lib/domain/database-type';
 import type { AiBridge } from '@/lib/ai/ai-bridge';
 
+/** 通过跳板机连接数据库：保存在项目文件里，密码和私钥口令只保存在本机 */
+export interface SshTunnelConfig {
+    host: string;
+    port?: number | string;
+    user: string;
+    auth: 'password' | 'key';
+    /** 私钥文件的完整路径（auth 为 key 时） */
+    keyPath?: string;
+    /** 跳板机密码或私钥口令；不填时主进程按连接标识填入保存的 */
+    secret?: string;
+}
+
 export interface DatabaseConnection {
     /** Saved connection name, e.g. dev / uat / prod */
     name?: string;
@@ -14,6 +26,25 @@ export interface DatabaseConnection {
     ref?: ConnectionRef;
     /** 只读连接：查询标签里只能执行查询，数据库端会话也设为只读 */
     readOnly?: boolean;
+    ssh?: SshTunnelConfig;
+}
+
+/** 第一次连接跳板机时请用户核对的主机密钥 */
+export interface SshHostKeyRequest {
+    host: string;
+    port: number;
+    fingerprint: string;
+    keyType: string;
+}
+
+export interface SshBridge {
+    chooseKeyFile: () => Promise<string | null>;
+    /** 忘记记住的主机密钥指纹，下次连接时重新确认 */
+    forgetHost: (host: string, port?: number | string) => Promise<boolean>;
+    /** 登记确认方式，返回取消登记的函数 */
+    onConfirmHostKey: (
+        handler: (request: SshHostKeyRequest) => Promise<boolean>
+    ) => () => void;
 }
 
 /** 结果列的大类，供结果网格决定对齐和显示方式 */
@@ -415,6 +446,8 @@ export interface ConnectionGuard {
     port?: number | string;
     user?: string;
     database?: string;
+    /** 跳板机换了，授权也失效 */
+    ssh?: Pick<SshTunnelConfig, 'host' | 'port' | 'user'>;
 }
 
 export interface ConnectionLocalStatus extends ConnectionGrants {
@@ -422,6 +455,9 @@ export interface ConnectionLocalStatus extends ConnectionGrants {
     hasPassword: boolean;
     /** Typed in without "remember", kept by main until the app quits */
     hasSessionPassword?: boolean;
+    /** 跳板机密码或私钥口令已保存 / 本次运行里填过 */
+    hasSshSecret?: boolean;
+    hasSessionSshSecret?: boolean;
     /** The project file changed since the grants were given; they are off */
     stale: boolean;
 }
@@ -436,6 +472,18 @@ export interface ConnectionSecretsBridge {
         id: string,
         plain: string
     ) => Promise<boolean>;
+    /** 跳板机密码或私钥口令；空字符串清除 */
+    setSshSecret?: (
+        scope: string,
+        id: string,
+        plain: string
+    ) => Promise<boolean>;
+    setSessionSshSecret?: (
+        scope: string,
+        id: string,
+        plain: string
+    ) => Promise<boolean>;
+    /** 数据库密码连同跳板机密码一起复制 */
     copyPassword: (from: ConnectionRef, to: ConnectionRef) => Promise<boolean>;
     /** Forgets the password and the grants */
     remove: (scope: string, id: string) => Promise<boolean>;
@@ -691,6 +739,7 @@ export interface DesktopBridge {
     }) => Promise<string>;
     /** Picks a SQLite database file; null when cancelled */
     chooseSqliteFile?: () => Promise<string | null>;
+    ssh?: SshBridge;
     write?: WriteBridge;
     tableEdit?: TableEditBridge;
     execLog?: ExecLogBridge;

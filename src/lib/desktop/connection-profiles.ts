@@ -15,7 +15,7 @@ import {
     updateProjectConnections,
     useProject,
 } from './project/project-store';
-import { toProjectConnection } from './project/project-file';
+import { toProjectConnection, toProjectSsh } from './project/project-file';
 import { guessConnectionEnv, type ConnectionEnv } from './connection-env';
 
 export interface ConnectionProfile extends Omit<
@@ -115,6 +115,8 @@ export const saveProfile = (
     const env = profile.env ?? existing?.env ?? guessConnectionEnv(name);
     const saved = toProjectConnection({
         ...profile,
+        // 没有跳板机设置项的界面（如导入时的直连面板）保存时保留原来的跳板机。
+        ssh: 'ssh' in profile ? profile.ssh : existing?.ssh,
         name,
         env,
         readOnly: profile.readOnly ?? existing?.readOnly ?? env === 'prod',
@@ -181,6 +183,7 @@ export const profileToConnection = (
     database: profile.database,
     ssl: profile.ssl,
     ...(password ? { password } : {}),
+    ...(profile.ssh?.host ? { ssh: toProjectSsh(profile.ssh) } : {}),
     ref: connectionRef(databaseType, profile.id),
 });
 
@@ -195,6 +198,9 @@ export const connectionGuard = (
         port: p.port,
         user: p.user,
         database: p.database,
+        ...(p.ssh
+            ? { ssh: { host: p.ssh.host, port: p.ssh.port, user: p.ssh.user } }
+            : {}),
     };
 };
 
@@ -248,6 +254,24 @@ export const hasUsablePassword = async (
         .catch(() => undefined);
     const own = status?.[profile.id];
     return !!(own?.hasPassword || own?.hasSessionPassword);
+};
+
+/** 跳板机密码或私钥口令：remember 时加密保存在本机，否则只留在主进程内存里；空字符串清除。 */
+export const saveSshSecret = async (
+    databaseType: DatabaseType,
+    id: string,
+    plain: string,
+    remember: boolean
+) => {
+    const ref = connectionRef(databaseType, id);
+    const bridge = desktopBridge?.connections;
+    if (remember) {
+        await bridge?.setSshSecret?.(ref.scope, ref.id, plain);
+    } else {
+        await bridge?.setSshSecret?.(ref.scope, ref.id, '');
+        await bridge?.setSessionSshSecret?.(ref.scope, ref.id, plain);
+    }
+    notifyConnectionStatus();
 };
 
 /** 只在主进程内存里保留到程序退出，不写进本机的密码存储。 */

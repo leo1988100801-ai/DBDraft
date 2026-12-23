@@ -7,6 +7,7 @@ const {
     assertTarget,
     explainNetworkError,
 } = require('./connection.cjs');
+const { openSessionVia } = require('./ssh-tunnel.cjs');
 
 // 端到端测试用：设了这个环境变量（毫秒）时缩短空闲时限，提醒提前 1/6。
 const TEST_IDLE_MS = Number(process.env.DBDRAFT_TEST_SESSION_IDLE_MS) || 0;
@@ -40,6 +41,7 @@ function fingerprint(databaseType, connection) {
         connection.ssl ? 1 : 0,
         connection.readOnly ? 1 : 0,
         connection.password ?? '',
+        connection.ssh ?? null,
     ];
     return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
@@ -103,9 +105,10 @@ async function acquire(key, databaseType, raw) {
     };
     sessions.set(key, entry);
     try {
-        entry.session = await driver.openSession(connection, {
+        entry.session = await openSessionVia(driver, connection, databaseType, {
             keep: true,
             databaseType,
+            owner: Number(splitKey(key).owner),
         });
     } catch (error) {
         if (sessions.get(key) === entry) sessions.delete(key);

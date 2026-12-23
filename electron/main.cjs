@@ -19,6 +19,7 @@ const {
     pendingTransactions,
 } = require('./db/sessions.cjs');
 const { registerQueryIpc } = require('./db/ipc.cjs');
+const { closeAllTunnels } = require('./db/ssh-tunnel.cjs');
 const { cancelOwnerExports } = require('./db/export/jobs.cjs');
 const {
     registerProjectIpc,
@@ -288,6 +289,7 @@ if (cliArgs) {
             return fetchMetadata({
                 ...request,
                 connection: withSavedPassword(request?.connection),
+                owner: event.sender.id,
             });
         });
         registerConnectionSecretsIpc(ipcMain, guardInternal);
@@ -324,6 +326,8 @@ if (cliArgs) {
     });
 
     app.on('will-quit', () => {
-        closeAllSessions().catch(() => {});
+        closeAllSessions()
+            .catch(() => {})
+            .finally(closeAllTunnels);
     });
 }

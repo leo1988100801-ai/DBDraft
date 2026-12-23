@@ -29,18 +29,16 @@ const keyOf = (scope, id) => {
 function readStore() {
     try {
         const data = JSON.parse(fs.readFileSync(storeFile(), 'utf8'));
+        const section = (name) =>
+            data[name] && typeof data[name] === 'object' ? data[name] : {};
         return {
-            passwords:
-                data.passwords && typeof data.passwords === 'object'
-                    ? data.passwords
-                    : {},
-            grants:
-                data.grants && typeof data.grants === 'object'
-                    ? data.grants
-                    : {},
+            passwords: section('passwords'),
+            // 跳板机的密码或私钥口令。
+            sshSecrets: section('sshSecrets'),
+            grants: section('grants'),
         };
     } catch {
-        return { passwords: {}, grants: {} };
+        return { passwords: {}, sshSecrets: {}, grants: {} };
     }
 }
 
@@ -93,20 +91,57 @@ function getPassword(scope, id) {
     return decrypt(readStore().passwords[keyOf(scope, id)]);
 }
 
-function copyPassword(from, to) {
+// 跳板机的密码或私钥口令：和数据库密码一样，记住的加密保存，没记住的只在内存里。
+const sessionSshSecrets = new Map();
+
+function setSessionSshSecret(scope, id, plain) {
+    const key = keyOf(scope, id);
+    if (typeof plain === 'string' && plain) sessionSshSecrets.set(key, plain);
+    else sessionSshSecrets.delete(key);
+    return true;
+}
+
+function setSshSecret(scope, id, plain) {
+    const key = keyOf(scope, id);
+    sessionSshSecrets.delete(key);
     const store = readStore();
-    const cipher = store.passwords[keyOf(from?.scope, from?.id)];
-    if (!cipher) return false;
-    store.passwords[keyOf(to?.scope, to?.id)] = cipher;
+    if (typeof plain === 'string' && plain) {
+        if (!canEncrypt()) throw new Error('系统加密不可用，无法保存密码');
+        store.sshSecrets[key] = safeStorage
+            .encryptString(plain)
+            .toString('base64');
+    } else {
+        delete store.sshSecrets[key];
+    }
     writeStore(store);
     return true;
+}
+
+function getSshSecret(scope, id) {
+    const key = keyOf(scope, id);
+    return sessionSshSecrets.get(key) ?? decrypt(readStore().sshSecrets[key]);
+}
+
+function copyPassword(from, to) {
+    const store = readStore();
+    const fromKey = keyOf(from?.scope, from?.id);
+    const toKey = keyOf(to?.scope, to?.id);
+    const cipher = store.passwords[fromKey];
+    const sshCipher = store.sshSecrets[fromKey];
+    if (!cipher && !sshCipher) return false;
+    if (cipher) store.passwords[toKey] = cipher;
+    if (sshCipher) store.sshSecrets[toKey] = sshCipher;
+    writeStore(store);
+    return !!cipher;
 }
 
 function removeConnection(scope, id) {
     const key = keyOf(scope, id);
     sessionPasswords.delete(key);
+    sessionSshSecrets.delete(key);
     const store = readStore();
     delete store.passwords[key];
+    delete store.sshSecrets[key];
     delete store.grants[key];
     writeStore(store);
     return true;
@@ -187,6 +222,8 @@ function connectionStatus(scope, connections) {
         result[connection.id] = {
             hasPassword: !!store.passwords[key],
             hasSessionPassword: sessionPasswords.has(key),
+            hasSshSecret: !!store.sshSecrets[key],
+            hasSessionSshSecret: sessionSshSecrets.has(key),
             ...grantsFor(store, key, connection),
         };
     });
@@ -223,17 +260,20 @@ function importLegacy(entries) {
 /** Fills in the saved (or this-run-only) password for a saved connection. */
 function withSavedPassword(connection) {
     const ref = connection?.ref;
-    if (
-        !ref ||
-        (typeof connection.password === 'string' && connection.password)
-    )
-        return connection;
+    if (!ref) return connection;
+    const filled = { ...connection };
     // 刚填的（没勾记住）比之前保存的新，优先用。
-    const password =
-        sessionPasswords.get(keyOf(ref.scope, ref.id)) ??
-        getPassword(ref.scope, ref.id) ??
-        '';
-    return { ...connection, password };
+    if (!(typeof connection.password === 'string' && connection.password)) {
+        filled.password =
+            sessionPasswords.get(keyOf(ref.scope, ref.id)) ??
+            getPassword(ref.scope, ref.id) ??
+            '';
+    }
+    const ssh = connection.ssh;
+    if (ssh && typeof ssh === 'object' && !ssh.secret) {
+        filled.ssh = { ...ssh, secret: getSshSecret(ref.scope, ref.id) ?? '' };
+    }
+    return filled;
 }
 
 function registerConnectionSecretsIpc(ipcMain, guardInternal) {
@@ -245,6 +285,8 @@ function registerConnectionSecretsIpc(ipcMain, guardInternal) {
     handle('conn:can-encrypt', canEncrypt);
     handle('conn:set-password', setPassword);
     handle('conn:set-session-password', setSessionPassword);
+    handle('conn:set-ssh-secret', setSshSecret);
+    handle('conn:set-session-ssh-secret', setSessionSshSecret);
     handle('conn:copy-password', copyPassword);
     handle('conn:remove', removeConnection);
     handle('conn:set-grants', setGrants);
@@ -257,6 +299,7 @@ module.exports = {
     withSavedPassword,
     getPassword,
     setPassword,
+    getSshSecret,
     copyPassword,
     copyCliGrant,
     removeConnection,

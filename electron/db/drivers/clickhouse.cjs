@@ -1,4 +1,5 @@
 const { randomUUID } = require('node:crypto');
+const https = require('node:https');
 const { createClient, ClickHouseLogLevel } = require('@clickhouse/client');
 const { QUERY_TIMEOUT_MS } = require('../connection.cjs');
 const { clickhouseKind } = require('../convert.cjs');
@@ -30,8 +31,17 @@ const PRECISE_JSON = {
 const SESSION_TIMEOUT_S = 1800 + 300;
 const KILL_TIMEOUT_MS = 10000;
 
+// 走 SSH 隧道时连的是本机端口，证书按数据库的真实地址核对。
 const clientConfig = (conn) => ({
     url: `${conn.ssl ? 'https' : 'http'}://${conn.host}:${conn.port || (conn.ssl ? 8443 : 8123)}`,
+    ...(conn.ssl && conn.tlsServername
+        ? {
+              http_agent: new https.Agent({
+                  keepAlive: true,
+                  servername: conn.tlsServername,
+              }),
+          }
+        : {}),
     username: conn.user || 'default',
     password: conn.password || '',
     database: conn.database || 'default',

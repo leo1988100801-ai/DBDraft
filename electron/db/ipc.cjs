@@ -27,6 +27,7 @@ const {
     executeTableEdit,
 } = require('./table-edit.cjs');
 const { appendLog, logContext } = require('../exec-log.cjs');
+const { forgetHost, setHostKeyConfirmer } = require('./ssh-tunnel.cjs');
 
 const TAB_ID = /^[\w.:-]{1,80}$/;
 const COLUMN_KINDS = new Set([
@@ -429,6 +430,56 @@ function registerAiQueryIpc(ipcMain, guard, { withSavedPassword, getGrants }) {
     });
 }
 
+const HOST_KEY_ANSWER_MS = 5 * 60 * 1000;
+
+// 跳板机：选私钥文件、忘记记住的指纹；第一次连接时在发起请求的窗口里确认指纹。
+function registerSshIpc(ipcMain, guard, deps) {
+    ipcMain.handle('ssh:choose-key-file', async (event) => {
+        guard(event);
+        const result = await deps.dialog.showOpenDialog(
+            deps.BrowserWindow.fromWebContents(event.sender),
+            {
+                title: '选择 SSH 私钥文件',
+                defaultPath: path.join(deps.app.getPath('home'), '.ssh'),
+                properties: ['openFile', 'showHiddenFiles'],
+            }
+        );
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+    });
+    ipcMain.handle('ssh:forget-host', (event, host, port) => {
+        guard(event);
+        return forgetHost(String(host ?? ''), port);
+    });
+    const waiting = new Map();
+    let nextId = 1;
+    ipcMain.on('ssh:host-key-answer', (event, id, trust) => {
+        const pending = waiting.get(id);
+        if (!pending || pending.sender !== event.sender.id) return;
+        waiting.delete(id);
+        pending.resolve(trust === true);
+    });
+    setHostKeyConfirmer(({ owner, ...request }) => {
+        const contents = Number.isInteger(owner)
+            ? require('electron').webContents.fromId(owner)
+            : undefined;
+        if (!contents || contents.isDestroyed()) return false;
+        const id = nextId++;
+        return new Promise((resolve) => {
+            const done = (trust) => {
+                clearTimeout(timer);
+                contents.removeListener('destroyed', onGone);
+                waiting.delete(id);
+                resolve(trust);
+            };
+            const onGone = () => done(false);
+            const timer = setTimeout(() => done(false), HOST_KEY_ANSWER_MS);
+            contents.once('destroyed', onGone);
+            waiting.set(id, { sender: contents.id, resolve: done });
+            contents.send('ssh:confirm-host-key', { id, ...request });
+        });
+    });
+}
+
 function registerQueryIpc(ipcMain, guard, deps) {
     const { withSavedPassword } = deps;
     ipcMain.handle('db:choose-sqlite-file', async (event) => {
@@ -449,6 +500,7 @@ function registerQueryIpc(ipcMain, guard, deps) {
         );
         return result.canceled ? null : (result.filePaths[0] ?? null);
     });
+    registerSshIpc(ipcMain, guard, deps);
     registerExportIpc(ipcMain, guard, deps);
     registerAiQueryIpc(ipcMain, guard, deps);
     registerWriteIpc(ipcMain, guard, deps);

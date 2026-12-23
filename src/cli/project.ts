@@ -66,6 +66,9 @@ export const projectConnections = (host: CliHost, project: LoadedProject) => {
         // SQLite 连接的是本机文件，不需要密码。
         const passwordSaved =
             !!s?.hasPassword || isFileDatabase(file.diagram.databaseType);
+        // 用密码登录的跳板机还要保存了跳板机密码；私钥可以没有口令。
+        const sshReady =
+            !c.ssh?.host || c.ssh.auth === 'key' || !!s?.hasSshSecret;
         return {
             name: c.name,
             env: c.env,
@@ -73,10 +76,16 @@ export const projectConnections = (host: CliHost, project: LoadedProject) => {
             host: c.host,
             port: c.port,
             database: c.database,
+            ...(c.ssh?.host
+                ? {
+                      ssh: `${c.ssh.user}@${c.ssh.host}:${c.ssh.port || 22}`,
+                      sshSecretSaved: !!s?.hasSshSecret,
+                  }
+                : {}),
             allowCli,
             passwordSaved,
             ...(s?.stale ? { grantStale: true } : {}),
-            usable: allowCli && passwordSaved,
+            usable: allowCli && passwordSaved && sshReady,
         };
     });
 };
