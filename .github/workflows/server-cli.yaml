@@ -46,8 +46,14 @@ jobs:
           curl -sSfL -o /tmp/nfpm.deb "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_amd64.deb"
           sudo dpkg -i /tmp/nfpm.deb
 
+      # 出错时把输出的最后 30 行写成注解：注解不登录也能看到，日志要登录。
       - name: Build packages
-        run: node scripts/build-server-cli.mjs --package
+        run: |
+          set -o pipefail
+          node scripts/build-server-cli.mjs --package 2>&1 | tee build.log || {
+            echo "::error title=Build packages::$(tail -n 30 build.log | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
+            exit 1
+          }
 
       - name: Upload packages
         uses: actions/upload-artifact@v4
@@ -116,8 +122,13 @@ jobs:
           command -v dbdraft
 
       - name: Smoke test
-        shell: sh
-        run: sh scripts/server-cli/smoke.sh dbdraft
+        shell: bash
+        run: |
+          set -o pipefail
+          sh scripts/server-cli/smoke.sh dbdraft 2>&1 | tee smoke.log || {
+            echo "::error title=Smoke ${{ matrix.name }}::$(tail -n 30 smoke.log | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
+            exit 1
+          }
 
   release:
     name: Upload to GitHub Release
