@@ -303,7 +303,7 @@ const TOOLS: McpTool[] = [
                     : []
             );
             const unavailable = infos.flatMap((c) => {
-                const reason = connectionProblem(c);
+                const reason = connectionProblem(c, ctx.host);
                 return reason ? [{ name: c.name, reason }] : [];
             });
             return {

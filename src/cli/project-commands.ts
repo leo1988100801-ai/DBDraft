@@ -19,10 +19,13 @@ import { DIRECT_TYPES, readDatabaseSchema } from './db-commands';
 import type { CliHost } from './host';
 import { iniBool, parseIni, pickSection } from './ini';
 import {
+    connectionProblem,
     connectionTarget,
     ENV_LABEL,
+    projectConnections,
     requireConnection,
     resolveProjectPath,
+    type LoadedProject,
 } from './project';
 import { str } from './util';
 
@@ -374,7 +377,9 @@ const newProject: CliCommand = {
                     };
                 } else {
                     notes.push(
-                        '没有输入密码（不是交互终端时无法输入），项目里只加了连接、没有表；请在 DBDraft 里打开项目、填写密码后从数据库导入'
+                        host.edition === 'server'
+                            ? `没有输入密码（不是交互终端时无法输入），项目里只加了连接、没有表；请执行 dbdraft conn password ${connection.name} 后重新建项目`
+                            : '没有输入密码（不是交互终端时无法输入），项目里只加了连接、没有表；请在 DBDraft 里打开项目、填写密码后从数据库导入'
                     );
                 }
             } catch (error) {
@@ -401,7 +406,9 @@ const newProject: CliCommand = {
         }
         if (source && !status.cli) {
             notes.push(
-                '新项目里的连接还没有允许命令行使用；要用 query、schema、diff，请在 DBDraft 里勾选“允许命令行使用”'
+                host.edition === 'server'
+                    ? `新项目里的连接还没有允许命令行使用；要用 query、schema、diff，请执行 dbdraft conn allow ${project.connections[0]?.name ?? '<连接名>'}`
+                    : '新项目里的连接还没有允许命令行使用；要用 query、schema、diff，请在 DBDraft 里勾选“允许命令行使用”'
             );
         }
         const data = {
@@ -439,9 +446,20 @@ const newProject: CliCommand = {
 const conn: CliCommand = {
     name: 'conn',
     summary:
-        '管理项目里的连接。conn add：加一个连接，密码只能在终端里输入；加好后要在 DBDraft 里勾选“允许命令行使用”',
+        '管理项目里的连接。conn add：加一个连接，密码只能在终端里输入；conn password：在终端里输入并加密保存密码；服务器版用 conn allow、conn deny 开启或关闭“允许命令行使用”（要在终端里确认），桌面版在 DBDraft 里勾选',
     project: true,
-    args: [{ name: '子命令', description: '目前只有 add', required: true }],
+    args: [
+        {
+            name: '子命令',
+            description:
+                'add、password、allow（只有服务器版）、deny（只有服务器版）',
+            required: true,
+        },
+        {
+            name: '连接名',
+            description: 'password、allow、deny 要操作的连接',
+        },
+    ],
     options: [
         {
             name: 'name',
@@ -469,108 +487,258 @@ const conn: CliCommand = {
     examples: [
         'dbdraft conn add --name 测试库 --host 10.0.0.1 --user reader --database risk --env test --project 订单.dbm',
         'dbdraft conn add --conn-file 连接.ini --name 测试库',
+        'dbdraft conn password 测试库 --project 订单.dbm',
+        'dbdraft conn allow 测试库 --project 订单.dbm',
     ],
     run: async (ctx: CliContext) => {
-        const { host, options, positionals } = ctx;
-        if (positionals[0] !== 'add') {
-            throw new CliError(
-                '用法：dbdraft conn add --name <连接名> --host <主机> ...',
-                EXIT.USAGE
-            );
+        const sub = ctx.positionals[0];
+        if (sub === 'add') return connAdd(ctx);
+        if (sub === 'password') return connPassword(ctx);
+        if (sub === 'allow' || sub === 'deny') {
+            return connGrant(ctx, sub === 'allow');
         }
-        const p = ctx.project();
-        const databaseType = p.file.diagram.databaseType;
-        requireDirect(databaseType);
-        assertNotOpen(host, p.path);
-        const write = requireWriter(host);
-        const connFile = str(options['conn-file']);
-        let spec: ConnectionSpec;
-        if (connFile) {
-            const picked = connectionFromIni(host, connFile, str(options.name));
-            if (picked.type && picked.type !== databaseType) {
-                throw new CliError(
-                    `配置文件里的类型是 ${picked.type}，项目是 ${databaseType}`,
-                    EXIT.USAGE
-                );
-            }
-            spec = picked.spec;
-        } else {
-            spec = {
-                name: str(options.name),
-                host: str(options.host),
-                port: str(options.port) || undefined,
-                user:
-                    typeof options.user === 'string' ? options.user : undefined,
-                database:
-                    typeof options.database === 'string'
-                        ? options.database
-                        : undefined,
-                ssl: !!options.ssl,
-                env: str(options.env) || undefined,
-                readOnly: options['read-only'] ? true : undefined,
-            };
-            if (!spec.name) {
-                throw new CliError('请用 --name 写连接名', EXIT.USAGE);
-            }
-        }
-        const connection = buildConnection(spec, databaseType);
-        const lower = connection.name.toLowerCase();
-        if (p.file.connections.some((c) => c.name.toLowerCase() === lower)) {
-            throw new CliError(
-                `项目里已有名为「${connection.name}」的连接`,
-                EXIT.USAGE
-            );
-        }
-        const scope = scopeOf(p.file);
-        const passwordSaved =
-            isFileDatabase(databaseType) ||
-            ((await host.askPassword?.({
-                scope,
-                connectionId: connection.id,
-                label: passwordLabel(connection),
-            })) ??
-                false);
-        try {
-            write({
-                file: p.path,
-                content: serializeProject({
-                    ...p.file,
-                    updatedAt: new Date().toISOString(),
-                    connections: [...p.file.connections, connection],
-                }),
-                overwrite: true,
-                backup: false,
-            });
-        } catch (error) {
-            host.forgetConnection?.({ scope, connectionId: connection.id });
-            throw error;
-        }
-        const notes = [
-            ...(passwordSaved
-                ? []
-                : [
-                      '没有输入密码（不是交互终端时无法输入），请之后在 DBDraft 里填写',
-                  ]),
-            '要让命令行或 AI 使用这个连接，请在 DBDraft 里勾选“允许命令行使用”或“允许 AI 使用”',
-        ];
-        const data = {
-            project: p.path,
-            connection: connectionView(connection),
-            passwordSaved,
-            allowCli: false,
-            notes,
-        };
-        return {
-            data,
-            text: [
-                `已在 ${p.path} 加入连接 ${connection.name}（${ENV_LABEL[connection.env]}${connection.readOnly ? '，只读' : ''}）${connectionTarget(connection)}`,
-                passwordSaved ? '密码已加密保存在本机' : '',
-                ...notes,
-            ]
-                .filter(Boolean)
-                .join('\n'),
-        };
+        throw new CliError(
+            '用法：dbdraft conn add --name <连接名> --host <主机> ...；dbdraft conn password|allow|deny <连接名>',
+            EXIT.USAGE
+        );
     },
+};
+
+/** 按名字找项目里的连接（不检查授权）。 */
+const findConnection = (p: LoadedProject, name: string) => {
+    if (!name) {
+        throw new CliError(
+            '请写连接名，如 dbdraft conn password 测试库；项目里的连接见 dbdraft info',
+            EXIT.USAGE
+        );
+    }
+    const wanted = name.trim().toLowerCase();
+    const found = p.file.connections.find(
+        (c) => c.name.trim().toLowerCase() === wanted
+    );
+    if (!found) {
+        throw new CliError(
+            `项目里没有名为「${name}」的连接，可用的连接见 dbdraft info`,
+            EXIT.USAGE
+        );
+    }
+    return found;
+};
+
+/** 要让命令行用这个连接时怎么授权。 */
+const grantHint = (host: CliHost, name: string) =>
+    host.edition === 'server'
+        ? `要让命令行使用这个连接，请执行 dbdraft conn allow ${name}（要在终端里确认）`
+        : '要让命令行或 AI 使用这个连接，请在 DBDraft 里勾选“允许命令行使用”或“允许 AI 使用”';
+
+const sshSecretLabel = (c: ProjectConnection) =>
+    c.ssh?.auth === 'key'
+        ? `请输入跳板机私钥（${c.ssh.keyPath ?? ''}）的口令，没有口令直接回车：`
+        : `请输入跳板机 ${c.ssh?.user}@${c.ssh?.host} 的密码，不会显示：`;
+
+const connPassword = async (ctx: CliContext) => {
+    const { host, positionals } = ctx;
+    const p = ctx.project();
+    const connection = findConnection(p, positionals[1] ?? '');
+    if (isFileDatabase(p.file.diagram.databaseType)) {
+        throw new CliError('SQLite 连接的是本机文件，不需要密码', EXIT.USAGE);
+    }
+    if (!host.askPassword) throw new CliError('当前环境不能保存密码');
+    const scope = scopeOf(p.file);
+    const saved = await host.askPassword({
+        scope,
+        connectionId: connection.id,
+        label: passwordLabel(connection),
+    });
+    if (!saved) {
+        throw new CliError(
+            '没有输入密码。conn password 要在交互终端里执行，密码不能用参数传入',
+            EXIT.USAGE
+        );
+    }
+    const sshSaved = connection.ssh?.host
+        ? await host.askPassword({
+              scope,
+              connectionId: connection.id,
+              label: sshSecretLabel(connection),
+              ssh: true,
+          })
+        : false;
+    const allowCli = !!host.connectionStatus?.(scope, [connection])[
+        connection.id
+    ]?.cli;
+    const notes = allowCli ? [] : [grantHint(host, connection.name)];
+    return {
+        data: {
+            project: p.path,
+            connection: connection.name,
+            passwordSaved: true,
+            ...(connection.ssh?.host ? { sshSecretSaved: sshSaved } : {}),
+            allowCli,
+            notes,
+        },
+        text: [
+            `连接 ${connection.name} 的密码已加密保存在本机`,
+            sshSaved ? '跳板机密码已加密保存在本机' : '',
+            ...notes,
+        ]
+            .filter(Boolean)
+            .join('\n'),
+    };
+};
+
+const connGrant = async (ctx: CliContext, allow: boolean) => {
+    const { host, positionals } = ctx;
+    if (!host.setCliGrant || !host.confirm) {
+        throw new CliError(
+            '桌面版请在 DBDraft 的连接设置里勾选或取消“允许命令行使用”；conn allow、conn deny 只在服务器版里使用',
+            EXIT.USAGE
+        );
+    }
+    const p = ctx.project();
+    const connection = findConnection(p, positionals[1] ?? '');
+    const scope = scopeOf(p.file);
+    if (allow) {
+        const prod = connection.env === 'prod';
+        const answer = await host.confirm(
+            [
+                `将允许本机以当前用户运行的 dbdraft 命令和 MCP 服务（Agent）使用连接「${connection.name}」：`,
+                `  环境：${ENV_LABEL[connection.env] ?? connection.env}${connection.readOnly ? '，只读' : ''}${prod ? '（生产环境）' : ''}`,
+                `  地址：${connectionTarget(connection)}${connection.user ? `，用户 ${connection.user}` : ''}`,
+                '  命令行只执行只读查询；连接的地址、用户或库改动后授权自动失效。',
+                `请输入连接名「${connection.name}」确认，其他输入取消：`,
+            ].join('\n')
+        );
+        if (answer === null) {
+            throw new CliError(
+                'conn allow 要在交互终端里由用户确认，不能在脚本或 Agent 里执行',
+                EXIT.DENIED
+            );
+        }
+        if (answer.trim() !== connection.name.trim()) {
+            throw new CliError('输入的连接名不一致，没有授权', EXIT.DENIED);
+        }
+    }
+    host.setCliGrant({ scope, connection, allow });
+    const [info] = projectConnections(host, {
+        ...p,
+        file: { ...p.file, connections: [connection] },
+    });
+    const problem = allow ? connectionProblem(info, host) : undefined;
+    return {
+        data: {
+            project: p.path,
+            connection: connection.name,
+            allowCli: allow,
+            passwordSaved: info.passwordSaved,
+            ...(problem ? { notes: [problem] } : {}),
+        },
+        text: [
+            allow
+                ? `已允许命令行使用连接 ${connection.name}`
+                : `已取消连接 ${connection.name} 的“允许命令行使用”`,
+            problem ? `注意：连接${problem}` : '',
+        ]
+            .filter(Boolean)
+            .join('\n'),
+    };
+};
+
+const connAdd = async (ctx: CliContext) => {
+    const { host, options } = ctx;
+    const p = ctx.project();
+    const databaseType = p.file.diagram.databaseType;
+    requireDirect(databaseType);
+    assertNotOpen(host, p.path);
+    const write = requireWriter(host);
+    const connFile = str(options['conn-file']);
+    let spec: ConnectionSpec;
+    if (connFile) {
+        const picked = connectionFromIni(host, connFile, str(options.name));
+        if (picked.type && picked.type !== databaseType) {
+            throw new CliError(
+                `配置文件里的类型是 ${picked.type}，项目是 ${databaseType}`,
+                EXIT.USAGE
+            );
+        }
+        spec = picked.spec;
+    } else {
+        spec = {
+            name: str(options.name),
+            host: str(options.host),
+            port: str(options.port) || undefined,
+            user: typeof options.user === 'string' ? options.user : undefined,
+            database:
+                typeof options.database === 'string'
+                    ? options.database
+                    : undefined,
+            ssl: !!options.ssl,
+            env: str(options.env) || undefined,
+            readOnly: options['read-only'] ? true : undefined,
+        };
+        if (!spec.name) {
+            throw new CliError('请用 --name 写连接名', EXIT.USAGE);
+        }
+    }
+    const connection = buildConnection(spec, databaseType);
+    const lower = connection.name.toLowerCase();
+    if (p.file.connections.some((c) => c.name.toLowerCase() === lower)) {
+        throw new CliError(
+            `项目里已有名为「${connection.name}」的连接`,
+            EXIT.USAGE
+        );
+    }
+    const scope = scopeOf(p.file);
+    const passwordSaved =
+        isFileDatabase(databaseType) ||
+        ((await host.askPassword?.({
+            scope,
+            connectionId: connection.id,
+            label: passwordLabel(connection),
+        })) ??
+            false);
+    try {
+        write({
+            file: p.path,
+            content: serializeProject({
+                ...p.file,
+                updatedAt: new Date().toISOString(),
+                connections: [...p.file.connections, connection],
+            }),
+            overwrite: true,
+            backup: false,
+        });
+    } catch (error) {
+        host.forgetConnection?.({ scope, connectionId: connection.id });
+        throw error;
+    }
+    const notes = [
+        ...(passwordSaved
+            ? []
+            : [
+                  host.edition === 'server'
+                      ? `没有输入密码（不是交互终端时无法输入），请之后执行 dbdraft conn password ${connection.name}`
+                      : '没有输入密码（不是交互终端时无法输入），请之后在 DBDraft 里填写',
+              ]),
+        grantHint(host, connection.name),
+    ];
+    const data = {
+        project: p.path,
+        connection: connectionView(connection),
+        passwordSaved,
+        allowCli: false,
+        notes,
+    };
+    return {
+        data,
+        text: [
+            `已在 ${p.path} 加入连接 ${connection.name}（${ENV_LABEL[connection.env]}${connection.readOnly ? '，只读' : ''}）${connectionTarget(connection)}`,
+            passwordSaved ? '密码已加密保存在本机' : '',
+            ...notes,
+        ]
+            .filter(Boolean)
+            .join('\n'),
+    };
 };
 
 const open: CliCommand = {

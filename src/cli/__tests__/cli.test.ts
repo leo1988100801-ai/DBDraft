@@ -8,7 +8,7 @@ import {
     type ProjectFile,
 } from '@/lib/desktop/project/project-file';
 import { parseArgs, CliError } from '../args';
-import { runCli, startMcp, type CliHost } from '../index';
+import { runCli, secretEnvName, startMcp, type CliHost } from '../index';
 import { MCP_TOOL_NAMES } from '../mcp';
 import { runAiTool } from '@/lib/ai/ai-tools';
 import { importSql } from '../sql-import-entry';
@@ -1070,6 +1070,123 @@ describe('命令行', () => {
             host(f)
         );
         expect(open.code).toBe(3);
+    });
+
+    it('conn password：在终端里输入并保存，不是交互终端时报错', async () => {
+        resetFake();
+        fake.typed = true;
+        const r = await runCli(['conn', 'password', '生产库'], host(files()));
+        expect(r.stderr).toBe('');
+        expect(JSON.parse(r.stdout)).toMatchObject({
+            connection: '生产库',
+            passwordSaved: true,
+            allowCli: false,
+        });
+        expect(fake.calls).toEqual([
+            expect.objectContaining({
+                name: 'askPassword',
+                scope: 'project-proj1',
+                connectionId: 'c2',
+            }),
+        ]);
+        fake.typed = false;
+        const none = await runCli(
+            ['conn', 'password', '生产库'],
+            host(files())
+        );
+        expect(none.code).toBe(2);
+        expect(none.stderr).toContain('交互终端');
+        const missing = await runCli(['conn', 'password', '无'], host(files()));
+        expect(missing.code).toBe(2);
+    });
+
+    it('conn allow、deny：桌面版拒绝，服务器版要输入连接名确认', async () => {
+        resetFake();
+        const desktop = await runCli(
+            ['conn', 'allow', '生产库'],
+            host(files())
+        );
+        expect(desktop.code).toBe(2);
+        expect(desktop.stderr).toContain('DBDraft 的连接设置');
+
+        const prompts: string[] = [];
+        let answer: string | null = '生产库';
+        const server = (f: Record<string, string>): CliHost => ({
+            ...host(f),
+            edition: 'server',
+            confirm: async (label) => {
+                prompts.push(label);
+                return answer;
+            },
+            setCliGrant: ({ scope, connection, allow }) => {
+                fake.calls.push({
+                    name: 'setCliGrant',
+                    scope,
+                    connection: connection.name,
+                    allow,
+                });
+            },
+        });
+        const ok = await runCli(['conn', 'allow', '生产库'], server(files()));
+        expect(ok.stderr).toBe('');
+        expect(JSON.parse(ok.stdout)).toMatchObject({
+            connection: '生产库',
+            allowCli: true,
+        });
+        expect(prompts[0]).toContain('生产环境');
+        expect(prompts[0]).toContain('请输入连接名「生产库」确认');
+        expect(fake.calls).toEqual([
+            {
+                name: 'setCliGrant',
+                scope: 'project-proj1',
+                connection: '生产库',
+                allow: true,
+            },
+        ]);
+
+        fake.calls.length = 0;
+        answer = '测试库';
+        const wrong = await runCli(
+            ['conn', 'allow', '生产库'],
+            server(files())
+        );
+        expect(wrong.code).toBe(3);
+        answer = null;
+        const noTty = await runCli(
+            ['conn', 'allow', '生产库'],
+            server(files())
+        );
+        expect(noTty.code).toBe(3);
+        expect(noTty.stderr).toContain('交互终端');
+        expect(fake.calls).toEqual([]);
+
+        const deny = await runCli(['conn', 'deny', '测试库'], server(files()));
+        expect(JSON.parse(deny.stdout)).toMatchObject({ allowCli: false });
+        expect(fake.calls).toEqual([
+            expect.objectContaining({ connection: '测试库', allow: false }),
+        ]);
+        expect(prompts).toHaveLength(3);
+    });
+
+    it('服务器版：连接不可用时提示 conn allow、conn password 和环境变量名', async () => {
+        resetFake();
+        const server = { ...host(files()), edition: 'server' as const };
+        const info = JSON.parse((await runCli(['info'], server)).stdout);
+        expect(info.connections[1]).toMatchObject({
+            name: '生产库',
+            passwordEnv: 'DBDRAFT_PASSWORD_c2',
+        });
+        expect(secretEnvName('a-b.c', 'ssh')).toBe('DBDRAFT_SSH_SECRET_a_b_c');
+        const r = await runCli(
+            ['query', 'select 1', '--conn', '生产库'],
+            server
+        );
+        expect(r.code).toBe(3);
+        expect(r.stderr).toContain('dbdraft conn allow 生产库');
+        const desktopInfo = JSON.parse(
+            (await runCli(['info'], host(files()))).stdout
+        );
+        expect(desktopInfo.connections[1].passwordEnv).toBeUndefined();
     });
 
     it('open：用图形界面打开项目', async () => {

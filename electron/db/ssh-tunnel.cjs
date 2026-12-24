@@ -24,8 +24,10 @@ const KEEPALIVE_MS = 30000;
 let knownHostsFile = null;
 function knownHostsPath() {
     if (knownHostsFile) return knownHostsFile;
-    const { app } = require('electron');
-    return path.join(app.getPath('userData'), 'ssh-known-hosts.json');
+    return path.join(
+        require('../data-dir.cjs').dataDir(),
+        'ssh-known-hosts.json'
+    );
 }
 
 /** 测试用：换一个记住主机密钥的文件。 */
@@ -90,8 +92,12 @@ function keyTypeOf(key) {
 // 界面登记的确认方式：({ owner, host, port, fingerprint, keyType }) => Promise<boolean>。
 // 没有登记（命令行）时，不认识的主机直接拒绝。
 let confirmHostKey = null;
-function setHostKeyConfirmer(confirm) {
+// 没有确认方式时的提示；服务器版命令行换成在交互终端里确认。
+let unknownHostHint = (where, fingerprint) =>
+    `第一次连接跳板机 ${where}，需要先在 DBDraft 里连接一次，核对并确认主机密钥指纹（${fingerprint}）。`;
+function setHostKeyConfirmer(confirm, { unknownHint } = {}) {
     confirmHostKey = confirm;
+    if (unknownHint) unknownHostHint = unknownHint;
 }
 
 // 同一台跳板机同时有几个连接在等确认时只问一次。
@@ -114,7 +120,7 @@ async function verifyHostKey(ssh, owner, key, { pause, resume } = {}) {
     }
     if (!confirmHostKey) {
         throw sshError(
-            `第一次连接跳板机 ${where}，需要先在 DBDraft 里连接一次，核对并确认主机密钥指纹（${fingerprint}）。`,
+            unknownHostHint(where, fingerprint),
             'SSH_HOSTKEY_UNKNOWN'
         );
     }

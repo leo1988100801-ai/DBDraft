@@ -17,7 +17,8 @@ export const CONN_FILE_EXAMPLE = [
 
 export const LIMITS = [
     '只有 `new`、`conn add` 会写项目文件，其余命令只读取；项目正在 DBDraft 界面里打开时拒绝写入（先在界面里关闭项目）；`new --force` 覆盖前在同目录留一份带时间的备份。--out 只写导出文件，已有同名文件时要加 --force 才覆盖。',
-    '数据库连接只能用用户在 DBDraft 界面里勾选过“允许命令行使用”、并在本机保存了密码的；命令行不能自己开启授权，也不接受用参数、环境变量或配置文件传入密码。`conn add`、`new --conn-file` 只在交互终端里让用户亲手输入密码，不是交互终端时只加连接、之后在界面里填写。',
+    '数据库连接只能用用户在 DBDraft 界面里勾选过“允许命令行使用”、并在本机保存了密码的；命令行不能自己开启授权，不接受用参数或配置文件传入密码，桌面版也不接受环境变量里的密码。`conn add`、`conn password`、`new --conn-file` 只在交互终端里让用户亲手输入密码，不是交互终端时只加连接、之后在界面里填写。',
+    'Linux 服务器版没有界面：“允许命令行使用”由用户在交互终端里执行 `dbdraft conn allow <连接名>` 并输入连接名确认，脚本和 Agent 不能代为确认；密码用 `dbdraft conn password <连接名>` 加密保存，或由用户设置环境变量 `DBDRAFT_PASSWORD_<连接标识>`（变量名见 `dbdraft info` 里的 passwordEnv）。',
     '`new --from-conn --project <旧项目>` 复制连接时，密码和仍有效的“允许命令行使用”一起复制，“允许 AI 使用”不复制。',
     '`diff` 只输出增量 DDL，不执行；其中的 DROP 语句只保留为注释。',
     '`query` 一次只执行一条只读语句（SELECT、SHOW、DESCRIBE、不带 ANALYZE 的 EXPLAIN 等），任何连接都不执行写语句和 DDL，并按只读会话执行；默认最多返回 1000 行，全部结果用 --out 导出到文件。每次执行都会记进项目的执行历史，标注“命令行”。',

@@ -1,17 +1,16 @@
 // 命令行执行的查询记录，按项目存在本机数据目录（不进 .dbm），界面的“执行历史”里合并显示。
 // 只记连接、语句、耗时、行数和报错，不记结果数据。
-const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { dataDir } = require('../data-dir.cjs');
 
 const MAX_ENTRIES = 500;
 const MAX_PROJECTS = 50;
 const MAX_SQL = 20000;
 const PROJECT_ID = /^[\w.:-]{1,120}$/;
 
-const storeFile = () =>
-    path.join(app.getPath('userData'), 'cli-query-history.json');
+const storeFile = () => path.join(dataDir(), 'cli-query-history.json');
 
 function projectKey(projectId) {
     const id = String(projectId ?? '');

@@ -1,0 +1,33 @@
+# 服务器版命令行的 .rpm、.deb：装到 /opt/dbdraft，/usr/bin/dbdraft 指向启动脚本。
+# 由 scripts/build-server-cli.mjs --package 调用，DBDRAFT_VERSION、DBDRAFT_SERVER_DIR 由它设置。
+name: dbdraft
+arch: amd64
+platform: linux
+version: ${DBDRAFT_VERSION}
+release: 1
+section: database
+priority: optional
+maintainer: DBDraft <leo.jing@flopotech.com>
+description: |
+  DBDraft command line, server edition (no GUI).
+  Reads DBDraft project files (.dbm), runs read-only queries and serves MCP for AI agents.
+vendor: DBDraft
+homepage: https://github.com/leo1988100801-ai/DBDraft
+license: AGPL-3.0
+depends: []
+overrides:
+  rpm:
+    depends:
+      - glibc >= 2.28
+      - libstdc++
+  deb:
+    depends:
+      - libc6 (>= 2.28)
+      - libstdc++6
+contents:
+  - src: ${DBDRAFT_SERVER_DIR}
+    dst: /opt/dbdraft
+    type: tree
+  - src: /opt/dbdraft/bin/dbdraft
+    dst: /usr/bin/dbdraft
+    type: symlink

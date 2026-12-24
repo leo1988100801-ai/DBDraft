@@ -24,6 +24,7 @@ import { loadProject, projectConnections, type LoadedProject } from './project';
 import { renderCliReference, renderMcpReference } from './reference';
 
 export type { CliHost } from './host';
+export { secretEnvName } from './project';
 export { renderSkill, SKILL_VERSION_MARK } from './help';
 export {
     AGENT_TOOLS,

@@ -1,0 +1,139 @@
+name: Server CLI
+
+# 服务器版命令行：打 .tar.gz、.rpm、.deb，再在各 Linux 发行版的容器里安装并冒烟测试。
+on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - main
+      - 'feature/**'
+    paths:
+      - 'electron/**'
+      - 'src/cli/**'
+      - 'scripts/build-cli.mjs'
+      - 'scripts/build-server-cli.mjs'
+      - 'scripts/server-cli/**'
+      - '.github/workflows/server-cli.yaml'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  NFPM_VERSION: 2.41.3
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install nfpm
+        run: |
+          curl -sSfL -o /tmp/nfpm.deb "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_amd64.deb"
+          sudo dpkg -i /tmp/nfpm.deb
+
+      - name: Build packages
+        run: node scripts/build-server-cli.mjs --package
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbdraft-server
+          path: |
+            release-server/*.tar.gz
+            release-server/*.rpm
+            release-server/*.deb
+          if-no-files-found: error
+
+  smoke:
+    name: Smoke (${{ matrix.name }}, ${{ matrix.format }})
+    needs: package
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # CentOS Stream 8 已停止维护，用存档的镜像，只装本地的包，不用软件源。
+          - name: CentOS Stream 8
+            image: quay.io/centos/centos:stream8
+            format: rpm
+          - name: CentOS Stream 9
+            image: quay.io/centos/centos:stream9
+            format: rpm
+          - name: Rocky Linux 8
+            image: rockylinux/rockylinux:8
+            format: rpm
+          - name: Rocky Linux 9
+            image: rockylinux/rockylinux:9
+            format: rpm
+          - name: Ubuntu 20.04
+            image: ubuntu:20.04
+            format: deb
+          - name: Ubuntu 24.04
+            image: ubuntu:24.04
+            format: deb
+          - name: Ubuntu 22.04
+            image: ubuntu:22.04
+            format: tar.gz
+    steps:
+      - name: Checkout smoke script
+        uses: actions/checkout@v4
+
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          name: dbdraft-server
+          path: pkg
+
+      - name: Install
+        shell: sh
+        run: |
+          set -eu
+          ls -l pkg
+          case "${{ matrix.format }}" in
+            rpm) rpm -i pkg/*.rpm ;;
+            deb) dpkg -i pkg/*.deb ;;
+            tar.gz)
+              mkdir -p /opt/dbdraft-tar
+              tar -xzf pkg/*.tar.gz -C /opt/dbdraft-tar --strip-components=1
+              ln -s /opt/dbdraft-tar/bin/dbdraft /usr/local/bin/dbdraft ;;
+          esac
+          command -v dbdraft
+
+      - name: Smoke test
+        shell: sh
+        run: sh scripts/server-cli/smoke.sh dbdraft
+
+  release:
+    name: Upload to GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          name: dbdraft-server
+          path: pkg
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: pkg/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}

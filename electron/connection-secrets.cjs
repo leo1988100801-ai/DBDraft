@@ -1,4 +1,3 @@
-const { app, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
@@ -6,6 +5,7 @@ const {
     grantStillValid,
     normalizeAiOptions,
 } = require('./connection-guard.cjs');
+const { dataDir } = require('./data-dir.cjs');
 
 /**
  * Connection passwords and the per-connection grants ("allow AI", "allow
@@ -14,8 +14,23 @@ const {
  * saved outside a project. The renderer can set, clear and copy passwords but
  * never read them back; the main process fills them into database requests.
  */
-const storeFile = () =>
-    path.join(app.getPath('userData'), 'connection-secrets.json');
+const storeFile = () => path.join(dataDir(), 'connection-secrets.json');
+
+// 加密方式：桌面版用系统加密（safeStorage），服务器版命令行启动时换成本机密钥文件加密。
+const electronCipher = {
+    available: () => require('electron').safeStorage.isEncryptionAvailable(),
+    encrypt: (plain) =>
+        require('electron').safeStorage.encryptString(plain).toString('base64'),
+    decrypt: (cipher) =>
+        require('electron').safeStorage.decryptString(
+            Buffer.from(cipher, 'base64')
+        ),
+};
+let cipherImpl = electronCipher;
+
+function setSecretCipher(cipher) {
+    cipherImpl = cipher ?? electronCipher;
+}
 
 const KEY_PART = /^[\w.:-]{1,120}$/;
 
@@ -42,20 +57,27 @@ function readStore() {
     }
 }
 
+// 文件只有本用户能读写（Windows 上权限由用户目录决定）。
 function writeStore(store) {
-    fs.mkdirSync(path.dirname(storeFile()), { recursive: true });
-    fs.writeFileSync(
-        storeFile(),
-        JSON.stringify({ version: 1, ...store }, null, 2)
-    );
+    const file = storeFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ version: 1, ...store }, null, 2), {
+        mode: 0o600,
+    });
+    if (process.platform !== 'win32') fs.chmodSync(file, 0o600);
 }
 
-const canEncrypt = () => safeStorage.isEncryptionAvailable();
+const canEncrypt = () => cipherImpl.available();
+
+function encrypt(plain) {
+    if (!canEncrypt()) throw new Error('系统加密不可用，无法保存密码');
+    return cipherImpl.encrypt(plain);
+}
 
 function decrypt(cipher) {
     if (typeof cipher !== 'string' || !cipher || !canEncrypt()) return null;
     try {
-        return safeStorage.decryptString(Buffer.from(cipher, 'base64'));
+        return cipherImpl.decrypt(cipher);
     } catch {
         return null;
     }
@@ -76,10 +98,7 @@ function setPassword(scope, id, plain) {
     sessionPasswords.delete(key);
     const store = readStore();
     if (typeof plain === 'string' && plain) {
-        if (!canEncrypt()) throw new Error('系统加密不可用，无法保存密码');
-        store.passwords[key] = safeStorage
-            .encryptString(plain)
-            .toString('base64');
+        store.passwords[key] = encrypt(plain);
     } else {
         delete store.passwords[key];
     }
@@ -106,10 +125,7 @@ function setSshSecret(scope, id, plain) {
     sessionSshSecrets.delete(key);
     const store = readStore();
     if (typeof plain === 'string' && plain) {
-        if (!canEncrypt()) throw new Error('系统加密不可用，无法保存密码');
-        store.sshSecrets[key] = safeStorage
-            .encryptString(plain)
-            .toString('base64');
+        store.sshSecrets[key] = encrypt(plain);
     } else {
         delete store.sshSecrets[key];
     }
@@ -300,6 +316,9 @@ module.exports = {
     getPassword,
     setPassword,
     getSshSecret,
+    setSshSecret,
+    setGrants,
+    setSecretCipher,
     copyPassword,
     copyCliGrant,
     removeConnection,

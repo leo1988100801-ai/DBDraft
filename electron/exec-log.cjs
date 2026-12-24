@@ -32,8 +32,7 @@ const TX_STATES = new Set(['auto', 'open', 'committed', 'rolledBack']);
 function logDir() {
     if (process.env.DBDRAFT_EXEC_LOG_DIR)
         return process.env.DBDRAFT_EXEC_LOG_DIR;
-    const { app } = require('electron');
-    return path.join(app.getPath('userData'), 'exec-log');
+    return path.join(require('./data-dir.cjs').dataDir(), 'exec-log');
 }
 
 const pad = (n) => String(n).padStart(2, '0');

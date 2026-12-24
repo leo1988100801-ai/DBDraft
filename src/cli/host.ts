@@ -14,6 +14,8 @@ export interface CliConnectionStatus {
 /** 命令行核心需要主进程提供的能力；核心本身不直接碰文件系统和系统加密存储。 */
 export interface CliHost extends CliProjectHost {
     version: string;
+    /** desktop：随 DBDraft 安装的命令行；server：Linux 服务器版，没有界面，授权和密码都在终端里完成。 */
+    edition?: 'desktop' | 'server';
     /** 本机启动 dbdraft mcp 的完整命令（给 agent-config 用） */
     mcpCommand?: () => McpCommand;
     /** 计算各 Agent 工具配置位置用的本机信息 */
@@ -73,7 +75,17 @@ export interface CliProjectHost {
         scope: string;
         connectionId: string;
         label: string;
+        /** 输入的是跳板机密码或私钥口令 */
+        ssh?: boolean;
     }) => Promise<boolean>;
+    /** 在终端里让用户输入一行（回显）；不是交互终端时得到 null。只有服务器版有。 */
+    confirm?: (label: string) => Promise<string | null>;
+    /** 开启或关闭“允许命令行使用”，记下授权时的连接条件。只有服务器版有。 */
+    setCliGrant?: (request: {
+        scope: string;
+        connection: ProjectConnection;
+        allow: boolean;
+    }) => void;
     /** 把旧项目里连接的密码和仍有效的命令行授权复制给新项目的连接（AI 授权不复制）。 */
     copyConnection?: (request: {
         from: { scope: string; connection: ProjectConnection };

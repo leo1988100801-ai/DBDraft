@@ -26,7 +26,8 @@
 ## 限制
 
 - 只有 `new`、`conn add` 会写项目文件，其余命令只读取；项目正在 DBDraft 界面里打开时拒绝写入（先在界面里关闭项目）；`new --force` 覆盖前在同目录留一份带时间的备份。--out 只写导出文件，已有同名文件时要加 --force 才覆盖。
-- 数据库连接只能用用户在 DBDraft 界面里勾选过“允许命令行使用”、并在本机保存了密码的；命令行不能自己开启授权，也不接受用参数、环境变量或配置文件传入密码。`conn add`、`new --conn-file` 只在交互终端里让用户亲手输入密码，不是交互终端时只加连接、之后在界面里填写。
+- 数据库连接只能用用户在 DBDraft 界面里勾选过“允许命令行使用”、并在本机保存了密码的；命令行不能自己开启授权，不接受用参数或配置文件传入密码，桌面版也不接受环境变量里的密码。`conn add`、`conn password`、`new --conn-file` 只在交互终端里让用户亲手输入密码，不是交互终端时只加连接、之后在界面里填写。
+- Linux 服务器版没有界面：“允许命令行使用”由用户在交互终端里执行 `dbdraft conn allow <连接名>` 并输入连接名确认，脚本和 Agent 不能代为确认；密码用 `dbdraft conn password <连接名>` 加密保存，或由用户设置环境变量 `DBDRAFT_PASSWORD_<连接标识>`（变量名见 `dbdraft info` 里的 passwordEnv）。
 - `new --from-conn --project <旧项目>` 复制连接时，密码和仍有效的“允许命令行使用”一起复制，“允许 AI 使用”不复制。
 - `diff` 只输出增量 DDL，不执行；其中的 DROP 语句只保留为注释。
 - `query` 一次只执行一条只读语句（SELECT、SHOW、DESCRIBE、不带 ANALYZE 的 EXPLAIN 等），任何连接都不执行写语句和 DDL，并按只读会话执行；默认最多返回 1000 行，全部结果用 --out 导出到文件。每次执行都会记进项目的执行历史，标注“命令行”。
@@ -48,7 +49,7 @@
 | [`query`](#query) | 在真实库上执行一条只读查询（任何连接都不执行写语句）；--out 把全部结果导出到文件 |
 | [`explain`](#explain) | 看一条语句在真实库上的执行计划（不带 ANALYZE，不执行语句）；写语句也只看计划，ClickHouse 只能看查询 |
 | [`new`](#new) | 新建项目：空白、从建表语句（--from-ddl）或从数据库读结构（--from-conn） |
-| [`conn`](#conn) | 管理项目里的连接。conn add：加一个连接，密码只能在终端里输入；加好后要在 DBDraft 里勾选“允许命令行使用” |
+| [`conn`](#conn) | 管理项目里的连接。conn add：加一个连接，密码只能在终端里输入；conn password：在终端里输入并加密保存密码；服务器版用 conn allow、conn deny 开启或关闭“允许命令行使用”（要在终端里确认），桌面版在 DBDraft 里勾选 |
 | [`open`](#open) | 用 DBDraft 图形界面打开项目（已经开着时在现有窗口里打开） |
 | [`agent-init`](#agent-init) | 在项目所在目录的 AGENTS.md 里写入 DBDraft 段落（项目文件、数据库类型、业务域、连接名），让在这个目录工作的 Agent 知道怎么用 DBDraft；原有内容不变，重复执行只更新这一段 |
 | [`mcp`](#mcp) | 以 MCP 服务运行（标准输入输出），给 Cursor、Claude Code 等 Agent 调用；工具：get_diagram_overview、get_tables、search_schema、search_memory、get_rules、list_connections、get_db_schema、run_query、explain_query、export_query、compare_db、export_ddl、export_dict、new_project、open_project |
@@ -378,17 +379,18 @@ dbdraft new 新订单.dbm --from-conn 测试库 --conn-file 连接.ini
 
 ### conn
 
-管理项目里的连接。conn add：加一个连接，密码只能在终端里输入；加好后要在 DBDraft 里勾选“允许命令行使用”
+管理项目里的连接。conn add：加一个连接，密码只能在终端里输入；conn password：在终端里输入并加密保存密码；服务器版用 conn allow、conn deny 开启或关闭“允许命令行使用”（要在终端里确认），桌面版在 DBDraft 里勾选
 
 ```text
-dbdraft conn <子命令> [选项] [--project <项目.dbm>]
+dbdraft conn <子命令> [连接名] [选项] [--project <项目.dbm>]
 ```
 
 需要项目文件：不写 `--project` 时使用当前目录里唯一的 `.dbm`。
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
-| `子命令` | 是 | 目前只有 add |
+| `子命令` | 是 | add、password、allow（只有服务器版）、deny（只有服务器版） |
+| `连接名` | 否 | password、allow、deny 要操作的连接 |
 
 | 选项 | 说明 |
 | --- | --- |
@@ -409,6 +411,8 @@ dbdraft conn <子命令> [选项] [--project <项目.dbm>]
 ```bash
 dbdraft conn add --name 测试库 --host 10.0.0.1 --user reader --database risk --env test --project 订单.dbm
 dbdraft conn add --conn-file 连接.ini --name 测试库
+dbdraft conn password 测试库 --project 订单.dbm
+dbdraft conn allow 测试库 --project 订单.dbm
 ```
 
 ### open

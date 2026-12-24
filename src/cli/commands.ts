@@ -106,7 +106,7 @@ const info: CliCommand = {
             `连接：${connections.length ? '' : '无'}`,
             ...connections.map(
                 (c) =>
-                    `  ${c.name}（${ENV_LABEL[c.env] ?? c.env}${c.readOnly ? '，只读' : ''}）${connectionTarget(c)}  ${connectionProblem(c) ?? '命令行可用'}`
+                    `  ${c.name}（${ENV_LABEL[c.env] ?? c.env}${c.readOnly ? '，只读' : ''}）${connectionTarget(c)}  ${connectionProblem(c, host) ?? '命令行可用'}`
             ),
             `库表地图：${data.ai.schemaMapEntries} 张表${data.ai.domains.length ? `，业务域 ${data.ai.domains.join('、')}` : ''}`,
         ].filter(Boolean);

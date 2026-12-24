@@ -39,6 +39,8 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 | `query "<SQL>" --conn <连接名>` | 执行一条只读查询；`--out` 把全部结果导出到文件（.csv、.xlsx、.json、.jsonl、.md、.sql）                                                           |
 | `new <文件.dbm>`                | 新建项目：空白、从建表语句（`--from-ddl`）或从数据库读结构（`--from-conn`）                                                                       |
 | `conn add`                      | 给项目加一个连接，密码在终端里输入                                                                                                                |
+| `conn password <连接名>`        | 在终端里输入连接的密码（不回显），加密保存在本机；经跳板机的连接接着输入跳板机密码或私钥口令                                                      |
+| `conn allow`、`conn deny`       | 服务器版开启、关闭连接的“允许命令行使用”，开启要在终端里输入连接名确认；桌面版在界面里勾选，见下文“服务器版（Linux）”                             |
 | `open <文件.dbm>`               | 用 DBDraft 界面打开项目                                                                                                                           |
 | `agent-init`                    | 在项目所在目录的 `AGENTS.md` 里写入 DBDraft 段落（项目文件、数据库类型、业务域、连接名），让 Agent 知道怎么用；原有内容不变，再次执行只更新这一段 |
 | `skill`                         | 输出给 Agent 工具用的 Skill（SKILL.md）                                                                                                           |
@@ -51,10 +53,33 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 
 - 只能用在 DBDraft 里勾选了“允许命令行使用”、并在本机保存了密码的连接（见 [数据库连接 · 允许 AI 和命令行使用](./connections.md#允许-ai-和命令行使用)）。命令行不能自己开启授权。
 - 经跳板机的连接也能用：跳板机密码或私钥口令同样用本机保存的；跳板机的指纹要先在 DBDraft 里连一次确认过，命令行不弹确认，没确认过或指纹变了都拒绝连接（见 [数据库连接 · SSH 隧道](./connections.md#ssh-隧道跳板机)）。
-- 不接受用参数、环境变量或配置文件传密码。`conn add`、`new --conn-file` 只在终端里让你亲手输入（不回显）。
+- 不接受用参数或配置文件传密码，桌面版也不接受环境变量里的密码。`conn add`、`conn password`、`new --conn-file` 只在终端里让你亲手输入（不回显）。
 - `query` 在任何连接上都只执行只读语句，一次一条；写语句和 DDL 被拒绝。每次执行都记进项目的执行历史（标注“命令行”）和本机的执行日志（发起方为“命令行”，经 MCP 调用时为“MCP”），不记录结果数据。
 - 只有 `new`、`conn add` 会写项目文件；项目正在界面里打开时拒绝写入。`--out` 遇到同名文件要加 `--force` 才覆盖。
 - 按 Ctrl+C 或直接关掉终端时，正在执行的查询会在数据库里取消。
+
+## 服务器版（Linux）
+
+3.1 中加入。没有图形界面的 Linux 服务器上用的命令行，自带 Node，不依赖 DBDraft 桌面程序。命令、输出和 MCP 工具与桌面版相同。
+
+| 系统                         | 安装包                                                           |
+| ---------------------------- | ---------------------------------------------------------------- |
+| CentOS Stream 8、9，Rocky 8+ | `sudo rpm -i dbdraft-<版本>-1.x86_64.rpm`                        |
+| Ubuntu 20.04+                | `sudo dpkg -i dbdraft_<版本>-1_amd64.deb`                        |
+| 其他 x86_64、glibc 2.28+     | 解压 `dbdraft-<版本>-linux-x64.tar.gz`，运行其中的 `bin/dbdraft` |
+
+- `.rpm`、`.deb` 装到 `/opt/dbdraft`，命令是 `/usr/bin/dbdraft`。CentOS 7 的 glibc 太旧，不支持。
+- 安装包在 GitHub Releases 的版本附件里。
+- 配置和数据在 `~/.config/dbdraft`（可用环境变量 `DBDRAFT_HOME` 改），目录只有本用户能进；执行历史和执行日志也在这里。
+
+和桌面版的区别是授权和密码都在终端里完成：
+
+1. 授权：`dbdraft conn allow <连接名> --project <项目.dbm>`，显示连接的环境、地址和用户，要输入连接名确认。不是交互终端（脚本、Agent）时拒绝，不能用参数一步完成。连接的地址、用户或库改了以后授权失效，要重新确认。`dbdraft conn deny <连接名>` 取消授权。
+2. 密码，任选一种：
+    - `dbdraft conn password <连接名>`：在终端里输入，用 AES-256-GCM 加密保存在 `~/.config/dbdraft/connection-secrets.json`。密钥是第一次使用时随机生成的 `~/.config/dbdraft/secret.key`，两个文件都只有本用户能读写。
+    - 环境变量 `DBDRAFT_PASSWORD_<连接标识>`（跳板机密码或私钥口令用 `DBDRAFT_SSH_SECRET_<连接标识>`），变量名见 `dbdraft info` 输出里的 `passwordEnv`。环境变量优先于保存的密码。
+3. 第一次连接某台跳板机时，要在交互终端里执行一次用到这个连接的命令（如 `dbdraft schema --conn <连接名>`），核对指纹后输入 `yes` 信任；之后不再询问，指纹变了拒绝连接。
+4. `open` 不可用（没有界面）；项目文件可以在桌面版里编辑好再复制到服务器。
 
 ## 在 Agent 工具里使用（MCP）
 

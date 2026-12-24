@@ -86,9 +86,23 @@ export const projectConnections = (host: CliHost, project: LoadedProject) => {
             passwordSaved,
             ...(s?.stale ? { grantStale: true } : {}),
             usable: allowCli && passwordSaved && sshReady,
+            // 服务器版可以用环境变量提供密码，告诉用户变量名。
+            ...(host.edition === 'server' &&
+            !isFileDatabase(file.diagram.databaseType)
+                ? {
+                      passwordEnv: secretEnvName(c.id, 'password'),
+                      ...(c.ssh?.host
+                          ? { sshSecretEnv: secretEnvName(c.id, 'ssh') }
+                          : {}),
+                  }
+                : {}),
         };
     });
 };
+
+/** 服务器版从环境变量取密码时的变量名：DBDRAFT_PASSWORD_<连接标识>、DBDRAFT_SSH_SECRET_<连接标识>。 */
+export const secretEnvName = (id: string, kind: 'password' | 'ssh') =>
+    `${kind === 'ssh' ? 'DBDRAFT_SSH_SECRET' : 'DBDRAFT_PASSWORD'}_${String(id).replace(/[^A-Za-z0-9_]/g, '_')}`;
 
 export type ProjectConnectionInfo = ReturnType<
     typeof projectConnections
@@ -124,19 +138,35 @@ export const requireConnection = (
         );
     }
     const connection = project.file.connections[index];
-    const problem = connectionProblem(projectConnections(host, project)[index]);
+    const problem = connectionProblem(
+        projectConnections(host, project)[index],
+        host
+    );
     if (problem) {
         throw new CliError(`连接「${connection.name}」${problem}`, EXIT.DENIED);
     }
     return connection;
 };
 
-/** 连接不可用时给人看的原因。 */
-export const connectionProblem = (c: ProjectConnectionInfo) =>
-    c.grantStale
+/** 连接不可用时给人看的原因；服务器版没有界面，提示用 conn allow、conn password 或环境变量。 */
+export const connectionProblem = (
+    c: ProjectConnectionInfo,
+    host?: Pick<CliHost, 'edition'>
+) => {
+    if (host?.edition === 'server') {
+        return c.grantStale
+            ? `在授权后被改过，需要重新执行 dbdraft conn allow ${c.name}`
+            : !c.allowCli
+              ? `没有允许命令行使用，请执行 dbdraft conn allow ${c.name}`
+              : !c.passwordSaved
+                ? `本机没有保存密码，请执行 dbdraft conn password ${c.name}，或设置环境变量 ${c.passwordEnv}`
+                : undefined;
+    }
+    return c.grantStale
         ? '在授权后被改过，需要在 DBDraft 里重新勾选“允许命令行使用”'
         : !c.allowCli
           ? '没有在 DBDraft 里勾选“允许命令行使用”'
           : !c.passwordSaved
             ? '本机没有保存密码，请在 DBDraft 里填写'
             : undefined;
+};
