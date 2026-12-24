@@ -37,6 +37,7 @@ const run = (command, args, options = {}) => {
 };
 
 // 和桌面版主进程相同的外部依赖和替身；electron 只在桌面版的代码路径里按需加载，服务器版不会走到。
+// *.node：Linux 上 npm ci 会编译 ssh2 可选的原生加速模块，不打包，ssh2 找不到时用纯 JS 实现。
 const nodeBundle = {
     bundle: true,
     platform: 'node',
@@ -44,7 +45,13 @@ const nodeBundle = {
     target: 'node24',
     legalComments: 'none',
     logLevel: 'error',
-    external: ['electron', 'pg-native', 'cloudflare:sockets', 'cpu-features'],
+    external: [
+        'electron',
+        'pg-native',
+        'cloudflare:sockets',
+        'cpu-features',
+        '*.node',
+    ],
     alias: {
         '@azure/identity': './electron/db/drivers/azure-stub.cjs',
         '@azure/keyvault-keys': './electron/db/drivers/azure-stub.cjs',
