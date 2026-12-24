@@ -1,5 +1,5 @@
 # 服务器版命令行的 .rpm、.deb：装到 /opt/dbdraft，/usr/bin/dbdraft 指向启动脚本。
-# 由 scripts/build-server-cli.mjs --package 调用，DBDRAFT_VERSION、DBDRAFT_SERVER_DIR 由它设置。
+# 由 scripts/build-server-cli.mjs --package 调用，${DBDRAFT_VERSION}、${DBDRAFT_SERVER_DIR} 由它替换。
 name: dbdraft
 arch: amd64
 platform: linux

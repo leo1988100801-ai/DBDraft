@@ -168,26 +168,29 @@ function packageAll() {
         console.warn('没有找到 nfpm，跳过 .rpm、.deb');
         return;
     }
-    const env = {
-        ...process.env,
-        // nfpm 按语义化版本拆出预发布部分（如 3.1.0-beta.1），rpm、deb 各自转换。
-        DBDRAFT_VERSION: version,
-        DBDRAFT_SERVER_DIR: out,
-    };
-    for (const packager of ['rpm', 'deb']) {
-        run(
-            'nfpm',
-            [
-                'package',
-                '--config',
+    // nfpm 不展开 contents 里的环境变量，这里直接替换后写一份配置。
+    // 版本按语义化版本写（如 3.1.0-beta.1），nfpm 拆出预发布部分，rpm、deb 各自转换。
+    const config = path.join(outRoot, 'nfpm.yaml');
+    fs.writeFileSync(
+        config,
+        fs
+            .readFileSync(
                 path.join(root, 'scripts/server-cli/nfpm.yaml'),
-                '--packager',
-                packager,
-                '--target',
-                outRoot,
-            ],
-            { env }
-        );
+                'utf8'
+            )
+            .replaceAll('${DBDRAFT_VERSION}', version)
+            .replaceAll('${DBDRAFT_SERVER_DIR}', out)
+    );
+    for (const packager of ['rpm', 'deb']) {
+        run('nfpm', [
+            'package',
+            '--config',
+            config,
+            '--packager',
+            packager,
+            '--target',
+            outRoot,
+        ]);
     }
 }
 
