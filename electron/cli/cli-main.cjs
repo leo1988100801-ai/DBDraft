@@ -133,6 +133,14 @@ function runCliMode(args) {
             const core = require(path.join(__dirname, 'cli-core.cjs'));
             pruneLog();
             if (isMcp(args)) {
+                if (args.includes('--http')) {
+                    await write(
+                        process.stderr,
+                        '错误：桌面版不提供 HTTP 方式的 MCP 服务，请在服务器上安装服务器版命令行后运行 dbdraft mcp --http\n'
+                    );
+                    exitCode = 2;
+                    return;
+                }
                 exitCode = await serveMcp(
                     core,
                     args.slice(1),

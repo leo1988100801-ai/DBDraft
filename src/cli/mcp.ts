@@ -28,6 +28,8 @@ interface McpToolContext {
     run: RunCli;
     /** 本次调用用的项目文件（完整路径）；没有时为 undefined。 */
     project?: string;
+    /** 远程方式（--dir）：Agent 用项目名访问开放目录里的项目，不能读写服务器上的其他文件。 */
+    remote?: boolean;
 }
 
 interface McpTool {
@@ -80,7 +82,9 @@ const withProject = (
 const needProject = (ctx: McpToolContext) => {
     if (!ctx.project) {
         throw new CliError(
-            '请传 project（.dbm 文件的路径），或在启动 dbdraft mcp 时用 --project 指定',
+            ctx.remote
+                ? '请传 project（项目名，见 list_projects）'
+                : '请传 project（.dbm 文件的路径），或在启动 dbdraft mcp 时用 --project 指定',
             EXIT.USAGE
         );
     }
@@ -646,48 +650,268 @@ export interface McpSession {
 
 const dirOf = (host: CliHost, file: string) => host.resolvePath(file, '..');
 
-/** 解析 dbdraft mcp 的参数，检查 --project，返回处理消息的会话。参数有误时抛出 CliError。 */
-export const createMcpSession = (
-    args: string[],
-    host: CliHost,
-    run: RunCli
-): McpSession => {
-    const { options, positionals } = parseArgs(args, [
-        { name: 'project', value: '<项目.dbm>', description: '' },
-    ]);
+export const MCP_DEFAULT_PORT = 8765;
+
+/** dbdraft mcp 的选项，也用于生成帮助和调用文档。 */
+export const MCP_OPTIONS = [
+    {
+        name: 'project',
+        value: '<项目.dbm>',
+        description: '默认项目，之后的调用可以不传 project（标准输入输出方式）',
+    },
+    {
+        name: 'http',
+        description:
+            '以 HTTP 方式提供服务（MCP 标准的 Streamable HTTP，地址 /mcp），必须设置访问令牌并用 --dir 指定项目目录',
+    },
+    {
+        name: 'dir',
+        value: '<目录>',
+        description:
+            '只开放这个目录里的项目，Agent 用项目名访问；不能读写服务器上的其他文件',
+    },
+    {
+        name: 'host',
+        value: '<地址>',
+        description: 'HTTP 监听地址，默认 127.0.0.1（只有本机能访问）',
+    },
+    {
+        name: 'port',
+        value: '<端口>',
+        description: `HTTP 端口，默认 ${MCP_DEFAULT_PORT}`,
+    },
+    {
+        name: 'token-file',
+        value: '<文件>',
+        description:
+            '访问令牌文件（第一行是令牌）；不写时读环境变量 DBDRAFT_MCP_TOKEN_FILE 指定的文件或 DBDRAFT_MCP_TOKEN。令牌不能写在参数里',
+    },
+];
+
+export interface McpOptions {
+    /** 默认项目的完整路径 */
+    project?: string;
+    /** 开放的项目目录（完整路径）；设置后进入远程方式 */
+    dir?: string;
+    http?: { host: string; port: number; tokenFile?: string };
+}
+
+/** 解析并检查 dbdraft mcp 的参数。参数有误时抛出 CliError。 */
+export const parseMcpArgs = (args: string[], host: CliHost): McpOptions => {
+    const { options, positionals } = parseArgs(args, MCP_OPTIONS);
     if (positionals.length) {
         throw new CliError(
             `dbdraft mcp 不接受参数：${positionals.join(' ')}`,
             EXIT.USAGE
         );
     }
-    let defaultProject: string | undefined;
+    const result: McpOptions = {};
     if (typeof options.project === 'string') {
-        defaultProject = host.resolvePath(host.cwd, options.project);
-        if (!host.exists(defaultProject)) {
-            throw new CliError(`找不到项目文件：${defaultProject}`, EXIT.USAGE);
+        result.project = host.resolvePath(host.cwd, options.project);
+        if (!host.exists(result.project)) {
+            throw new CliError(`找不到项目文件：${result.project}`, EXIT.USAGE);
         }
     }
+    if (typeof options.dir === 'string') {
+        if (result.project) {
+            throw new CliError('--dir 和 --project 只能用一个', EXIT.USAGE);
+        }
+        result.dir = host.resolvePath(host.cwd, options.dir);
+        if (!host.exists(result.dir)) {
+            throw new CliError(`找不到项目目录：${result.dir}`, EXIT.USAGE);
+        }
+    }
+    const httpOnly = ['host', 'port', 'token-file'].filter(
+        (name) => options[name] !== undefined
+    );
+    if (!options.http) {
+        if (httpOnly.length) {
+            throw new CliError(
+                `--${httpOnly[0]} 要和 --http 一起用`,
+                EXIT.USAGE
+            );
+        }
+        return result;
+    }
+    if (!result.dir) {
+        throw new CliError(
+            'HTTP 方式要用 --dir 指定开放的项目目录，Agent 只能访问这个目录里的项目',
+            EXIT.USAGE
+        );
+    }
+    const port =
+        options.port === undefined ? MCP_DEFAULT_PORT : Number(options.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new CliError('--port 要写 1 到 65535 之间的整数', EXIT.USAGE);
+    }
+    result.http = {
+        host: typeof options.host === 'string' ? options.host : '127.0.0.1',
+        port,
+        ...(typeof options['token-file'] === 'string'
+            ? {
+                  tokenFile: host.resolvePath(host.cwd, options['token-file']),
+              }
+            : {}),
+    };
+    return result;
+};
+
+const remoteProjectArg = {
+    type: 'string',
+    description: '项目名，见 list_projects',
+};
+
+/** 远程方式下去掉的工具：写服务器上的文件、读任意路径或打开界面。 */
+const REMOTE_HIDDEN = new Set([
+    'export_query',
+    'export_dict',
+    'new_project',
+    'open_project',
+]);
+
+/** 远程方式下的工具：project 改为项目名，去掉写文件的 out 和 force，剩下的都只读。 */
+const remoteTool = (tool: McpTool): McpTool => {
+    const schema = tool.inputSchema as {
+        properties?: Record<string, unknown>;
+    };
+    const properties = Object.fromEntries(
+        Object.entries(schema.properties ?? {})
+            .filter(([key]) => key !== 'out' && key !== 'force')
+            .map(([key, value]) => [
+                key,
+                key === 'project' ? remoteProjectArg : value,
+            ])
+    );
+    return {
+        ...tool,
+        inputSchema: { ...schema, properties },
+        readOnly: true,
+        call: (input, ctx) => {
+            if (text(input.out)) {
+                throw new CliError(
+                    '远程方式不能把结果写到服务器上的文件，请去掉 out，结果在返回内容里',
+                    EXIT.USAGE
+                );
+            }
+            return tool.call(input, ctx);
+        },
+    };
+};
+
+const LIST_PROJECTS = {
+    name: 'list_projects',
+    title: '项目列表',
+    description:
+        '列出服务端开放的 DBDraft 项目：name（调用其他工具时作为 project 传入）、项目名、数据库类型、表数量。',
+};
+
+const listProjectsTool = (dir: string): McpTool => ({
+    ...LIST_PROJECTS,
+    inputSchema: { type: 'object', properties: {} },
+    readOnly: true,
+    call: async (_input, ctx) => {
+        const projects = ctx.host
+            .listDir(dir)
+            .filter((f) => f.toLowerCase().endsWith('.dbm'))
+            .sort()
+            .map((f) => {
+                const name = f.slice(0, -4);
+                try {
+                    const { file } = loadProject(
+                        ctx.host,
+                        ctx.host.resolvePath(dir, f)
+                    );
+                    return {
+                        name,
+                        project: file.name,
+                        databaseType: file.diagram.databaseType,
+                        tableCount: (file.diagram.tables ?? []).filter(
+                            (t) => !t.isView
+                        ).length,
+                    };
+                } catch {
+                    return { name, error: '项目文件读取失败' };
+                }
+            });
+        return { text: JSON.stringify({ projects }) };
+    },
+});
+
+/** 远程方式：project 只能是开放目录里的项目名，不能是路径。 */
+const remoteProjectFile = (host: CliHost, dir: string, name: string) => {
+    if (/[\\/]/.test(name) || name.startsWith('.') || name.includes(':')) {
+        throw new CliError(
+            'project 只能写项目名（见 list_projects），不能写路径',
+            EXIT.USAGE
+        );
+    }
+    const file = host.resolvePath(
+        dir,
+        /\.dbm$/i.test(name) ? name : `${name}.dbm`
+    );
+    if (!host.exists(file)) {
+        throw new CliError(
+            `没有名为「${name}」的项目，可用的项目见 list_projects`,
+            EXIT.USAGE
+        );
+    }
+    return file;
+};
+
+const REMOTE_INSTRUCTIONS =
+    '这是远程 DBDraft 服务：先用 list_projects 看有哪些项目，之后每次调用传 project 为项目名；不能导出文件、新建项目或打开界面，结果都在返回内容里。';
+
+/** 给调用文档用的远程方式说明。 */
+export const MCP_REMOTE_SPEC = {
+    listProjects: LIST_PROJECTS,
+    hidden: [...REMOTE_HIDDEN],
+    instructions: REMOTE_INSTRUCTIONS,
+};
+
+/** 解析 dbdraft mcp 的参数，检查 --project，返回处理消息的会话。参数有误时抛出 CliError。 */
+export const createMcpSession = (
+    args: string[],
+    host: CliHost,
+    run: RunCli
+): McpSession => {
+    const { project: defaultProject, dir } = parseMcpArgs(args, host);
+    const remote = !!dir;
+    const tools = dir
+        ? [
+              listProjectsTool(dir),
+              ...TOOLS.filter((t) => !REMOTE_HIDDEN.has(t.name)).map(
+                  remoteTool
+              ),
+          ]
+        : TOOLS;
     const base: CliHost = defaultProject
         ? { ...host, cwd: dirOf(host, defaultProject) }
         : host;
 
     const callTool = async (params: Record<string, unknown> | undefined) => {
-        const tool = TOOLS.find((t) => t.name === params?.name);
+        const tool = tools.find((t) => t.name === params?.name);
         if (!tool) return undefined;
         const input =
             params?.arguments && typeof params.arguments === 'object'
                 ? (params.arguments as Input)
                 : {};
-        const project = text(input.project)
-            ? base.resolvePath(base.cwd, text(input.project))
-            : defaultProject;
-        const callHost =
-            !defaultProject && project
-                ? { ...host, cwd: dirOf(host, project) }
-                : base;
         try {
-            return await tool.call(input, { host: callHost, run, project });
+            const name = text(input.project);
+            const project = !name
+                ? defaultProject
+                : dir
+                  ? remoteProjectFile(host, dir, name)
+                  : base.resolvePath(base.cwd, name);
+            const callHost =
+                !defaultProject && project
+                    ? { ...host, cwd: dirOf(host, project) }
+                    : base;
+            return await tool.call(input, {
+                host: callHost,
+                run,
+                project,
+                remote,
+            });
         } catch (error) {
             return {
                 text: error instanceof Error ? error.message : String(error),
@@ -738,14 +962,16 @@ export const createMcpSession = (
                         title: 'DBDraft',
                         version: host.version,
                     },
-                    instructions: MCP_INSTRUCTIONS,
+                    instructions: remote
+                        ? `${MCP_INSTRUCTIONS}\n${REMOTE_INSTRUCTIONS}`
+                        : MCP_INSTRUCTIONS,
                 });
             }
             case 'ping':
                 return reply({});
             case 'tools/list':
                 return reply({
-                    tools: TOOLS.map((t) => ({
+                    tools: tools.map((t) => ({
                         name: t.name,
                         title: t.title,
                         description: t.description,
@@ -759,7 +985,7 @@ export const createMcpSession = (
                     })),
                 });
             case 'tools/call': {
-                if (!TOOLS.some((t) => t.name === params?.name)) {
+                if (!tools.some((t) => t.name === params?.name)) {
                     return fail(-32602, `未知工具：${String(params?.name)}`);
                 }
                 const job = queue.then(async () => {

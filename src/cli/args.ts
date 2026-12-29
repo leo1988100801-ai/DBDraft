@@ -30,6 +30,7 @@ export interface ParsedArgs {
 }
 
 const PASSWORD_OPTION = /^(password|passwd|pwd|pass|secret)$/i;
+const TOKEN_OPTION = /^(token|api-key|access-token|bearer)$/i;
 
 /** 按选项定义解析参数：支持 `--name value`、`--name=value` 和开关。 */
 export const parseArgs = (argv: string[], defs: CliOptionDef[]): ParsedArgs => {
@@ -49,6 +50,12 @@ export const parseArgs = (argv: string[], defs: CliOptionDef[]): ParsedArgs => {
         const eq = token.indexOf('=');
         const name = token.slice(2, eq < 0 ? undefined : eq);
         const def = byName.get(name);
+        if (!def && TOKEN_OPTION.test(name)) {
+            throw new CliError(
+                `不支持用参数传访问令牌（--${name}），参数会留在命令历史和进程列表里。请用 --token-file 或环境变量 DBDRAFT_MCP_TOKEN`,
+                EXIT.USAGE
+            );
+        }
         if (!def && PASSWORD_OPTION.test(name)) {
             throw new CliError(
                 `不支持用参数传密码（--${name}）。密码在 DBDraft 的连接设置里填写，或在 conn add、new --conn-file 时于终端里输入`,

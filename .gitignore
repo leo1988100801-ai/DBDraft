@@ -34,3 +34,7 @@ release-*
 *.biaomo
 *.chartdb
 .env.desktop
+# 远程 MCP 部署时放在示例目录里的令牌、证书和项目
+deploy/server/token
+deploy/server/certs/
+deploy/server/projects/

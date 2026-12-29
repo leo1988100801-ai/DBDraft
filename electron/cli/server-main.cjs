@@ -21,6 +21,7 @@ const {
     write,
     cancelRunning,
 } = require('./cli-host.cjs');
+const { serveMcpHttp } = require('./mcp-http.cjs');
 
 /* global __DBDRAFT_VERSION__ */
 const VERSION =
@@ -193,7 +194,22 @@ async function main(args) {
     envName = core.secretEnvName;
     pruneLog();
     if (mcp) {
-        return serveMcp(core, args.slice(1), hostFor('mcp'), mcpReader());
+        const mcpArgs = args.slice(1);
+        const options = core.mcpOptions(mcpArgs, hostFor('mcp'));
+        if (options.http) {
+            return serveMcpHttp({
+                options,
+                version: VERSION,
+                newSession: () => {
+                    const host = hostFor('mcp');
+                    host.cancelRunning = () => {
+                        cancelRunning().catch(() => {});
+                    };
+                    return core.startMcp(mcpArgs, host);
+                },
+            });
+        }
+        return serveMcp(core, mcpArgs, hostFor('mcp'), mcpReader());
     }
     listenForInterrupt();
     const result = await core.runCli(args, hostFor('cli'));
@@ -208,7 +224,7 @@ main(process.argv.slice(2))
             process.stderr,
             `错误：${error?.message ?? String(error)}\n`
         );
-        return 1;
+        return typeof error?.code === 'number' ? error.code : 1;
     })
     .then(async (code) => {
         await closeAllSessions().catch(() => {});

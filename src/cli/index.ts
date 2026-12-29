@@ -19,7 +19,12 @@ import {
     WORKFLOW,
 } from './help';
 import type { CliHost } from './host';
-import { createMcpSession, MCP_TOOL_NAMES } from './mcp';
+import {
+    createMcpSession,
+    MCP_OPTIONS,
+    MCP_TOOL_NAMES,
+    parseMcpArgs,
+} from './mcp';
 import { loadProject, projectConnections, type LoadedProject } from './project';
 import { renderCliReference, renderMcpReference } from './reference';
 
@@ -124,12 +129,15 @@ const help: CliCommand = {
 
 const mcp: CliCommand = {
     name: 'mcp',
-    summary: `以 MCP 服务运行（标准输入输出），给 Cursor、Claude Code 等 Agent 调用；工具：${MCP_TOOL_NAMES.join('、')}`,
+    summary: `以 MCP 服务运行（标准输入输出；--http 时为 HTTP 方式，给远程的 Agent 用），给 Cursor、Claude Code 等 Agent 调用；工具：${MCP_TOOL_NAMES.join('、')}`,
+    options: MCP_OPTIONS.filter((o) => o.name !== 'project'),
     project: true,
     output: 'MCP 协议消息（JSON-RPC），不是命令输出',
     examples: [
         'dbdraft mcp --project D:/项目/订单.dbm',
         'Cursor 的 .cursor/mcp.json：{ "mcpServers": { "dbdraft": { "command": "dbdraft", "args": ["mcp", "--project", "D:/项目/订单.dbm"] } } }',
+        'DBDRAFT_MCP_TOKEN=<令牌> dbdraft mcp --http --dir /srv/dbdraft/projects --port 8765',
+        '远程时 Cursor 的 .cursor/mcp.json：{ "mcpServers": { "dbdraft": { "url": "https://<服务器域名>/mcp", "headers": { "Authorization": "Bearer ${env:DBDRAFT_MCP_TOKEN}" } } } }',
     ],
     run: () => {
         throw new CliError(
@@ -169,6 +177,10 @@ const render = (output: CliOutput, format: string) => {
 /** dbdraft mcp 的会话：工具最终都转成 runCli 执行。参数有误时抛出 CliError。 */
 export const startMcp = (args: string[], host: CliHost) =>
     createMcpSession(args, host, runCli);
+
+/** dbdraft mcp 的参数（主机据此决定用标准输入输出还是 HTTP）。参数有误时抛出 CliError。 */
+export const mcpOptions = (args: string[], host: CliHost) =>
+    parseMcpArgs(args, host);
 
 /** 执行一条命令，返回要写到标准输出、标准错误的内容和退出码。 */
 export const runCli = async (

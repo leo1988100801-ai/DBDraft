@@ -8,8 +8,14 @@ import {
     type ProjectFile,
 } from '@/lib/desktop/project/project-file';
 import { parseArgs, CliError } from '../args';
-import { runCli, secretEnvName, startMcp, type CliHost } from '../index';
-import { MCP_TOOL_NAMES } from '../mcp';
+import {
+    mcpOptions,
+    runCli,
+    secretEnvName,
+    startMcp,
+    type CliHost,
+} from '../index';
+import { MCP_DEFAULT_PORT, MCP_TOOL_NAMES } from '../mcp';
 import { runAiTool } from '@/lib/ai/ai-tools';
 import { importSql } from '../sql-import-entry';
 import { parseProject } from '@/lib/desktop/project/project-file';
@@ -1710,5 +1716,171 @@ describe('dbdraft mcp', () => {
         expect(await pending).toBeNull();
         expect(cancelled).toBe(1);
         expect((await request(s, 'ping')).result).toEqual({});
+    });
+
+    describe('远程方式（--dir）', () => {
+        const remoteFiles = () => ({
+            ...files(),
+            'd:/srv/权限.dbm': serializeProject(makeProject()),
+            'd:/srv/坏.dbm': '{',
+            'd:/srv/说明.txt': 'x',
+        });
+        const remoteHost = (f: Record<string, string> = remoteFiles()) => {
+            const h = host(f, 'd:/other');
+            h.exists = (file) =>
+                file in f ||
+                Object.keys(f).some((k) => k.startsWith(`${file}/`));
+            return h;
+        };
+        const remote = () => startMcp(['--dir', 'd:/srv'], remoteHost());
+
+        it('参数：--http 要配 --dir，HTTP 选项要配 --http，令牌不能写在参数里', () => {
+            const h = remoteHost();
+            expect(mcpOptions(['--http', '--dir', 'd:/srv'], h)).toEqual({
+                dir: 'd:/srv',
+                http: { host: '127.0.0.1', port: MCP_DEFAULT_PORT },
+            });
+            expect(
+                mcpOptions(
+                    [
+                        '--http',
+                        '--dir',
+                        'd:/srv',
+                        '--host',
+                        '0.0.0.0',
+                        '--port',
+                        '9000',
+                        '--token-file',
+                        'token.txt',
+                    ],
+                    h
+                ).http
+            ).toEqual({
+                host: '0.0.0.0',
+                port: 9000,
+                tokenFile: 'd:/other/token.txt',
+            });
+            expect(() => mcpOptions(['--http'], h)).toThrow(/--dir/);
+            expect(() => mcpOptions(['--port', '9000'], h)).toThrow(
+                /--port 要和 --http 一起用/
+            );
+            expect(() =>
+                mcpOptions(['--http', '--dir', 'd:/srv', '--port', '0'], h)
+            ).toThrow(/1 到 65535/);
+            expect(() => mcpOptions(['--dir', 'd:/没有'], h)).toThrow(
+                /找不到项目目录/
+            );
+            expect(() =>
+                mcpOptions(
+                    ['--dir', 'd:/srv', '--project', 'd:/work/权限.dbm'],
+                    h
+                )
+            ).toThrow(/只能用一个/);
+            for (const name of ['--token', '--api-key', '--bearer']) {
+                expect(() =>
+                    mcpOptions(['--http', '--dir', 'd:/srv', name, 'abc'], h)
+                ).toThrow(/不支持用参数传访问令牌/);
+            }
+        });
+
+        it('工具列表：多出 list_projects，去掉写文件、新建和打开界面的工具，全部只读', async () => {
+            const s = remote();
+            const init = await request(s, 'initialize', {});
+            expect(String(init.result?.instructions)).toContain(
+                'list_projects'
+            );
+            const tools = (await request(s, 'tools/list')).result?.tools as {
+                name: string;
+                inputSchema: { properties: Record<string, unknown> };
+                annotations: { readOnlyHint: boolean };
+            }[];
+            const names = tools.map((t) => t.name);
+            expect(names[0]).toBe('list_projects');
+            for (const hidden of [
+                'export_query',
+                'export_dict',
+                'new_project',
+                'open_project',
+            ]) {
+                expect(names).not.toContain(hidden);
+            }
+            expect(names).toEqual(
+                expect.arrayContaining([
+                    'run_query',
+                    'export_ddl',
+                    'compare_db',
+                ])
+            );
+            for (const t of tools) {
+                expect(t.inputSchema.properties).not.toHaveProperty('out');
+                expect(t.inputSchema.properties).not.toHaveProperty('force');
+                expect(t.annotations.readOnlyHint).toBe(true);
+            }
+            expect(
+                await request(s, 'tools/call', {
+                    name: 'new_project',
+                    arguments: {},
+                })
+            ).toMatchObject({ error: { code: -32602 } });
+        });
+
+        it('list_projects 只列开放目录里的 .dbm，读不了的标出来', async () => {
+            const { projects } = JSON.parse(
+                (await call(remote(), 'list_projects')).text
+            ) as { projects: Record<string, unknown>[] };
+            expect(projects.map((p) => p.name)).toEqual(['坏', '权限']);
+            expect(projects[0]).toEqual({
+                name: '坏',
+                error: '项目文件读取失败',
+            });
+            expect(projects[1]).toMatchObject({ name: '权限' });
+            expect(projects[1].tableCount).toBeGreaterThan(0);
+        });
+
+        it('project 只能写项目名，不能写路径，也不能写到文件', async () => {
+            const s = remote();
+            const ok = await call(s, 'get_diagram_overview', {
+                project: '权限',
+            });
+            expect(ok.isError).toBe(false);
+            expect(
+                (await call(s, 'get_diagram_overview', { project: '权限.dbm' }))
+                    .isError
+            ).toBe(false);
+            for (const bad of [
+                'd:/work/权限',
+                '../work/权限',
+                '..\\work\\权限',
+                '.hidden',
+                'd:权限',
+            ]) {
+                const r = await call(s, 'get_diagram_overview', {
+                    project: bad,
+                });
+                expect(r).toEqual({
+                    text: 'project 只能写项目名（见 list_projects），不能写路径',
+                    isError: true,
+                });
+            }
+            expect(
+                await call(s, 'get_diagram_overview', { project: '没有' })
+            ).toMatchObject({
+                text: expect.stringContaining('没有名为「没有」的项目'),
+                isError: true,
+            });
+            expect(await call(s, 'get_diagram_overview')).toEqual({
+                text: '请传 project（项目名，见 list_projects）',
+                isError: true,
+            });
+            const out = await call(s, 'export_ddl', {
+                project: '权限',
+                out: 'd:/tmp/x.sql',
+            });
+            expect(out.isError).toBe(true);
+            expect(out.text).toContain('远程方式不能把结果写到服务器上的文件');
+            const ddl = await call(s, 'export_ddl', { project: '权限' });
+            expect(ddl.isError).toBe(false);
+            expect(ddl.text).toMatch(/CREATE TABLE/i);
+        });
     });
 });

@@ -12,6 +12,7 @@
 | [AI 助手](./ai-assistant.md)                       | 开启、配置模型、变更提案、查询数据、截图和文件、项目规范与记忆、对话记录               |
 | [命令行和 MCP](./cli.md)                           | 安装 `dbdraft` 命令、常用命令、安全限制、装到 Cursor、Claude Code、Codex 等 Agent 工具 |
 | [接入 Agent 工具](./agents.md)                     | 各工具的配置位置、手动配置、其他 Agent 的接入方法                                      |
+| [远程 MCP 服务](./remote-mcp.md)                   | `dbdraft mcp --http`：访问令牌、开放目录、Docker 和 Nginx 部署、Agent 里的配置         |
 | [命令行参考](./cli-reference.md)                   | 每条命令的参数、输出、示例和退出码（由命令定义生成）                                   |
 | [MCP 工具参考](./mcp-reference.md)                 | 14 个 MCP 工具的参数和返回内容（由工具定义生成）                                       |
 | [Skill、插件与外部 Agent](./skills-and-plugins.md) | Skill 管理和市场、插件市场、委派外部 Agent                                             |

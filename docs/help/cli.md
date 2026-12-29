@@ -130,6 +130,10 @@ dbdraft <命令> [参数] [--project <项目.dbm>] [--format json|table]
 
 不写 `--project` 时一份配置给所有项目用：Agent 每次调用都要传 `project`（`.dbm` 的绝对路径），`out` 等相对路径按项目文件所在的目录解析。
 
+### 远程 MCP（HTTP）
+
+3.1 中加入。服务器版命令行可以用 `dbdraft mcp --http --dir <项目目录>` 提供 HTTP 方式的 MCP 服务，团队的 Agent 通过 HTTPS 和访问令牌调用，只能访问指定目录里的项目、只读。部署（直接安装、systemd、Docker 和 Nginx）和 Agent 里的配置见 [远程 MCP 服务](./remote-mcp.md)。
+
 MCP 提供 14 个工具（参数见 [MCP 工具参考](./mcp-reference.md)）：
 
 - 读设计：`get_diagram_overview`、`get_tables`、`search_schema`、`search_memory`、`get_rules`，与 DBDraft 内置 AI 的同名工具相同；

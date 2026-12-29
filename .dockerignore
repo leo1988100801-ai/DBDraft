@@ -1,0 +1,9 @@
+.git
+node_modules
+dist
+dist-electron
+release
+release-server
+coverage
+**/*.log
+.env*

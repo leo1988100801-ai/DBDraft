@@ -2,7 +2,7 @@
 
 # MCP 工具参考
 
-`dbdraft mcp` 按 MCP 标准提供工具，通过标准输入输出通信（stdio）。各 Agent 工具的接入方法见 [接入 Agent 工具](./agents.md)。
+`dbdraft mcp` 按 MCP 标准提供工具，本机通过标准输入输出通信（stdio），服务器上也可以用 HTTP 方式给远程的 Agent 用（见[远程方式](#远程方式http)）。各 Agent 工具的接入方法见 [接入 Agent 工具](./agents.md)。
 
 ## 启动
 
@@ -23,6 +23,19 @@
   }
 }
 ```
+
+## 远程方式（HTTP）
+
+服务器上用 `dbdraft mcp --http --dir <项目目录>` 启动（服务器版命令行），按 MCP 标准的 Streamable HTTP 提供服务，地址 `/mcp`，默认只监听 127.0.0.1:8765。部署方法见 [远程 MCP 服务](./remote-mcp.md)。和本机方式的区别：
+
+- 每个请求都要带 `Authorization: Bearer <令牌>`；
+- 多一个 `list_projects`（项目列表）：列出服务端开放的 DBDraft 项目：name（调用其他工具时作为 project 传入）、项目名、数据库类型、表数量。
+- `project` 只能写项目名（不能写路径），只能访问 `--dir` 目录里的项目；
+- 不提供 `export_query`、`export_dict`、`new_project`、`open_project`，其他工具去掉 `out` 和 `force`，结果都在返回内容里，全部只读。
+
+连接时会在服务说明后面加上：
+
+> 这是远程 DBDraft 服务：先用 list_projects 看有哪些项目，之后每次调用传 project 为项目名；不能导出文件、新建项目或打开界面，结果都在返回内容里。
 
 ## 服务说明
 

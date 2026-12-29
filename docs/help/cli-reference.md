@@ -52,7 +52,7 @@
 | [`conn`](#conn) | 管理项目里的连接。conn add：加一个连接，密码只能在终端里输入；conn password：在终端里输入并加密保存密码；服务器版用 conn allow、conn deny 开启或关闭“允许命令行使用”（要在终端里确认），桌面版在 DBDraft 里勾选 |
 | [`open`](#open) | 用 DBDraft 图形界面打开项目（已经开着时在现有窗口里打开） |
 | [`agent-init`](#agent-init) | 在项目所在目录的 AGENTS.md 里写入 DBDraft 段落（项目文件、数据库类型、业务域、连接名），让在这个目录工作的 Agent 知道怎么用 DBDraft；原有内容不变，重复执行只更新这一段 |
-| [`mcp`](#mcp) | 以 MCP 服务运行（标准输入输出），给 Cursor、Claude Code 等 Agent 调用；工具：get_diagram_overview、get_tables、search_schema、search_memory、get_rules、list_connections、get_db_schema、run_query、explain_query、export_query、compare_db、export_ddl、export_dict、new_project、open_project |
+| [`mcp`](#mcp) | 以 MCP 服务运行（标准输入输出；--http 时为 HTTP 方式，给远程的 Agent 用），给 Cursor、Claude Code 等 Agent 调用；工具：get_diagram_overview、get_tables、search_schema、search_memory、get_rules、list_connections、get_db_schema、run_query、explain_query、export_query、compare_db、export_ddl、export_dict、new_project、open_project |
 | [`capabilities`](#capabilities) | 输出 JSON 格式的能力说明：命令、参数、输出格式、限制和当前项目的连接（给 Agent 读） |
 | [`guide`](#guide) | 输出给 Agent 看的使用说明（Markdown）：能做什么、典型流程、限制和示例 |
 | [`skill`](#skill) | 输出给 Cursor 等 Agent 工具用的 Skill（SKILL.md）：什么时候用 DBDraft、怎么找到项目、MCP 工具和命令的对照、限制 |
@@ -455,13 +455,21 @@ dbdraft agent-init --project D:/项目/订单.dbm
 
 ### mcp
 
-以 MCP 服务运行（标准输入输出），给 Cursor、Claude Code 等 Agent 调用；工具：get_diagram_overview、get_tables、search_schema、search_memory、get_rules、list_connections、get_db_schema、run_query、explain_query、export_query、compare_db、export_ddl、export_dict、new_project、open_project
+以 MCP 服务运行（标准输入输出；--http 时为 HTTP 方式，给远程的 Agent 用），给 Cursor、Claude Code 等 Agent 调用；工具：get_diagram_overview、get_tables、search_schema、search_memory、get_rules、list_connections、get_db_schema、run_query、explain_query、export_query、compare_db、export_ddl、export_dict、new_project、open_project
 
 ```text
-dbdraft mcp [--project <项目.dbm>]
+dbdraft mcp [选项] [--project <项目.dbm>]
 ```
 
 需要项目文件：不写 `--project` 时使用当前目录里唯一的 `.dbm`。
+
+| 选项 | 说明 |
+| --- | --- |
+| `--http` | 以 HTTP 方式提供服务（MCP 标准的 Streamable HTTP，地址 /mcp），必须设置访问令牌并用 --dir 指定项目目录 |
+| `--dir <目录>` | 只开放这个目录里的项目，Agent 用项目名访问；不能读写服务器上的其他文件 |
+| `--host <地址>` | HTTP 监听地址，默认 127.0.0.1（只有本机能访问） |
+| `--port <端口>` | HTTP 端口，默认 8765 |
+| `--token-file <文件>` | 访问令牌文件（第一行是令牌）；不写时读环境变量 DBDRAFT_MCP_TOKEN_FILE 指定的文件或 DBDRAFT_MCP_TOKEN。令牌不能写在参数里 |
 
 输出：`MCP 协议消息（JSON-RPC），不是命令输出`
 
@@ -470,6 +478,8 @@ dbdraft mcp [--project <项目.dbm>]
 ```bash
 dbdraft mcp --project D:/项目/订单.dbm
 Cursor 的 .cursor/mcp.json：{ "mcpServers": { "dbdraft": { "command": "dbdraft", "args": ["mcp", "--project", "D:/项目/订单.dbm"] } } }
+DBDRAFT_MCP_TOKEN=<令牌> dbdraft mcp --http --dir /srv/dbdraft/projects --port 8765
+远程时 Cursor 的 .cursor/mcp.json：{ "mcpServers": { "dbdraft": { "url": "https://<服务器域名>/mcp", "headers": { "Authorization": "Bearer ${env:DBDRAFT_MCP_TOKEN}" } } } }
 ```
 
 ### capabilities
